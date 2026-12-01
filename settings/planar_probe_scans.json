@@ -3,26 +3,26 @@
         {
             "coordinateConvention": "workpiece-metric-grid-v1",
             "id": "17c12137-9b2b-46bf-86dc-55a84888f88b",
-            "includedCount": 31,
+            "includedCount": 24,
             "method": "byThreePlanes",
             "modelInBase": [
                 [
-                    0.9999509952191811,
-                    -0.0008163397927472464,
-                    -0.009866141571655697,
-                    1060.6809461420205
+                    0.9996250428653065,
+                    -0.00570449762814188,
+                    -0.026781194583978336,
+                    973.7420595263551
                 ],
                 [
-                    0.0009574448454654693,
-                    0.9998972098644,
-                    0.014305698331645888,
-                    -207.50525740079286
+                    0.0059740988447680625,
+                    0.999932176614431,
+                    0.009997615421653368,
+                    -207.25842388783445
                 ],
                 [
-                    0.009853449118814537,
-                    -0.0143144435704271,
-                    0.999848991721116,
-                    475.9858837643853
+                    0.026722346819232183,
+                    -0.010153860248046752,
+                    0.9995913241432898,
+                    357.86733394827615
                 ],
                 [
                     0,
@@ -31,61 +31,61 @@
                     1
                 ]
             ],
-            "modelPath": "D:/Qt/QtProjects/RoboCrap/build/Desktop_Qt_6_8_3_MinGW_64_bit-Debug/resources/cad/EG22.brep",
+            "modelPath": "E:/Qt/QtProjects/RoboCrap/build/Desktop_Qt_6_8_3_MinGW_64_bit-Debug/resources/cad/EG22.brep",
             "modelSha256": "79641b3d7e872f541faec374c214a54008db0667a305e145c513baa32e227271",
-            "mountingId": "5cf0c2140e51fc30a5d1f41d5d51bbf704ced68b582634698f377c490d7ac1ac",
-            "name": "Refine Job 17c12137",
+            "mountingId": "7cd0026519dcee022ff21d39c8d17bb0d1166b2a0c8ac2b671ba1e6b2b6ded9f",
+            "name": "Refine Job - EG22",
             "planes": [
                 {
                     "autoSpacingUV": [
-                        true,
+                        false,
                         false
                     ],
                     "countsUV": [
-                        4,
+                        3,
                         4
                     ],
                     "faceIndex": 2,
-                    "includedCount": 16,
+                    "includedCount": 12,
                     "marginsMmLeftTopBottomRight": [
                         15,
                         0,
                         0,
-                        3
+                        0
                     ],
                     "reversed": false,
                     "role": "XPlane",
                     "skippedUV": [
                     ],
                     "spacingMmUV": [
-                        5.666,
-                        5.3
+                        7,
+                        5
                     ]
                 },
                 {
                     "autoSpacingUV": [
-                        true,
-                        true
+                        false,
+                        false
                     ],
                     "countsUV": [
                         3,
-                        3
+                        2
                     ],
                     "faceIndex": 1,
-                    "includedCount": 9,
+                    "includedCount": 6,
                     "marginsMmLeftTopBottomRight": [
-                        10,
-                        2,
-                        2,
-                        3
+                        15,
+                        0,
+                        0,
+                        0
                     ],
                     "reversed": false,
                     "role": "YPlane",
                     "skippedUV": [
                     ],
                     "spacingMmUV": [
-                        11,
-                        2.5
+                        7,
+                        5
                     ]
                 },
                 {
@@ -115,10 +115,10 @@
                     ]
                 }
             ],
-            "revision": 3,
+            "revision": 5,
             "workpieceId": "fixture:end-gauge",
-            "workpieceName": "End gauge",
-            "workpieceSceneId": 2
+            "workpieceName": "EG22",
+            "workpieceSceneId": 6
         },
         {
             "coordinateConvention": "workpiece-metric-grid-v1",

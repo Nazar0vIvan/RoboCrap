@@ -1,0 +1,1 @@
+1|***|2026-11-13 17:26:23.0620|***|3476|***|1|***|INFO|***|HWCONFIG.Form_Main.SaveUserProject|***|Project saved successfully.\r\nProject directory: E:\DeltaProjects\RoboCrapPLC 

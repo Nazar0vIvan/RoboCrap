@@ -39,12 +39,13 @@ the entry and exit staging poses. For a hole, both origins lie at the same point
    Apply places the built-in EG22 solid and axes. Calibration owns the gauge and its Refine Jobs and Scan Paths.
    The active mounting is restored from `workpiece_placements.json`. The initial synthetic mounting
    comes from `EG22_rough.json`. Select **EG22** to inspect the observation source, origin and axes in robot base coordinates.
-   With the selection empty or the combined Calibration Path selected, *Generate Path* computes one motion from HOME back to HOME. It includes 48
+   With the selection empty or the combined Calibration Path selected, *Generate Path* opens **Calibration Path** for the fixed target **SPH25 + EG22**.
+   Set **Search feed** (default 1.0 mm/s) and choose **Generate** to compute one motion from HOME back to HOME. It includes 48
    calibration touches in six passes, 44 verification touches in two passes and 32 end-gauge touches. Each pass
    keeps one probe orientation: G1 stylus down, G2 stylus along +X (as at HOME), G3 stylus down
    with the flange turned 180°; calibration runs G1, G2, G3, G3, G2, G1 and verification G1, G2.
-   Each touch is a 3 mm LIN approach at a constant 1 mm/s and a LIN retract at the transfer
-   speed (15 mm/s, 100 mm/s²). Sphere touches are joined by CIRC
+   Each LIN approach starts 3 mm from the predicted contact and reaches the selected Search feed before contact. LIN retracts use the transfer
+   limits (15 mm/s, 100 mm/s²). Sphere touches are joined by CIRC
    transfers 3 mm above the sphere surface, and passes of different orientations by a retreat, a
    PTP turn of the probe and a descent. *Dry Run* animates the generated path.
 

@@ -482,9 +482,10 @@ Apply Geometry and scene to numerical changes.
   error. The candidate's last error
   string remains the UI error. MotionBuilder, the chamfer start search and RSI sampling share
   ChamferTcpSolver::solveTcp.
-- Calibration Generate builds createProbeTouchPlan and ProbeTouchMotion::create. The plan is fixed in
-  code (accuracy decisions in plans/PROBE_SPHERE_TOUCH_PLAN_EXECPLAN.md; sphere centre, radii,
-  strut and the placed gauge are inputs, with a fixed search feed of 1.0 mm/s): passes with one fixed probe orientation each, G1 stylus down
+- Calibration Generate calls createProbeTouchPlan with the sphere parameters alone to retain the Calibration and Verification passes.
+  The combined plan stores one finite positive Search feed (default 1.0 mm/s) for every Calibration, Verification and Gauge touch.
+  The sphere centre, radii, strut and placed gauge define the geometry (see plans/PROBE_SPHERE_TOUCH_PLAN_EXECPLAN.md).
+  Each pass keeps a fixed probe orientation. G1 is stylus down
   (A 180, B 0, C 180), G2 stylus along +X (A 0, B 90, C 0), G3 stylus down turned 180° (A 0, B 0,
   C 180); calibration visits G1, G2, G3 with six directions each, then G3, G2, G1 with ten each in
   the specified return order. Each group repeats its six outward directions. Verification uses G1 and G2 on 25 directions, unreachable ones
@@ -553,8 +554,10 @@ Apply Geometry and scene to numerical changes.
     export, CIRC auxiliary poses and one numbered profile per Approach. Physical Sphere Scan Start and Resume
     remain unavailable.
     Physical Scan requires the same selected path, applied primary, measured mounting, acknowledged table ID,
-    connected devices, PLC Run conditions and a fresh SHA-256 of the live bytes. Program 2 admits only the
-    measured EG22 G2 three-plane route documented in the Scan controller contract.
+    connected devices, PLC Run conditions and a fresh SHA-256 of the live bytes. Program 2 Start and Resume admit
+    regenerated paths on the measured built-in EG22 with the commissioned CAD digest and three G2 planar Scan passes
+    at a search feed of 1 mm/s. Each path must match its current Refine Job UUID and revision. The historical job
+    UUID, revision, touch count and command count describe the commissioning run only.
     Installing a scan table grants no correction permission. ControlIO requires the admitted job ID and
     acknowledged program 2. Passive STOP freezes commanded progress and remaining settle entries.
     Acknowledged Resume restarts the remaining distance from zero speed on the same touch and execution. Abort or invalidation revokes permission
@@ -735,8 +738,11 @@ registration, module names or resources.
 - Both measuring workspaces expose Refine Frame, Start Scan and Resume. The selected generated path chooses Dry Run
   and RSI Sampling. Paused playback retains its owner. Physical Resume uses the interrupted job independently of selection.
   Start Calibration reflects admission for the selected combined path. The existing status line distinguishes a prepared live job
-  from an archive-only sample and retains the archive location on export failure. Generate Path with an empty selection or the combined path selected
-  requests combined generation. A compatible selected Refine Job opens the shared Scan Path editor.
+  from an archive-only sample and retains the archive location on export failure. In Calibration, Generate Path with an empty selection
+  or the combined path selected opens the shared editor titled Calibration Path. The target is fixed at SPH25 + EG22,
+  Group is hidden and Search feed is the only editable field. Cancel discards the draft. Failure retains the draft and previous path for retry.
+  Successful generation closes the editor and selects the replacement. An incompatible selection, workspace change or another editor closes the draft.
+  A compatible selected Refine Job opens the shared Scan Path editor.
   Sphere Scan opens that editor for SPH25 and G1 + G2 with only the search feed editable.
   The archived sphere review shows fitted XYZ and signed displacement XYZ in BASE mm.
   Delete removes nothing in Calibration. The Settings "RSI test LIN" button (prepareTestLin) requires the RSI

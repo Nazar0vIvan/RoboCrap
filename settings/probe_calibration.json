@@ -1,47 +1,71 @@
 {
     "lastCalibration": {
         "ballCentreF": [
-            0.023151409199711818,
-            -0.05401586736901623,
-            126.97280512518807
+            -0.009831433602470184,
+            -0.04818727015024801,
+            126.9746562564339
         ],
-        "calibrationTouches": 114,
-        "contactHorizontal": 13.85369302374925,
-        "contactVertical": 13.841089815564333,
-        "id": "2026-11-21_19-32-00_calibration",
-        "quantile95": 0.1106248219423609,
-        "repeatability": 0.0102956686145826,
-        "setCount": 36,
-        "setsOutsideBound": 26,
-        "smallestSingularValue": 2.0421369151365387,
+        "calibrationTouches": 48,
+        "contactHorizontal": 13.851350327524218,
+        "contactVertical": 13.834605107210148,
+        "gauge": {
+            "jobId": "calibration_20261201_171920_512",
+            "radiusG1Mm": 1.372583216701594,
+            "radiusG2Mm": 1.3675143900367246,
+            "reference": "nominal",
+            "referenceLengthMm": 22,
+            "touches": 32
+        },
+        "id": "2026-12-01_20-19-40_calibration",
+        "quantile95": 0.1035482832412633,
+        "referenceSphereRadiusMm": 12.5,
+        "repeatability": 0.010975820165451565,
+        "setCount": 27,
+        "setsOutsideBound": 19,
+        "smallestSingularValue": 1.4296430697134468,
         "sphereCentreB": [
-            1054.1690114718072,
-            -331.9593762448044,
-            454.2358853732008
+            1053.9107453214738,
+            -331.8649426043576,
+            453.93846239516904
         ],
         "verificationSphereCentreB": [
-            1054.182162951692,
-            -331.94756709862753,
-            454.2479057090262
+            1053.9390724184634,
+            -331.8519657447907,
+            453.9454714535209
         ],
         "verificationTouches": 44
     },
     "primary": {
         "ballCentreF": [
-            0.023151409199711818,
-            -0.05401586736901623,
-            126.97280512518807
+            -0.009831433602470184,
+            -0.04818727015024801,
+            126.9746562564339
         ],
-        "contactHorizontal": 13.85369302374925,
-        "contactVertical": 13.841089815564333,
-        "source": "2026-11-21_19-32-00_calibration",
+        "contactHorizontal": 13.851350327524218,
+        "contactVertical": 13.834605107210148,
+        "gauge": {
+            "jobId": "calibration_20261201_171920_512",
+            "radiusG1Mm": 1.372583216701594,
+            "radiusG2Mm": 1.3675143900367246,
+            "reference": "nominal",
+            "referenceLengthMm": 22,
+            "touches": 32
+        },
+        "referenceSphereRadiusMm": 12.5,
+        "source": "2026-12-01_20-19-40_calibration",
         "sphereCentreB": [
-            1054.1690114718072,
-            -331.9593762448044,
-            454.2358853732008
+            1053.9107453214738,
+            -331.8649426043576,
+            453.93846239516904
         ]
     },
     "spherePlacement": {
+        "calibrationId": "2026-12-01_20-19-40_calibration",
+        "centerB": [
+            1053.9107453214738,
+            -331.8649426043576,
+            453.93846239516904
+        ],
         "file": "D:/Qt/QtProjects/RoboCrap/settings/SPH25_rough.json",
         "observations": {
             "ballRadiusMm": 1.5,
@@ -105,5 +129,5 @@
             "version": 2
         }
     },
-    "version": 3
+    "version": 4
 }

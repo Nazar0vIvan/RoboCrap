@@ -555,13 +555,15 @@ StatusMessage SceneCalibration::availabilityStatus() const
   return {};
 }
 
-void SceneCalibration::generate()
+void SceneCalibration::generate(double searchFeed)
 {
   const QString reason = unavailableReason();
   if (!reason.isEmpty()) { setError(reason); return; }
+  if (!positiveFinite(searchFeed)) { setError(tr("Search feed must be finite and greater than zero.")); return; }
   const double ballRadius = ballRadiusMm();
   auto plan = createProbeTouchPlan(sphere()->touchParameters(ballRadius));
   if (!plan.plan) { setError(plan.error); return; }
+  plan.plan->searchFeedMmPerSecond = searchFeed;
   const auto& mount = *m_placement.mount(m_placement.objectId());
   auto gauge = createGaugeTouchPlan(mount.workpieceInBase, ballRadius);
   if (!gauge.plan) { setError(gauge.error); return; }

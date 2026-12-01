@@ -114,7 +114,7 @@ public:
   StatusMessage availabilityStatus() const;
   QString unavailableReason() const { return availabilityStatus().text; }
   bool calculating() const { return m_calculation.valid(); }
-  Q_INVOKABLE void generate();
+  Q_INVOKABLE void generate(double searchFeed);
   Q_INVOKABLE void generateScan(quint32 jobId, int group, double searchFeed) { m_scan.generate(jobId, group, searchFeed); }
   bool canPlay() const;
   // Resumes the paused calibration playback or starts the calibration path from HOME.

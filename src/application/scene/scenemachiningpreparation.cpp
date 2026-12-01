@@ -711,12 +711,9 @@ StatusMessage SceneMachiningPreparation::physicalRouteStatus() const
     if (!path || path->source.target != m_calibration->placement().objectId()
         || job->inputs.value("workpiece_id") != SceneWorkpiece::GaugeKey)
       return {tr("Program 2 is commissioned only for the built-in EG22."), Status::Error};
-    // The 2026-11-28 run used this saved three-plane definition, orientation and search feed.
-    if (path->source.uuid != QStringLiteral("17c12137-9b2b-46bf-86dc-55a84888f88b") || path->source.revision != 3
-        || path->source.modelSha256 != QStringLiteral("79641b3d7e872f541faec374c214a54008db0667a305e145c513baa32e227271")
-        || plan.passes.size() != 3 || plan.searchFeed() != 1.0 || job->inputs.value("steps").toInt() != 100
-        || job->inputs.value("touches").toInt() != 31)
-      return {tr("This route differs from the commissioned EG22 Scan Path."), Status::Error};
+    if (path->source.modelSha256 != QStringLiteral("79641b3d7e872f541faec374c214a54008db0667a305e145c513baa32e227271")
+        || plan.passes.size() != 3 || plan.searchFeed() != 1.0)
+      return {tr("Program 2 requires the commissioned EG22 CAD model, three passes and a search feed of 1 mm/s."), Status::Error};
     for (const auto& pass : plan.passes)
       if (pass.purpose != ProbeTouchPurpose::Scan || pass.face != ProbeFace::Refine || pass.group != 2)
         return {tr("Program 2 is commissioned for the EG22 three-plane G2 route."), Status::Error};

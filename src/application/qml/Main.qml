@@ -42,14 +42,14 @@ ApplicationWindow {
     if (root.locateModel === model) return
     root.closeLocate()
     root.toolSetupOpen = false
-    root.scanJob = null
+    root.closeScan()
     refineEditor.active = false
     root.locateModel = model
   }
 
   function openToolSetup() {
     root.closeLocate()
-    root.scanJob = null
+    root.closeScan()
     refineEditor.active = false
     if (root.chamferEditorOpen) machiningPanel.cancelEditing()
     root.toolSetupOpen = true
@@ -65,7 +65,7 @@ ApplicationWindow {
   Connections {
     target: App.WorkspaceController
     function onMeasuringWorkspaceChanged() {
-      root.scanJob = null
+      root.closeScan()
       refineEditor.active = false
       root.toolSetupOpen = false
       root.locateModel = ""
@@ -74,7 +74,7 @@ ApplicationWindow {
       if (!App.WorkspaceController.edgeSelected) return
       if (root.locateModel) root.closeLocate()
       root.toolSetupOpen = false
-      root.scanJob = null
+      root.closeScan()
     }
     function onToolSelectedChanged(selected) {
       if (selected) root.openToolSetup()
@@ -93,14 +93,21 @@ ApplicationWindow {
   readonly property bool scanPathSelected: root.measuring && root.selectedSceneObject?.kind === App.SceneObject.ScanPath
   readonly property bool combinedPathSelected: root.calibrationActive && root.selectedSceneObject?.kind === App.SceneObject.CalibrationPath
   property App.SceneObject scanJob: null
+  property bool combinedEditor: false
   readonly property bool sphereScanEditor: root.scanJob?.kind === App.SceneObject.Sphere
   onSelectedRefineJobChanged: root.scanJob = null
+
+  function closeScan() {
+    root.combinedEditor = false
+    root.scanJob = null
+  }
 
   function openScan(source: App.SceneObject) {
     root.closeLocate()
     root.toolSetupOpen = false
     refineEditor.active = false
     root.scanJob = source
+    root.combinedEditor = !source
   }
 
   TapHandler {
@@ -130,7 +137,10 @@ ApplicationWindow {
     onActivated: App.WorkspaceController.deleteSelected()
   }
 
-  onSelectedObjectIdsChanged: if (root.locateModel) root.closeLocate()
+  onSelectedObjectIdsChanged: {
+    if (root.locateModel) root.closeLocate()
+    if (root.combinedEditor && root.selectedObjectIds.length && !root.combinedPathSelected) root.closeScan()
+  }
   onSelectedSceneObjectChanged: {
     if (root.sphereScanEditor) root.scanJob = null
     root.toolSetupOpen = false
@@ -168,9 +178,12 @@ ApplicationWindow {
     function onWorkpieceLocated(objectId) {
       App.WorkspaceController.selectObject(objectId, false)
     }
-    function onCombinedGenerated(objectId) { App.WorkspaceController.selectObject(objectId, false) }
+    function onCombinedGenerated(objectId) {
+      root.closeScan()
+      App.WorkspaceController.selectObject(objectId, false)
+    }
     function onScanGenerated(objectId) {
-      root.scanJob = null
+      root.closeScan()
       App.WorkspaceController.selectObject(objectId, false)
     }
     function onSettingsErrorChanged() {
@@ -594,13 +607,13 @@ ApplicationWindow {
     onToolSetupRequested: root.openToolSetup()
     onRefineFrameRequested: {
       root.closeLocate()
-      root.scanJob = null
+      root.closeScan()
       refineEditor.active = true
     }
     onGenerationRequested: {
       if (root.measuring) {
         if (root.selectedRefineJob) root.openScan(root.selectedRefineJob)
-        else if (App.Calibration.canGenerate) App.Calibration.generate()
+        else if (App.Calibration.canGenerate) root.openScan(null)
         return
       }
       root.toolSetupOpen = false
@@ -724,14 +737,18 @@ ApplicationWindow {
       Loader {
         id: scanEditor
         anchors.fill: parent
-        active: !!root.scanJob
+        active: root.combinedEditor || !!root.scanJob
         sourceComponent: ScanPathPanel {
+          combinedPreset: root.combinedEditor
           spherePreset: root.sphereScanEditor
-          jobName: spherePreset ? "SPH25" : root.scanJob?.name ?? ""
+          jobName: combinedPreset ? "SPH25 + EG22" : spherePreset ? "SPH25" : root.scanJob?.name ?? ""
           enabled: !App.Calibration.calculating
           generationAvailable: spherePreset ? modeTools.placementAvailable : modeTools.generationAvailable
-          onGenerateRequested: (group, searchFeed) => App.Calibration.generateScan(root.scanJob.objectId, group, searchFeed)
-          onCancelRequested: root.scanJob = null
+          onGenerateRequested: (group, searchFeed) => {
+            if (combinedPreset) App.Calibration.generate(searchFeed)
+            else App.Calibration.generateScan(root.scanJob.objectId, group, searchFeed)
+          }
+          onCancelRequested: root.closeScan()
         }
       }
       EndEffectorPanel {

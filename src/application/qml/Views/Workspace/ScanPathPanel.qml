@@ -6,6 +6,7 @@ import Styles 1.0
 
 QxPropertiesPanel {
   id: root
+  property bool combinedPreset: false
   required property bool spherePreset
   required property string jobName
   required property bool generationAvailable
@@ -16,7 +17,7 @@ QxPropertiesPanel {
     if (groupBox) groupBox.currentIndex = 0
   }
 
-  title: qsTr("Scan Path")
+  title: root.combinedPreset ? qsTr("Calibration Path") : qsTr("Scan Path")
 
   component ReadOnlyField: QxTextInput {
     Layout.fillWidth: true
@@ -46,7 +47,7 @@ QxPropertiesPanel {
 
     Label {
       id: targetLabel
-      text: root.spherePreset ? qsTr("Target") : qsTr("Refine Job")
+      text: root.combinedPreset || root.spherePreset ? qsTr("Target") : qsTr("Refine Job")
       color: Colors.foreground.high
       font: Fonts.body
     }
@@ -55,6 +56,7 @@ QxPropertiesPanel {
       Accessible.name: targetLabel.text
     }
     Label {
+      visible: !root.combinedPreset
       text: qsTr("Group")
       color: Colors.foreground.high
       font: Fonts.body
@@ -66,7 +68,7 @@ QxPropertiesPanel {
     }
     QxComboBox {
       id: groupBox
-      visible: !root.spherePreset
+      visible: !root.combinedPreset && !root.spherePreset
       Layout.fillWidth: true
       Layout.minimumWidth: 0
       Layout.preferredHeight: Metrics.h24
