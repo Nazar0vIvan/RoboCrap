@@ -27,11 +27,6 @@
 namespace RoboCrap3D {
 namespace {
 
-gp_Pnt toOccPoint(const V3d& value)
-{
-  return {value.x(), value.y(), value.z()};
-}
-
 gp_Dir toOccDirection(const V3d& value)
 {
   return {value.x(), value.y(), value.z()};
@@ -91,7 +86,7 @@ std::optional<TopoDS_Shape> makeShape(const DrawingPart& part)
 std::optional<TopoDS_Shape> modelShape(const QHash<QString, std::shared_ptr<const CadLoadResult>>& models,
                                        const DrawingModel& model)
 {
-  const auto loaded = models.value(model.path);
+  const auto loaded = model.source(models);
   if (!loaded || loaded->shapes.isEmpty()) return std::nullopt;
   return loaded->shapes.first();
 }
@@ -159,7 +154,7 @@ std::pair<OccSceneAdapter::Presentation, QString> OccSceneAdapter::createPresent
       // A sphere face has only its seam meridian and degenerate pole edges.
       props.faceBoundary = !std::holds_alternative<DrawingSphere>(part.geometry);
       props.selectionMode = part.style.decoration ? OccSelectionMode::None
-          : std::holds_alternative<QList<V3d>>(part.geometry) ? OccSelectionMode::PartOnly : OccSelectionMode::All;
+          : model && !model->mountingId.isEmpty() ? OccSelectionMode::Workpiece : OccSelectionMode::PartOnly;
       props.fitExcluded = part.style.decoration;
       shapes.append({*shape, props});
     }
@@ -267,22 +262,26 @@ ViewportOperationResult OccSceneAdapter::setObjectDiagnostics(
   return {true, error};
 }
 
+QList<std::array<V3d, 2>> DrawingAxis::arrowLines() const
+{
+  const V3d tip = center + length * direction;
+  const V3d side = direction.unitOrthogonal();
+  return {{center, tip},
+          {tip, tip - 0.25 * length * direction + 0.12 * length * side},
+          {tip, tip - 0.25 * length * direction - 0.12 * length * side}};
+}
+
 ViewportOperationResult OccSceneAdapter::setDraftAxis(const std::optional<DrawingAxis>& axis,
                                                       const DrawingDiagnostics* faceGrid, const M4d& markerPlacement)
 {
   auto& parts = faceGrid ? m_faceAxisParts : m_axisParts;
-  if (!axis && parts.empty() && (!faceGrid || (faceGrid->markers.isEmpty() && faceGrid->redMarkers.isEmpty())))
+  if (!axis && parts.empty() && (!faceGrid || (faceGrid->markers.isEmpty() && faceGrid->redMarkers.isEmpty()
+      && faceGrid->normalLines.isEmpty() && faceGrid->highlightedMarkers.isEmpty())))
     return {true, {}};
   DrawingObject object;
   if (faceGrid) object.diagnostics = *faceGrid;
   if (axis) {
-    const V3d tip = axis->center + axis->length * axis->direction;
-    const V3d side = axis->direction.unitOrthogonal();
-    const QList<std::array<V3d, 2>> lines{
-        {axis->center, tip},
-        {tip, tip - 0.25 * axis->length * axis->direction + 0.12 * axis->length * side},
-        {tip, tip - 0.25 * axis->length * axis->direction - 0.12 * axis->length * side}};
-    object.parts.append({lines, {{180, 35, 125}, 3.0, true, 0.0, faceGrid != nullptr}});
+    object.parts.append({axis->arrowLines(), {{180, 35, 125}, 3.0, true, 0.0, faceGrid != nullptr}});
   }
   auto [replacement, error] = createPresentation(object, markerPlacement);
   if (!error.isEmpty()) return {false, error};

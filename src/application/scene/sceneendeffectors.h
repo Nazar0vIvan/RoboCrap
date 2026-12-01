@@ -38,14 +38,16 @@ public:
   const QList<double>& spindleTcp() const { return m_spindleTcp; }
   const std::optional<M4d>& spindleTcpFrame() const { return m_spindleTcpFrame; }
   // ER-relative XYZABC in the same mm/degrees convention as spindleTcp.
-  QList<double> spindleTcpInCollet() const;
-  // Flange-relative ER XYZABC and frame, initialized from the hardcoded collet transform.
-  QList<double> spindleColletPose() const;
+  QList<double> spindleTcpInCollet() const { return m_spindleTcpInCollet; }
+  std::optional<M4d> spindleTcpInErFrame() const;
+  // Flange-relative ER XYZABC and frame, with the measured collet transform as fallback.
+  QList<double> spindleColletPose() const { return m_spindleColletPose; }
   const std::optional<M4d>& spindleColletFrame() const { return m_spindleColletFrame; }
   Tool activeTool() const { return m_activeTool; }
 
   // Commit flange-relative ER and ER-relative TCP together before notifying observers.
   Q_INVOKABLE bool applySpindlePoses(const QList<double>& colletPose, const QList<double>& tcpInCollet);
+  Q_INVOKABLE QString spindleSettingsError() const { return m_spindleSettingsError; }
   // Rejects anything but six finite values; an unchanged pose emits nothing.
   Q_INVOKABLE bool applyMeasuringTcp(const QList<double>& pose);
   Q_INVOKABLE bool setActiveTool(Tool tool);
@@ -58,11 +60,14 @@ signals:
   void measuringBallCentreChanged();
 
 private:
-  bool setSpindleTcp(const QList<double>& pose);
+  QString updateSpindlePoses(const QList<double>& colletPose, const QList<double>& tcpInCollet, bool save);
 
   QList<double> m_spindleTcp;
   std::optional<M4d> m_spindleTcpFrame;
   std::optional<M4d> m_spindleColletFrame;
+  QList<double> m_spindleColletPose;
+  QList<double> m_spindleTcpInCollet;
+  QString m_spindleSettingsError;
   // Controller TOOL_DATA[5] from the CMM measurement of the probe in its flange adapter.
   QList<double> m_measuringTcp{-0.048, -0.097, 127.0, 0.0, 0.0, 0.0};
   std::optional<M4d> m_measuringTcpFrame;

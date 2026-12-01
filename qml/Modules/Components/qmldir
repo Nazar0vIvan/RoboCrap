@@ -8,6 +8,7 @@ QxGroupBox    1.0 QxGroupBox.qml
 QxHField      1.0 QxHField.qml
 QxLed         1.0 QxLed.qml
 QxPanel       1.0 QxPanel.qml
+QxPropertiesPanel 1.0 QxPropertiesPanel.qml
 QxProgressBar 1.0 QxProgressBar.qml
 QxScrollView  1.0 QxScrollView.qml
 QxSpinBox     1.0 QxSpinBox.qml

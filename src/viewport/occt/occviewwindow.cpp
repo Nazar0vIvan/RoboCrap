@@ -2,7 +2,9 @@
 
 #include "occviewport.h"
 
+#include <QCursor>
 #include <QExposeEvent>
+#include <QGuiApplication>
 #include <QMouseEvent>
 #include <QKeyEvent>
 #include <QPlatformSurfaceEvent>
@@ -20,6 +22,7 @@ OccViewWindow::OccViewWindow(const DrawingDocument& document, const DrawingPose&
   : m_document(document), m_pose(pose)
 {
   setSurfaceType(QSurface::OpenGLSurface);
+  qGuiApp->installEventFilter(this);
   QObject::connect(this, &QWindow::screenChanged, this, &OccViewWindow::resizeViewport);
 }
 
@@ -102,6 +105,25 @@ void OccViewWindow::releaseSurface()
   if (wasViewportReady) emit viewportReadyChanged();
 }
 
+bool OccViewWindow::eventFilter(QObject* watched, QEvent* event)
+{
+  // WindowContainer returns keyboard focus to its host after a viewport click.
+  if ((event->type() != QEvent::KeyPress && event->type() != QEvent::KeyRelease)
+      || (watched != this && watched != parent())) return false;
+  const auto* key = static_cast<QKeyEvent*>(event);
+  if (key->key() != Qt::Key_Control || key->isAutoRepeat() || !isViewportReady()
+      || !isExposed() || QGuiApplication::mouseButtons() != Qt::NoButton) return false;
+  const auto pos = mapFromGlobal(QCursor::pos());
+  if (!QRect(QPoint{}, size()).contains(pos)) return false;
+  try {
+    m_viewport->setPickModifiers(event->type() == QEvent::KeyPress ? Qt::ControlModifier : Qt::NoModifier);
+    m_viewport->mouseMove(nativePosition(pos));
+  } catch (const Standard_Failure& failure) {
+    failSurface(QStringLiteral("Viewport hover failed: %1").arg(QString::fromUtf8(failure.what())));
+  }
+  return false;
+}
+
 bool OccViewWindow::event(QEvent* event)
 {
   try {
@@ -110,6 +132,8 @@ bool OccViewWindow::event(QEvent* event)
       if (surface->surfaceEventType() == QPlatformSurfaceEvent::SurfaceAboutToBeDestroyed) {
         releaseSurface();
       }
+    } else if (event->type() == QEvent::Leave && m_viewport) {
+      m_viewport->clearHover();
     } else if (event->type() == QEvent::DevicePixelRatioChange) {
       resizeViewport();
     } else if (event->type() == QEvent::FocusOut || event->type() == QEvent::UngrabMouse
@@ -142,6 +166,7 @@ void OccViewWindow::mousePressEvent(QMouseEvent* event)
 {
   if (!isViewportReady()) return;
   const auto pos = nativePosition(event->position());
+  m_viewport->setPickModifiers(event->modifiers());
   const auto picked = m_viewport->mousePress(pos, event->button());
   if (m_document.face.pickingPoints && event->button() == Qt::LeftButton) {
     emit gridPointPicked(picked ? m_viewport->pickedGridPoint(pos) : QPoint{});
@@ -150,7 +175,7 @@ void OccViewWindow::mousePressEvent(QMouseEvent* event)
     emit facePicked(index, error);
   } else if (picked && picked->tool) emit toolSelectionRequested();
   else if (picked) emit applicationSelectionRequested(picked->objectId,
-                                                       (event->modifiers() & Qt::ControlModifier) != 0);
+                                                       event->modifiers().testFlag(Qt::ControlModifier), picked->edge);
   event->accept();
 }
 
@@ -158,6 +183,7 @@ void OccViewWindow::mouseMoveEvent(QMouseEvent* event)
 {
   if (!isViewportReady()) return;
   if (event->buttons() == Qt::NoButton) m_viewport->cancelGesture();
+  m_viewport->setPickModifiers(event->modifiers());
   m_viewport->mouseMove(nativePosition(event->position()));
   event->accept();
 }
@@ -172,6 +198,12 @@ void OccViewWindow::mouseReleaseEvent(QMouseEvent* event)
 
 void OccViewWindow::keyPressEvent(QKeyEvent* event)
 {
+  if (!m_document.face.target && !m_document.pickingWorkpiece
+      && event->key() == Qt::Key_Escape && event->modifiers() == Qt::NoModifier) {
+    if (!event->isAutoRepeat()) emit applicationSelectionRequested(0, false, false);
+    event->accept();
+    return;
+  }
   if (m_document.face.pickingPoints && (event->key() == Qt::Key_Escape || event->key() == Qt::Key_Delete)) {
     if (!event->isAutoRepeat() && event->modifiers() == Qt::NoModifier) emit gridEditKeyPressed(event->key());
     event->accept();

@@ -5,7 +5,7 @@ import QtQuick.Layouts
 import Components 1.0
 import Styles 1.0
 
-QxPanel {
+QxPropertiesPanel {
   id: root
   required property bool measuring
   required property string measuringName
@@ -102,14 +102,13 @@ QxPanel {
           required property int index
           Layout.fillWidth: true
           visible: !root.measuring
-          enabled: false
-          opacity: Colors.overlays.disabled
           labelWidth: Metrics.sp24
           labelText: ["X", "Y", "Z", "A", "B", "C"][colletCoordinate.index]
           QxTextInput {
             Layout.fillWidth: true
             Layout.preferredHeight: Metrics.h32
             Layout.minimumWidth: 0
+            readOnly: true
             text: root.poseDraft(root.colletPose)[colletCoordinate.index]
             font: Fonts.caption
             Accessible.name: qsTr("ER %1").arg(colletCoordinate.labelText)

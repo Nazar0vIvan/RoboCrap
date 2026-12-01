@@ -22,10 +22,10 @@ import calibration_fit as fit
 from rsi_packet_timing import CYCLE_MS, iter_packets
 
 
-def read_calibration(folder):
+def read_calibration(folder, kinds=("calibration",)):
     metadata = json.loads((folder / "session.json").read_text(encoding="utf-8"))
-    if metadata.get("format") != 1 or metadata.get("kind") != "calibration":
-        raise ValueError(f"{folder}: expected a format-1 calibration session")
+    if metadata.get("format") != 1 or metadata.get("kind") not in kinds:
+        raise ValueError(f"{folder}: expected a format-1 {' or '.join(kinds)} session")
     plan, joints, error = fit.read_session(folder)
     if error or not plan:
         raise ValueError(f"{folder}: {error or 'empty touch plan'}")
@@ -141,14 +141,12 @@ def search_metrics(packets, direction, ball, feed):
     """One search, ending at its first valid detection. Positions are projected on its approach."""
     ipoc = np.array([p["ipoc"] for p in packets], dtype=np.int64)
     dt = np.diff(ipoc)
-    if (dt <= 0).any():
-        raise ValueError("IPOC did not increase within the search")
     projected = np.full(len(packets), np.nan)
     for i, packet in enumerate(packets):
         if packet["joints"] is not None:
             pose = fit.flange(packet["joints"])
             projected[i] = direction @ (pose[:3, 3] + pose[:3, :3] @ ball)
-    speed = np.diff(projected) * 1000 / dt
+    speed = np.diff(projected) * (1000 / CYCLE_MS)
     speed[dt != CYCLE_MS] = np.nan
     streak = 0
     settled = None
@@ -171,28 +169,46 @@ def search_metrics(packets, direction, ball, feed):
         "previous_mm_s": speed[-2] if len(speed) >= 2 else None,
         "previous_50_peak_to_peak_mm_s": np.ptp(before) if len(before) == 50 else None,
         "trailing_100ms_mm_s": mean100,
+        "trailing_4ms_mm": speed[-1] * 0.004 if len(speed) else None,
+        "trailing_100ms_mm": mean100 * 0.100 if mean100 is not None else None,
     }
     return {k: v if v is None or math.isfinite(v) else None for k, v in metrics.items()}
 
 
 def search(folder, reference_ball):
-    metadata, plan, joints = read_calibration(folder)
-    ball = reference_ball if reference_ball is not None else metadata.get("result", {}).get("ball_centre_f_mm")
+    metadata, plan, joints = read_calibration(folder, ("calibration", "scan"))
+    ball = reference_ball if reference_ball is not None else (metadata.get("result") or {}).get("ball_centre_f_mm")
+    centre_source = "argument" if reference_ball is not None else "session fit"
+    if ball is None and metadata["kind"] == "scan":
+        ball = metadata["inputs"].get("tool_xyzabc", [])[:3]
+        centre_source = "sampled measuring TCP"
     if ball is None or len(ball) != 3 or not np.isfinite(ball).all():
         raise ValueError(f"{folder}: supply --ball-centre X Y Z in flange millimetres for a run without a fit")
     ball_array = np.asarray(ball)
     feed = metadata["inputs"].get("search_feed_mm_s")
-    if feed is None and metadata.get("converted_from"):
+    if feed is None and metadata["kind"] == "calibration" and metadata.get("converted_from"):
         feed = 1.0  # Fixed speed of the historical calibration program.
     if feed is None or not math.isfinite(feed) or feed <= 0:
         raise ValueError(f"{folder}: missing or invalid recorded search feed")
     rows = {int(row["touch"]): row for row in plan}
     found, packets = {}, []
+    evidence = {n: {"unanswered_requests": 0} for n in rows}
     active = None
     for packet in iter_packets(folder):
         if not packet["rx"]:
             continue
         number = packet["touch_index"]
+        if number in rows and packet["start"] == 1:
+            trace = evidence[number]
+            if packet["detection_phase"] is not None:
+                restarts = trace.setdefault("restarts", [])
+                if packet["restart"]:
+                    restarts.append({"ipoc": packet["ipoc"], "xyz_mm": packet["restart_xyz_mm"],
+                                     "progress_after_mm": packet["progress_mm"]})
+                trace["held_replies"] = trace.get("held_replies", 0) + int(packet["write_ok"] and packet["reply_phase"] == "held")
+            trace["unanswered_requests"] += int(packet["reply_result"] == "")
+            if packet["stop"] and packet["reply_result"] == "1" and packet["write_ok"] and number not in found:
+                trace["miss_ipoc"] = packet["ipoc"]
         if packet["start"] == 0:
             active = None
             packets.clear()
@@ -203,22 +219,29 @@ def search(folder, reference_ball):
             active = number
             packets.clear()
         packets.append(packet)
-        if packet["touch"] != 1 or packet["joints"] is None:
+        if packet["touch"] != 1 or packet["joints"] is None or packet["detection_phase"] == "":
             continue
         normal = np.array([float(rows[number]["normal_" + axis]) for axis in "xyz"])
         metrics = search_metrics(packets, -normal, ball_array, feed)
         # The run recorder independently stores the detected joints at six decimals.
         matches = number in joints and np.allclose(packet["joints"], joints[number], rtol=0, atol=0.000001)
-        found[number] = {"touch": number, "matches_touches_csv": bool(matches), **metrics}
+        phase = packet["detection_phase"]
+        found[number] = {"touch": number, "matches_touches_csv": bool(matches),
+                         "commanded_phase": phase, "qualified_cruise": phase == "cruise" if phase else None, **metrics}
         packets.clear()
     sphere = [n for n, row in rows.items() if row["purpose"] in ("calibration", "verification")]
-    duration = None
-    if sphere and sphere[0] in found and sphere[-1] in found:
-        duration = (found[sphere[-1]]["detection_ipoc"] - found[sphere[0]]["detection_ipoc"]) / 1000
+    gauge_rows = [n for n, row in rows.items() if row["purpose"] == "gauge"]
+
+    def duration(numbers):
+        if numbers and numbers[0] in found and numbers[-1] in found:
+            return (found[numbers[-1]]["detection_ipoc"] - found[numbers[0]]["detection_ipoc"]) / 1000
+        return None
+
     return {"session": folder.name, "planned": len(plan), "captured_detections": len(found),
-            "ball_centre_f_mm": ball, "centre_source": "argument" if reference_ball is not None else "session fit",
-            "search_feed_mm_s": feed, "sphere_first_to_last_detection_s": duration,
-            "touches": [found.get(n, {"touch": n, "status": "no valid detection in capture"}) for n in rows]}
+            "ball_centre_f_mm": ball, "centre_source": centre_source, "search_feed_mm_s": feed,
+            "sphere_first_to_last_detection_s": duration(sphere), "gauge_first_to_last_detection_s": duration(gauge_rows),
+            "execution_duration_s": metadata.get("duration_s"),
+            "touches": [{**found.get(n, {"touch": n, "status": "no valid detection in capture"}), **evidence[n]} for n in rows]}
 
 
 def gauge(folder):

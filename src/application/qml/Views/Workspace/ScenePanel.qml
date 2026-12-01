@@ -14,7 +14,6 @@ QxPanel {
 
   required property Backend.SceneModel sceneModel
   required property list<real> selectedObjectIds
-  // Measuring/Calibration lists only the Calibration group; every other submode omits it.
   required property bool calibration
   required property bool preciseScanning
 
@@ -36,10 +35,10 @@ QxPanel {
 
   function objectsForGroup(kind: string): var {
     return root.sceneModel.objects.filter(object => {
+      if (root.sceneModel.calibrationObject(object) !== root.calibration) return false
       switch (kind) {
       case "rough": return object.kind !== Backend.SceneObject.Edge && object.classification === Backend.SceneObject.Rough
-      case "precise": return (root.preciseScanning && object.kind === Backend.SceneObject.EndGauge)
-                             || (object.kind !== Backend.SceneObject.Edge && object.classification === Backend.SceneObject.Precise)
+      case "precise": return object.kind !== Backend.SceneObject.Edge && object.classification === Backend.SceneObject.Precise
       case "edges": return object.kind === Backend.SceneObject.Edge
       case "refineJobs": return object.kind === Backend.SceneObject.RefineJob
       case "scanPaths": return object.kind === Backend.SceneObject.ScanPath
@@ -59,6 +58,7 @@ QxPanel {
     case Backend.SceneObject.Cone: return "qrc:/icons/cone.svg"
     case Backend.SceneObject.Edge: return "qrc:/icons/edge.svg"
     case Backend.SceneObject.Sphere: return "qrc:/icons/sphere.svg"
+    case Backend.SceneObject.Workpiece: return "qrc:/icons/rough.svg"
     case Backend.SceneObject.EndGauge: return "qrc:/icons/measuring.svg"
     case Backend.SceneObject.RefineJob: return "qrc:/icons/refine_frame.svg"
     case Backend.SceneObject.ScanPath:
@@ -76,12 +76,12 @@ QxPanel {
   ScrollView {
     id: scroll
 
+    readonly property real rowGutter: scroll.ScrollBar.vertical.implicitWidth + Metrics.sp4
     Layout.fillWidth: true
     Layout.fillHeight: true
     clip: true
     Component.onCompleted: (contentItem as Flickable).boundsBehavior = Flickable.StopAtBounds
-    // Reserve the gutter even when the scrollbar fades out, keeping rows stable.
-    rightPadding: scroll.ScrollBar.vertical.implicitWidth + Metrics.sp4
+    rightPadding: 0
     contentWidth: availableWidth
     ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
 
@@ -107,8 +107,8 @@ QxPanel {
                                               : Colors.minColor
 
           width: scroll.availableWidth
-          visible: (group.kind === "calibration") === root.calibration
-                   && (group.kind !== "refineJobs" || root.preciseScanning)
+          visible: group.kind === "refineJobs" || group.kind === "scanPaths" ? root.preciseScanning
+                   : (group.kind === "calibration") === root.calibration
 
           ItemDelegate {
             id: groupButton
@@ -116,6 +116,7 @@ QxPanel {
             width: group.width
             height: Metrics.h32
             padding: Metrics.sp4
+            rightPadding: padding + scroll.rowGutter
             Accessible.name: group.name
 
             contentItem: RowLayout {
@@ -200,6 +201,7 @@ QxPanel {
 
                 RowLayout {
                   anchors.fill: parent
+                  anchors.rightMargin: scroll.rowGutter
                   spacing: Metrics.sp0
 
                   ItemDelegate {

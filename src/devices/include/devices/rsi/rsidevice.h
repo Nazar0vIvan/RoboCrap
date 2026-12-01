@@ -1,9 +1,10 @@
 #pragma once
 
 #include "devices/abstractdevice.h"
-#include "geometry/mathtypes.h"
+#include "geometry/searchprofile.h"
 
 #include <QByteArray>
+#include <QUuid>
 #include <QVector>
 
 #include <optional>
@@ -30,6 +31,11 @@ struct RsiCaptureRecord
   V6d correction = V6d::Zero();
   bool stop = false;
   qint64 result = 0;
+  std::optional<SearchPhase> detectionPhase; // First contact, including unanswered requests.
+  std::optional<SearchPhase> replyPhase;
+  double progress = 0.0; // After the last successful write on this touch.
+  bool restart = false;
+  bool writeOk = false;
 };
 
 // Requests stored during the exchange with one stream table, handed over without file work.
@@ -40,7 +46,7 @@ struct RsiCapture
   QByteArray requestXml; // Accepted request datagrams, concatenated as received.
   qsizetype dropped = 0; // Requests not stored because the reserved memory was full.
   bool completed = false; // The stream reached Stopping (Result 1 echoed).
-  bool requested = false; // Emitted by flushCapture.
+  QUuid flushExecutionId; // Null for unsolicited captures.
 };
 
 // KUKA RSI UDP partner: answers every controller cycle and, while the controller reports
@@ -48,6 +54,15 @@ struct RsiCapture
 class RsiDevice : public AbstractDevice
 {
   Q_OBJECT
+
+  struct SearchCursor
+  {
+    SearchTiming suffix;
+    SearchSample last;
+    int cycle = 0;
+    int settle = RsiSettleCycles;
+    bool restart = false;
+  };
 
 public:
   // Fields of a controller <Rob> packet; other elements are ignored.
@@ -59,6 +74,7 @@ public:
     qsizetype touchIndex = 0; // Stream index; 0 when the context leaves TouchIndex unconnected.
     bool touch = false; // Touch 1: the probe input $IN[8] of RSI_Probe_Calibration is on.
     std::optional<V6d> joints; // AIPos A1-A6, deg; empty when missing or not numeric.
+    bool delayed = false;
   };
 
   // One PC reply. Stop ends RSI_MOVECORR; Result = 1 reports normal completion.
@@ -68,6 +84,8 @@ public:
     V6d correction = V6d::Zero(); // Relative X/Y/Z mm, A/B/C deg.
     bool stop = false;
     qint64 result = 0;
+    std::optional<SearchCursor> cursor; // Proposed until the complete datagram is written.
+    bool restart = false;
   };
 
   explicit RsiDevice(const QString& name, QObject* parent = nullptr);
@@ -77,18 +95,21 @@ public:
 
 public slots:
   // Discard buffered requests and reset run/peer state; install the table in Idle.
-  // Stream i plays for TouchIndex i; RSI_Chamfer_Hole and RSI_Probe_Check use stream 0.
-  void setCorrections(const QVector<QVector<V6d>>& streams, const QString& diagnosticId);
-  void permitScan(const QString& diagnosticId, bool paused);
-  // Emits the stored requests now (requested = true), also when there are none.
-  void flushCapture();
+  // Numbered probes use profiles[TouchIndex - 1]. Chamfer and Test LIN use streams[0].
+  void setCorrections(const QVector<QVector<V6d>>& streams, const QString& diagnosticId,
+                      const QVector<ProbeSearchProfile>& profiles = {});
+  void permitScan(const QString& diagnosticId, const QUuid& attempt, bool paused);
+  // Acknowledge the closing execution even if silence already flushed its last requests.
+  void flushCapture(const QString& jobId, const QUuid& executionId);
 
 signals:
   // Once per search: the joint angles of the first packet with Touch 1 of touch number touch.
-  void touchDetected(const QString& diagnosticId, int touch, const V6d& joints);
-  void scanSearchFailed(const QString& diagnosticId);
+  void touchDetected(const QString& diagnosticId, const QUuid& attempt, const ProbeTouchDetection& detection);
+  void scanSearchFailed(const QString& diagnosticId, const QUuid& attempt, const QString& reason);
   // Stored requests: after 1 s without a request, on flushCapture, before a new table, on disconnect and stop.
   void captureReady(const RsiCapture& capture);
+  // Queued after the outgoing table's final capture, before accepting requests for the next table.
+  void tableRetired(const QString& diagnosticId, qint64 endNs);
 
 protected:
   void startDevice() override;
@@ -103,6 +124,8 @@ private:
   bool acceptsSender(const QNetworkDatagram& datagram) const;
   // State-machine step for the newest accepted request.
   Reply advance(const Request& request);
+  Reply searchReply();
+  void revoke();
   bool reportsTouch(const Request& request) const; // A detection not yet reported for its touch.
   qsizetype activeStreamSize() const; // 0 when the active index has no stream.
   void resetRun();
@@ -111,9 +134,7 @@ private:
   // Copies an accepted request into the reserved capture memory while a table is installed;
   // returns its record index, or -1 when it was not stored.
   qsizetype storeRequest(const QByteArray& xml, qint64 receivedNs);
-  // Emits a copy of the stored requests and clears them, keeping the reserved capacity; without
-  // requested, only when requests are stored.
-  void emitCapture(bool requested);
+  void emitCapture(const QUuid& executionId = {});
   void onCaptureTimer();
 
   QUdpSocket* m_sock = nullptr;
@@ -121,6 +142,11 @@ private:
   quint16 m_pp = 0; // Learned from the first accepted controller packet.
 
   QVector<QVector<V6d>> m_streams;
+  QVector<ProbeSearchProfile> m_profiles;
+  QUuid m_attempt;
+  SearchCursor m_cursor;
+  std::optional<quint64> m_previousReplyIpoc;
+  std::optional<quint64> m_highestSearchIpoc; // Includes Start-low and paused requests in the numbered attempt.
   qsizetype m_activeStream = 0; // TouchIndex of the current run.
   qsizetype m_index = 0;
   // TouchIndex reported in the current search; 0 after a Start = 0 packet or a new table.

@@ -3,6 +3,7 @@
 #include "geometry/utils.h"
 #include "../motion/jointsegments.h"
 
+#include <QSpan>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -33,16 +34,12 @@ struct Direction
   double roll;
 };
 
-// The same directions in every calibration group, each reachable in G2 (sin tilt * cos roll <= 0.5
-// keeps the touch point above latitude -30 deg, clear of the strut): tilt 0, tilt 30 at six equally
-// spaced rolls, tilts 45-90 at rolls 60, 180, 300. Listed in the order of the shortest total CIRC
-// transfer time from tilt 0 whose arcs keep the strut clearance in G2 (exact search, scratch); arc
-// lengths do not depend on the group, so the order is shortest in every group.
-constexpr std::array<Direction, 19> CalibrationDirections{{
-    {0, 0}, {30, 240},
-    {90, 300}, {75, 300}, {60, 300}, {45, 300}, {30, 300},
-    {30, 0}, {30, 60}, {45, 60}, {60, 60}, {75, 60}, {90, 60},
-    {30, 120}, {30, 180}, {45, 180}, {60, 180}, {75, 180}, {90, 180}}};
+// Traversal order matters for strut clearance along the G2 transfer arcs.
+constexpr std::array<Direction, 6> OutwardDirections{{
+    {90, 60}, {30, 120}, {30, 0}, {30, 240}, {90, 300}, {90, 180}}};
+constexpr std::array<Direction, 10> ReturnDirections{{
+    {90, 180}, {30, 180}, {30, 120}, {90, 60}, {30, 60},
+    {30, 0}, {30, 300}, {90, 300}, {30, 240}, {0, 0}}};
 
 // Rolls offset by 30 deg from the calibration rings; touches unreachable in a group are skipped.
 // Tilt 0, the tilt-15 ring, then meridians up and down; without the rolls 30 and 330, which G2
@@ -59,27 +56,22 @@ struct PassRow
   ProbeTouchPurpose purpose;
   int group;
   int repetition;
-  bool reversed;
 };
 
-// Mirrored calibration order: under a drift linear in time every group and direction has the same
-// mean time. Verification follows in the two workpiece orientations.
-constexpr std::array<PassRow, 8> Passes{{{ProbeTouchPurpose::Calibration, 1, 1, false},
-                                         {ProbeTouchPurpose::Calibration, 2, 1, false},
-                                         {ProbeTouchPurpose::Calibration, 3, 1, false},
-                                         {ProbeTouchPurpose::Calibration, 3, 2, true},
-                                         {ProbeTouchPurpose::Calibration, 2, 2, true},
-                                         {ProbeTouchPurpose::Calibration, 1, 2, true},
-                                         {ProbeTouchPurpose::Verification, 1, 1, false},
-                                         {ProbeTouchPurpose::Verification, 2, 1, false}}};
+constexpr std::array<PassRow, 8> Passes{{{ProbeTouchPurpose::Calibration, 1, 1},
+                                         {ProbeTouchPurpose::Calibration, 2, 1},
+                                         {ProbeTouchPurpose::Calibration, 3, 1},
+                                         {ProbeTouchPurpose::Calibration, 3, 2},
+                                         {ProbeTouchPurpose::Calibration, 2, 2},
+                                         {ProbeTouchPurpose::Calibration, 1, 2},
+                                         {ProbeTouchPurpose::Verification, 1, 1},
+                                         {ProbeTouchPurpose::Verification, 2, 1}}};
 
-QVector<Direction> passDirections(const PassRow& row)
+QSpan<const Direction> passDirections(const PassRow& row)
 {
-  QVector<Direction> directions = row.purpose == ProbeTouchPurpose::Calibration
-      ? QVector<Direction>(CalibrationDirections.begin(), CalibrationDirections.end())
-      : QVector<Direction>(VerificationDirections.begin(), VerificationDirections.end());
-  if (row.reversed) std::reverse(directions.begin(), directions.end());
-  return directions;
+  if (row.purpose == ProbeTouchPurpose::Verification) return VerificationDirections;
+  if (row.repetition == 1) return OutwardDirections;
+  return ReturnDirections;
 }
 
 // The approach direction e = (-sin tilt cos roll, sin tilt sin roll, cos tilt) in the probe frame
@@ -128,13 +120,25 @@ double ProbeTouchPlanParameters::strutClearance(const V3d& ball) const
 
 QString ProbeTouchPass::label() const
 {
-  if (purpose == ProbeTouchPurpose::Scan)
+  if (purpose == ProbeTouchPurpose::Scan && face == ProbeFace::Sphere) return QStringLiteral("Sphere Scan G%1").arg(group);
+  if (face == ProbeFace::Refine)
     return QStringLiteral("%1 face %2 G%3").arg(role).arg(sourceFace).arg(group);
   if (purpose == ProbeTouchPurpose::Gauge)
-    return QStringLiteral("GE-22 face %1 G%2 pass %3").arg(face == ProbeFace::A ? "A" : "B").arg(group).arg(repetition);
+    return QStringLiteral("EG22 face %1 G%2 pass %3").arg(face == ProbeFace::A ? "A" : "B").arg(group).arg(repetition);
   const QString name = purpose == ProbeTouchPurpose::Calibration ? QStringLiteral("Calibration")
                                                                  : QStringLiteral("Verification");
   return QStringLiteral("%1 G%2 pass %3").arg(name).arg(group).arg(repetition);
+}
+
+bool ProbeTouchPlan::sphereScan() const
+{
+  if (!sphere || gauge || passes.size() != 2) return false;
+  for (int group : {1, 2}) {
+    const auto& pass = passes[group - 1];
+    if (pass.group != group || pass.face != ProbeFace::Sphere || pass.purpose != ProbeTouchPurpose::Scan
+        || pass.touches.isEmpty()) return false;
+  }
+  return true;
 }
 
 int ProbeTouchPlan::touchCount(ProbeTouchPurpose purpose) const
@@ -145,20 +149,25 @@ int ProbeTouchPlan::touchCount(ProbeTouchPurpose purpose) const
   return static_cast<int>(count);
 }
 
-ProbeTouchPlanResult createProbeTouchPlan(const ProbeTouchPlanParameters& parameters)
+ProbeTouchPlanResult createProbeTouchPlan(const ProbeTouchPlanParameters& parameters, std::optional<double> scanFeed)
 {
   if (!parameters.sphereCentre.allFinite() || !positiveFinite(parameters.sphereRadius)
       || !positiveFinite(parameters.ballRadius) || !positiveFinite(parameters.strutRadius)
-      || !positiveFinite(parameters.strutRecess) || parameters.strutRecess >= 2.0 * parameters.sphereRadius
-      || !positiveFinite(parameters.searchFeed))
-    return {{}, QStringLiteral("Invalid sphere centre, radii, strut recess or search feed.")};
+      || !positiveFinite(parameters.strutRecess) || parameters.strutRecess >= 2.0 * parameters.sphereRadius)
+    return {{}, QStringLiteral("Invalid sphere centre, radii or strut recess.")};
   const V3d& centre = parameters.sphereCentre;
   ProbeTouchPlan plan{parameters, {}};
+  if (scanFeed) {
+    if (!positiveFinite(*scanFeed)) return {{}, QStringLiteral("Search feed must be finite and greater than zero.")};
+    plan.searchFeedMmPerSecond = *scanFeed;
+    plan.scanBallRadius = parameters.ballRadius;
+  }
   for (const PassRow& row : Passes) {
+    if (scanFeed && row.purpose != ProbeTouchPurpose::Verification) continue;
     const GroupOrientation& group = Groups[static_cast<std::size_t>(row.group - 1)];
     const M3d rotation = euler2rot(group.a, group.b, group.c);
-    ProbeTouchPass pass{row.purpose, row.group, row.repetition, M4d::Identity(), {}, M4d::Identity()};
-    const QVector<Direction> directions = passDirections(row);
+    ProbeTouchPass pass{scanFeed ? ProbeTouchPurpose::Scan : row.purpose, row.group, row.repetition, M4d::Identity(), {}, M4d::Identity()};
+    const auto directions = passDirections(row);
     for (qsizetype index = 0; index < directions.size(); ++index) {
       const ProbeTouch touch = makeTouch(parameters, rotation, directions[index]);
       const double clearance = std::min(parameters.strutClearance(touch.start.block<3, 1>(0, 3)),
@@ -180,8 +189,8 @@ ProbeTouchPlanResult createProbeTouchPlan(const ProbeTouchPlanParameters& parame
 
 ProbeTouchPlanResult createGaugeTouchPlan(const M4d& workpieceInBase, double ballRadius)
 {
-  if (!rigid(workpieceInBase) || !positiveFinite(ballRadius) || 12.0 + ballRadius > 27.0)
-    return {{}, QStringLiteral("Invalid GE-22 placement or ball radius for the 27 mm touch area.")};
+  if (!rigid(workpieceInBase) || !positiveFinite(ballRadius))
+    return {{}, QStringLiteral("Invalid EG22 placement or physical ball radius.")};
   static constexpr std::array<double, 4> width{2.5, 6.5, 6.5, 2.5};
   static constexpr std::array<double, 4> depth{5.0, 5.0, 12.0, 12.0};
   const M3d axes = workpieceInBase.topLeftCorner<3, 3>();
@@ -224,16 +233,18 @@ ProbeTouchPlanResult createGaugeTouchPlan(const M4d& workpieceInBase, double bal
   return {std::move(plan), {}};
 }
 
-ProbeTouchMotionResult RefineScan::solve(const ChamferRobotSetup& robot, int group) const
+ProbeTouchMotionResult RefineScan::solve(const ChamferRobotSetup& robot, int group, double searchFeed) const
 {
   const auto& frame = mounting.workpieceInBase;
   if (!rigid(frame) || !positiveFinite(ballRadius))
     return {{}, QStringLiteral("Invalid workpiece placement or ruby radius.")};
   if (group != 1 && group != 2)
     return {{}, QStringLiteral("Select G1 or G2 for the Scan Path.")};
+  if (!positiveFinite(searchFeed))
+    return {{}, QStringLiteral("Search feed must be finite and greater than zero.")};
   const M3d axes = frame.topLeftCorner<3, 3>();
   const V3d origin = frame.topRightCorner<3, 1>();
-  ProbeTouchPlan plan{sphere, {}, mounting, tableTop};
+  ProbeTouchPlan plan{sphere, {}, mounting, tableTop, searchFeed, ballRadius};
   for (const auto& plane : planes) {
     if (plane.points.isEmpty()) return {{}, plane.role + QStringLiteral(": empty grid.")};
     const V3d normal = axes * plane.normal;

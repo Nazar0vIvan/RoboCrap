@@ -1,7 +1,6 @@
 // Build-time converter: cadstep2brep <input.stp> <output.brep>.
 #include <BRepTools.hxx>
-#include <IFSelect_ReturnStatus.hxx>
-#include <STEPControl_Reader.hxx>
+#include "stepreader.h"
 #include <Standard_Failure.hxx>
 #include <TopoDS_Shape.hxx>
 
@@ -11,36 +10,6 @@
 #include <string>
 
 namespace {
-
-struct StepReadResult
-{
-  TopoDS_Shape shape;
-  std::string error;
-};
-
-const char* statusName(IFSelect_ReturnStatus status)
-{
-  switch (status) {
-    case IFSelect_RetVoid: return "IFSelect_RetVoid";
-    case IFSelect_RetDone: return "IFSelect_RetDone";
-    case IFSelect_RetError: return "IFSelect_RetError";
-    case IFSelect_RetFail: return "IFSelect_RetFail";
-    case IFSelect_RetStop: return "IFSelect_RetStop";
-  }
-  return "unknown status";
-}
-
-// Assembly placements are applied by TransferRoots, so the shape is in the file's top-level coordinates.
-StepReadResult readStep(const char* path)
-{
-  STEPControl_Reader reader;
-  const IFSelect_ReturnStatus status = reader.ReadFile(path);
-  if (status != IFSelect_RetDone) return {{}, std::string("cannot read ") + path + ": " + statusName(status)};
-  if (reader.TransferRoots() <= 0) return {{}, std::string("no transferable roots in ") + path};
-  const TopoDS_Shape shape = reader.OneShape();
-  if (shape.IsNull()) return {{}, std::string("empty shape in ") + path};
-  return {shape, {}};
-}
 
 std::string writeBrep(const TopoDS_Shape& shape, const char* path)
 {
@@ -60,7 +29,7 @@ int main(int argc, char* argv[])
   }
   std::string error;
   try {
-    const StepReadResult read = readStep(argv[1]);
+    const auto read = RoboCrap3D::readStep(argv[1]);
     error = read.error.empty() ? writeBrep(read.shape, argv[2]) : read.error;
   } catch (const Standard_Failure& failure) {
     error = failure.what();

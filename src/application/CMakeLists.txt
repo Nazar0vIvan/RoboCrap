@@ -19,11 +19,19 @@ qt_add_executable(robocrap
   robot/robotdefinition.h
   scene/scenecalibration.cpp
   scene/scenecalibration.h
+  scene/sceneendgaugeplacement.cpp
+  scene/sceneendgaugeplacement.h
+  scene/scenescan.cpp
+  scene/scenescan.h
+  scene/probesettingsio.h
   scene/sceneendeffectors.cpp
   scene/sceneendeffectors.h
   scene/scenegeometry.h
   scene/scenemachining.cpp
   scene/scenemachining.h
+  scene/statusmessage.h
+  scene/proberun.cpp
+  scene/proberun.h
   scene/scenemachiningpreparation.cpp
   scene/scenemachiningpreparation.h
   scene/scenemodel.cpp
@@ -89,6 +97,7 @@ else()
       "qml/Views/Workspace/EndEffectorPanel.qml"
       "qml/Views/Workspace/MachiningPanel.qml"
       "qml/Views/Workspace/ScanPathPanel.qml"
+      "qml/Views/Workspace/LocateSpherePanel.qml"
       "qml/Views/Workspace/CalibrationResultWindow.qml"
   )
 endif()

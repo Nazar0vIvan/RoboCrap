@@ -92,9 +92,18 @@ void SceneObject::setRefineJob(const QJsonObject& job, quint32 target)
   emit propertiesChanged();
 }
 
-QString SceneEndGauge::cadPath()
+QString SceneWorkpiece::endGaugeCadPath()
 {
   return QDir(RoboCrap3D::ViewportAssets::applicationAssets().cadDirectory).filePath(QStringLiteral("EG22.brep"));
+}
+
+void SceneObject::setWorkpieceError(const QString& error)
+{
+  if (auto* mount = std::get_if<SceneWorkpiece>(&m_shape)) {
+    mount->imported = {};
+    mount->imported.datums.error = error;
+    emit propertiesChanged();
+  }
 }
 
 void SceneObject::setScanSamplingInput(const QJsonObject& input)
@@ -104,15 +113,47 @@ void SceneObject::setScanSamplingInput(const QJsonObject& input)
   emit propertiesChanged();
 }
 
+QVariantList SceneObject::edgeProperties(const RoboCrap3D::DrawingEdge& edge) const
+{
+  QStringList faces;
+  for (int face : edge.faces) faces.append(QString::number(face));
+  QVariantList rows{propertyRow(tr("Workpiece"), name()), propertyRow(tr("Object ID"), QString::number(objectId())),
+                    propertyRow(tr("Type"), edge.type), propertyRow(tr("Edge"), QString::number(edge.index)),
+                    propertyRow(tr("Length, mm"), edge.lengthMm ? formatReal(*edge.lengthMm) : tr("Unavailable")),
+                    propertyRow(tr("Adjacent faces"), faces.isEmpty() ? tr("None") : faces.join(", "))};
+  for (bool base : {false, true}) {
+    rows.append(separatorRow());
+    rows.append(QVariantMap{{"heading", base ? tr("Endpoints in BASE, mm") : tr("Endpoints in CAD, mm")}});
+    for (size_t i = 0; i < edge.ends.size(); ++i) {
+      QString value = tr("Unavailable");
+      if (edge.ends[i]) {
+        V3d point = *edge.ends[i];
+        if (base) point = edge.modelInBase.topRows<3>() * edge.ends[i]->homogeneous();
+        value = formatVector({point.x(), point.y(), point.z()});
+      }
+      rows.append(propertyRow(i == 0 ? tr("Start") : tr("End"), value));
+    }
+  }
+  return rows;
+}
+
 QVariantList SceneObject::properties() const
 {
-  if (const auto* path = touchPath(); path && !path->source.uuid.isEmpty()) {
+  if (const auto* motion = machiningPath(); motion && motion->parameters().straight) {
+    const auto& path = motion->parameters();
+    return {propertyRow(tr("Cutter radius, mm"), formatReal(ChamferPathParameters::NominalRadiusMm)),
+            propertyRow(tr("Surface offset, mm"), formatReal(path.nominalSeparationMm()))};
+  }
+  if (const auto* path = touchPath(); path && isRefineScan()) {
     const auto& plan = path->motion->plan();
     QVariantList rows{propertyRow(tr("Included contacts"), QString::number(plan.touchCount(ProbeTouchPurpose::Scan))),
-            propertyRow(tr("Probe orientation"), QStringLiteral("G%1").arg(plan.passes.front().group)),
-            propertyRow(tr("Job ID"), path->source.uuid),
-            propertyRow(tr("Job revision"), QString::number(path->source.revision)),
-            propertyRow(tr("Clearance"), tr("Tool and mounting clearance unverified."))};
+            propertyRow(tr("Probe orientation"), path->source.sphereScan() ? QStringLiteral("G1 + G2")
+                                                                          : QStringLiteral("G%1").arg(plan.passes.front().group))};
+    if (path->source.sphereScan()) rows.append(propertyRow(tr("Target"), QStringLiteral("SPH25")));
+    else {
+      rows.append(propertyRow(tr("Job ID"), path->source.uuid));
+      rows.append(propertyRow(tr("Job revision"), QString::number(path->source.revision)));
+    }
     if (!path->samplingInput.isEmpty())
       rows.append(propertyRow(tr("Sampled job"), path->samplingInput.value("job_id").toString()));
     return rows;
@@ -140,7 +181,9 @@ QVariantList SceneObject::properties() const
             propertyRow(tr("Length"), formatReal(value->length())),
             propertyRow(tr("Points"), QString::number(value->points().size()))};
   }
-  if (const auto* gauge = endGauge()) {
+  if (const auto* gauge = workpiece()) {
+    if (gauge->external() && !gauge->imported.source)
+      return {propertyRow(tr("CAD model"), gauge->modelPath), propertyRow(tr("Status"), gauge->imported.datums.error)};
     const auto& frame = gauge->workpieceInBase;
     return {propertyRow(tr("Observations"), gauge->source),
             propertyRow(tr("Origin in {B}, mm"), formatVector(toArray(frame.col(3).head<3>()))),
@@ -203,7 +246,7 @@ void SceneObject::setSphereDisplay(bool ballCenter, bool compensated)
   emit sphereDisplayChanged();
 }
 
-std::optional<RoboCrap3D::DrawingObject> SceneObject::drawing() const
+std::optional<RoboCrap3D::DrawingObject> SceneObject::drawing(bool placementPreview) const
 {
   using namespace RoboCrap3D;
   DrawingObject result{objectId(), {}, visible(), drawingDiagnostics()};
@@ -228,21 +271,15 @@ std::optional<RoboCrap3D::DrawingObject> SceneObject::drawing() const
     // Translucent, so the compensated sphere inside it stays visible.
     result.parts.append({DrawingSphere{value->center, value->ballCenterRadius},
                          {{200, 200, 200}, 0.0, false, 0.8}, showBallCenterSphere()});
-    // Decorative surroundings for the visual collision check: the table top and the stand.
-    const CalibrationTable& table = value->table;
-    const V3d tableCenter = value->center + V3d{0.5 * table.lengthX - table.sphereFromMinusX,
-                                                0.5 * table.widthY - table.sphereFromMinusY, -table.sphereAboveTop};
-    result.parts.append({DrawingPlane{tableCenter, V3d::UnitZ(), V3d::UnitX(), table.lengthX, table.widthY},
-                         {{190, 190, 190}, 0.0, true}});
     result.parts.append(calibrationStand(QStringLiteral("CALIBRATION_STAND_SPH25.brep"), value->center));
-  } else if (const auto* gauge = endGauge()) {
+  } else if (const auto* gauge = workpiece()) {
     const auto& frame = gauge->workpieceInBase;
-    const QString model = SceneEndGauge::cadPath();
-    result.parts.append({DrawingModel{model, frame, gauge->observationsSha256, gauge->workpieceId,
-                                     gauge->alternateLineEndingSha256}, {{160, 165, 170}}});
+    if (gauge->external() && !gauge->imported.source) return std::nullopt;
+    const QString& model = gauge->modelPath;
+    result.parts.append({DrawingModel{model, frame, placementPreview ? QString{} : gauge->observationsSha256,
+                                      gauge->workpieceId, {}, gauge->imported.source}, {{160, 165, 170}}});
     constexpr DrawingStyle axes[] = {{{255, 0, 0}, 2.0, true}, {{0, 180, 0}, 2.0, true}, {{0, 0, 255}, 2.0, true}};
     const V3d origin = frame.col(3).head<3>();
-    result.parts.append(calibrationStand(QStringLiteral("CALIBRATION_STAND_EG22.brep"), origin));
     for (int axis = 0; axis < 3; ++axis) {
       const V3d tip = origin + 15.0 * frame.col(axis).head<3>();
       result.parts.append({QList<V3d>{origin, tip}, axes[axis]});

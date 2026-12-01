@@ -21,18 +21,34 @@ ApplicationWindow {
 
   readonly property int workflowMode: App.WorkspaceController.mode
   readonly property int measurementSubmode: App.WorkspaceController.submode
-  readonly property bool calibrationActive: root.workflowMode === WorkflowPanel.Measuring
-                                            && root.measurementSubmode === WorkflowPanel.Calibration
+  readonly property bool measuring: root.workflowMode === App.WorkspaceController.Measuring
+  readonly property bool calibrationActive: root.measuring && root.measurementSubmode === App.WorkspaceController.Calibration
+  readonly property bool geometryActive: root.measuring && root.measurementSubmode === App.WorkspaceController.Geometry
 
-  readonly property bool preciseActive: root.workflowMode === WorkflowPanel.Measuring
-                                        && root.measurementSubmode === WorkflowPanel.Precise
-  onPreciseActiveChanged: if (!root.preciseActive) refineEditor.active = false
   onWorkflowModeChanged: {
     root.toolSetupOpen = false
     if (root.chamferEditorOpen) machiningPanel.cancelEditing()
   }
 
+  property string locateModel: ""
+  function closeLocate() {
+    if (root.locateModel === "EG22" || root.locateModel === "Workpiece") App.Calibration.cancelGaugePlacement()
+    else if (root.locateModel === "SPH25") App.Calibration.cancelSpherePlacement()
+    root.locateModel = ""
+  }
+
+
+  function openLocate(model: string) {
+    if (root.locateModel === model) return
+    root.closeLocate()
+    root.toolSetupOpen = false
+    root.scanJob = null
+    refineEditor.active = false
+    root.locateModel = model
+  }
+
   function openToolSetup() {
+    root.closeLocate()
     root.scanJob = null
     refineEditor.active = false
     if (root.chamferEditorOpen) machiningPanel.cancelEditing()
@@ -48,6 +64,18 @@ ApplicationWindow {
   // A picked end-effector model opens its panel as the Measuring EE and Spindle EE buttons do.
   Connections {
     target: App.WorkspaceController
+    function onMeasuringWorkspaceChanged() {
+      root.scanJob = null
+      refineEditor.active = false
+      root.toolSetupOpen = false
+      root.locateModel = ""
+    }
+    function onSelectionDetailsChanged() {
+      if (!App.WorkspaceController.edgeSelected) return
+      if (root.locateModel) root.closeLocate()
+      root.toolSetupOpen = false
+      root.scanJob = null
+    }
     function onToolSelectedChanged(selected) {
       if (selected) root.openToolSetup()
       else root.toolSetupOpen = false
@@ -59,16 +87,36 @@ ApplicationWindow {
   property bool toolSetupOpen: false
   readonly property list<real> selectedObjectIds: App.WorkspaceController.selectedObjectIds
   readonly property App.SceneObject selectedSceneObject: App.WorkspaceController.selectedObject
-  readonly property App.SceneObject selectedRefineJob: root.preciseActive && !App.Scene.refineSelectionError
+  readonly property App.SceneObject selectedRefineJob: root.measuring && !App.Scene.refineSelectionError
                                                       && root.selectedSceneObject?.kind === App.SceneObject.RefineJob
                                                       ? root.selectedSceneObject : null
+  readonly property bool scanPathSelected: root.measuring && root.selectedSceneObject?.kind === App.SceneObject.ScanPath
+  readonly property bool combinedPathSelected: root.calibrationActive && root.selectedSceneObject?.kind === App.SceneObject.CalibrationPath
   property App.SceneObject scanJob: null
+  readonly property bool sphereScanEditor: root.scanJob?.kind === App.SceneObject.Sphere
   onSelectedRefineJobChanged: root.scanJob = null
+
+  function openScan(source: App.SceneObject) {
+    root.closeLocate()
+    root.toolSetupOpen = false
+    refineEditor.active = false
+    root.scanJob = source
+  }
 
   TapHandler {
     parent: root.contentItem.Window.contentItem
     enabled: !!(refineEditor.item as RefineFramePanel)?.pickingPoints
     onPressedChanged: if (pressed) (refineEditor.item as RefineFramePanel).outsidePointField(point.scenePosition)
+  }
+
+  Shortcut {
+    sequence: "Esc"
+    autoRepeat: false
+    enabled: !refineEditor.active && (root.selectedObjectIds.length > 0 || App.WorkspaceController.edgeSelected
+             || App.WorkspaceController.toolSelected || App.WorkspaceController.edgeError.length > 0)
+             && !((root.activeFocusItem instanceof TextInput || root.activeFocusItem instanceof TextEdit)
+                  && !root.activeFocusItem.readOnly)
+    onActivated: App.WorkspaceController.selectObject(0, false)
   }
 
   Shortcut {
@@ -82,13 +130,15 @@ ApplicationWindow {
     onActivated: App.WorkspaceController.deleteSelected()
   }
 
+  onSelectedObjectIdsChanged: if (root.locateModel) root.closeLocate()
   onSelectedSceneObjectChanged: {
+    if (root.sphereScanEditor) root.scanJob = null
     root.toolSetupOpen = false
-    if (root.chamferEditorOpen) machiningPanel.cancelEditing()
   }
 
   Connections {
     target: App.Machining
+    function onInputChanged() { root.chamferEditorOpen = false }
     function onGenerated(objectId) {
       root.chamferEditorOpen = false
       App.WorkspaceController.selectObject(objectId, false)
@@ -99,7 +149,9 @@ ApplicationWindow {
     App.Scene.loadRefineJobs()
     // The settings file is read before this window exists.
     if (App.Calibration.settingsError.length > 0) settingsErrorDialog.open()
-    if (App.MachiningPreparation.scanArchiveFailed) calibrationFailedDialog.open()
+    const spindleError = App.EndEffectors.spindleSettingsError()
+    if (spindleError.length > 0) sceneError.showMessage(qsTr("Spindle settings"), spindleError)
+    if (calibrationFailedDialog.archive) calibrationFailedDialog.open()
     else if (App.MachiningPreparation.scanDisplacement.length > 0) calibrationResultWindow.present(true)
   }
 
@@ -113,16 +165,16 @@ ApplicationWindow {
 
   Connections {
     target: App.Calibration
+    function onWorkpieceLocated(objectId) {
+      App.WorkspaceController.selectObject(objectId, false)
+    }
+    function onCombinedGenerated(objectId) { App.WorkspaceController.selectObject(objectId, false) }
     function onScanGenerated(objectId) {
       root.scanJob = null
       App.WorkspaceController.selectObject(objectId, false)
     }
     function onSettingsErrorChanged() {
       if (App.Calibration.settingsError.length > 0) settingsErrorDialog.open()
-    }
-    // Emitted only after a successful fit, inside the run end, before calibrationRunFinished.
-    function onLastCalibrationChanged() {
-      calibrationResultWindow.present(false)
     }
   }
 
@@ -160,28 +212,36 @@ ApplicationWindow {
 
   Dialogs.MessageDialog {
     id: calibrationFailedDialog
-    readonly property bool archive: App.MachiningPreparation.scanArchiveFailed
-    title: archive ? qsTr("Scan archive failed") : qsTr("Calibration failed")
-    text: archive ? App.MachiningPreparation.error : App.MachiningPreparation.calibrationRunError
+    readonly property bool scanArchive: App.MachiningPreparation.scanArchiveFailed
+    readonly property string calibrationArchiveError: App.MachiningPreparation.calibrationArchiveError
+    readonly property bool archive: scanArchive || calibrationArchiveError.length > 0
+    property string runError: ""
+    title: scanArchive ? qsTr("Scan archive failed") : archive ? qsTr("Calibration archive failed") : qsTr("Calibration failed")
+    text: scanArchive ? App.MachiningPreparation.error : calibrationArchiveError || runError
     buttons: archive ? Dialogs.MessageDialog.Retry | Dialogs.MessageDialog.Cancel : Dialogs.MessageDialog.Ok
     onButtonClicked: function(button, role) {
-      if (archive && button === Dialogs.MessageDialog.Retry) App.MachiningPreparation.retryScanArchive()
+      if (button !== Dialogs.MessageDialog.Retry) return
+      if (scanArchive) App.MachiningPreparation.retryScanArchive()
+      else if (archive) App.MachiningPreparation.retryCalibrationArchive()
     }
-    onRejected: { if (archive) App.MachiningPreparation.discardScanResult() }
+    onRejected: {
+      if (scanArchive) App.MachiningPreparation.discardScanResult()
+      else if (archive) App.MachiningPreparation.discardCalibrationArchive()
+    }
   }
 
-  // The error binding also shows write errors that the run end sets after opening the window.
   CalibrationResultWindow {
     id: calibrationResultWindow
     transientParent: root
     rows: App.Calibration.lastCalibrationRows
+    fittedCentre: App.MachiningPreparation.scanFittedCentre
     displacement: App.MachiningPreparation.scanDisplacement
-    error: scan ? App.MachiningPreparation.error : App.MachiningPreparation.calibrationRunError
+    error: scan ? App.MachiningPreparation.error : App.Calibration.settingsError || App.MachiningPreparation.calibrationRunError
     onScanDismissed: App.MachiningPreparation.discardScanResult()
     onReassignRequested: {
       if (scan) {
         if (!App.MachiningPreparation.reassignScan()) return
-      } else App.Calibration.reassignPrimaryCentres()
+      } else if (!App.Calibration.reassignPrimaryCentres()) return
       close()
     }
   }
@@ -192,9 +252,15 @@ ApplicationWindow {
       if (App.MachiningPreparation.scanArchiveFailed) calibrationFailedDialog.open()
       else if (App.MachiningPreparation.scanDisplacement.length > 0) calibrationResultWindow.present(true)
     }
-    // A successful fit has already opened calibrationResultWindow.
-    function onCalibrationRunFinished() {
-      if (!calibrationResultWindow.visible) calibrationFailedDialog.open()
+    function onCalibrationArchiveErrorChanged() {
+      if (App.MachiningPreparation.calibrationArchiveError.length > 0) calibrationFailedDialog.open()
+    }
+    function onCalibrationRunFinished(error) {
+      if (error.length === 0) calibrationResultWindow.present(false)
+      else {
+        calibrationFailedDialog.runError = error
+        calibrationFailedDialog.open()
+      }
     }
   }
 
@@ -330,53 +396,73 @@ ApplicationWindow {
                                          && Viewport3D.OccController.errorString.length === 0
     readonly property bool busy: App.Machining.calculating || App.Calibration.calculating
                                  || App.MachiningPreparation.preparing || statusBar.sceneLoading
-    readonly property bool refineErrorShown: root.preciseActive && !App.MachiningPreparation.calibrationRunning
-                                             && App.Scene.refineSelectionError.length > 0
-    readonly property bool playbackShown: modeTools.playbackActive
-                                          && (root.preciseActive || (root.calibrationActive ? !App.Calibration.error : root.chamferEditorOpen))
-    readonly property string message: {
-      if (App.MachiningPreparation.calibrationRunning) {
-        const detected = App.MachiningPreparation.calibrationDetected
-        const count = App.MachiningPreparation.calibrationTouchCount
-        if (App.MachiningPreparation.scanRunning && App.MachiningPreparation.error) return App.MachiningPreparation.error
-        const progress = (App.MachiningPreparation.scanRunning ? qsTr("Scan: %1 % · %2/%3 touches")
-                                                               : qsTr("Calibration run: %1 % · %2/%3 touches"))
-                         .arg(count > 0 ? Math.floor(100 * detected / count) : 0).arg(detected).arg(count)
-        // Joined with " · " in the one status line.
-        const interruption = App.MachiningPreparation.calibrationInterruption
-        return interruption ? progress + "\n" + interruption : progress
-      }
-      if (statusBar.refineErrorShown) return App.Scene.refineSelectionError
-      if (App.Machining.calculating || App.Calibration.calculating) return qsTr("Calculating trajectory…")
-      if (App.MachiningPreparation.preparing) return qsTr("RSI Sampling…")
-      if (statusBar.sceneLoading) return qsTr("Loading…")
-      if (statusBar.playbackShown)
-        return qsTr("%1 · %2 · %3 / %4 s").arg(App.Playback.playing ? qsTr("Playing") : qsTr("Paused"))
-               .arg(App.Playback.phase).arg(App.Playback.elapsed.toFixed(2)).arg(App.Playback.duration.toFixed(2))
-      if (statusBar.calibrationStatus) return statusBar.calibrationStatus
-      if (root.chamferEditorOpen) return machiningPanel.message
-      if (refineEditor.active) return (refineEditor.item as RefineFramePanel)?.message ?? ""
-      if (root.preciseActive) return App.MachiningPreparation.error || App.MachiningPreparation.summary
-      if (!root.calibrationActive && root.workflowMode !== WorkflowPanel.Machining) return ""
+    readonly property App.statusMessage status: {
       const preparation = App.MachiningPreparation
-      const status = preparation.error || (root.calibrationActive
-                     ? (preparation.canPrepareCalibration && preparation.lastCalibrationRecord
-                        ? qsTr("Last sampling record: %1").arg(preparation.lastCalibrationRecord) : "")
-                     : preparation.summary)
-                     || (root.calibrationActive ? preparation.calibrationUnavailableReason
-                                                : preparation.unavailableReason)
-                     || qsTr("Ready for RSI Sampling.")
+      if (preparation.calibrationRunning) {
+        if (preparation.scanRunning && preparation.error) return {text: preparation.error, kind: App.Status.Error}
+        const detected = preparation.calibrationDetected
+        const count = preparation.calibrationTouchCount
+        const progress = (preparation.scanRunning ? qsTr("Scan: %1 % · %2/%3 touches")
+                                                  : qsTr("Calibration run: %1 % · %2/%3 touches"))
+                         .arg(count > 0 ? Math.floor(100 * detected / count) : 0).arg(detected).arg(count)
+        const interruption = preparation.interruptionStatus
+        return {text: interruption.text ? progress + "\n" + interruption.text : progress, kind: interruption.kind}
+      }
+      if (root.measuring && App.Scene.refineSelectionError)
+        return {text: App.Scene.refineSelectionError, kind: App.Status.Error}
+      if (App.Machining.calculating || App.Calibration.calculating) return {text: qsTr("Calculating trajectory…")}
+      if (preparation.preparing) return {text: qsTr("RSI Sampling…")}
+      if (statusBar.sceneLoading) return {text: qsTr("Loading…")}
+      if (modeTools.playbackActive && (root.measuring || root.chamferEditorOpen))
+        return {text: qsTr("%1 · %2 · %3 / %4 s").arg(App.Playback.playing ? qsTr("Playing") : qsTr("Paused"))
+                     .arg(App.Playback.phase).arg(App.Playback.elapsed.toFixed(2)).arg(App.Playback.duration.toFixed(2))}
+      if (root.chamferEditorOpen) return machiningPanel.status
+      if (refineEditor.active) return (refineEditor.item as RefineFramePanel)?.status ?? {text: ""}
+      if (root.measuring) {
+        const error = App.Calibration.error || preparation.error
+        if (error) {
+          const archive = root.combinedPathSelected ? preparation.lastCalibrationRecord : ""
+          return {text: archive ? qsTr("%1 · Sampling record: %2").arg(error).arg(archive) : error, kind: App.Status.Error}
+        }
+        if (root.sphereScanEditor) return {text: qsTr("Sphere Scan · SPH25 · G1 + G2")}
+        if (root.scanPathSelected) {
+          const summary = preparation.sampledScanId === root.selectedSceneObject.objectId ? preparation.summary : ""
+          const reason = preparation.scanStartStatus
+          return {text: [root.selectedSceneObject.name, summary, reason.text].filter(Boolean).join(" · "), kind: reason.kind}
+        }
+        if (root.combinedPathSelected) {
+          const record = preparation.lastCalibrationRecord
+          const summary = record ? (preparation.calibrationPrepared ? qsTr("Live job prepared · %1").arg(preparation.summary)
+                                                                    : qsTr("Archive only")) : qsTr("Ready for RSI Sampling.")
+          const reason = preparation.calibrationAvailabilityStatus
+          return {text: [root.selectedSceneObject.name, reason.text || summary,
+                         record ? qsTr("Sampling record: %1").arg(record) : ""].filter(Boolean).join(" · "),
+                  kind: reason.text ? reason.kind : App.Status.Info}
+        }
+        if (root.selectedRefineJob) return {text: root.selectedRefineJob.name}
+        if (root.calibrationActive && !root.selectedObjectIds.length && !App.WorkspaceController.toolSelected
+            && !App.WorkspaceController.edgeSelected) {
+          const reason = App.Calibration.availabilityStatus
+          return reason.text ? reason : {text: qsTr("Ready to generate the combined Calibration Path.")}
+        }
+        return {text: qsTr("Select a Refine Job or a generated path."), kind: App.Status.Guidance}
+      }
+      if (App.Machining.error)
+        return {text: App.Machining.error, kind: App.Status.Error}
+      let result
+      if (preparation.error)
+        result = {text: [preparation.error, preparation.chamferSample.text].filter(Boolean).join(" · "), kind: App.Status.Error}
+      else if (preparation.chamferSample.text) result = preparation.chamferSample
+      else if (preparation.summary) result = {text: preparation.summary}
+      else {
+        const reason = preparation.availabilityStatus
+        result = reason.text ? reason : {text: qsTr("Ready for RSI Sampling.")}
+      }
       return statusBar.rsi && statusBar.rsi.isConnected
-             ? status + "\n" + qsTr("Controller: %1").arg(statusBar.rsi.data.rsiState ?? "idle") : status
+             ? {text: result.text + "\n" + qsTr("Controller: %1").arg(statusBar.rsi.data.rsiState ?? "idle"), kind: result.kind ?? App.Status.Info}
+             : result
     }
-    // Calibration error or the reason Generate is unavailable; preparation status otherwise.
-    readonly property string calibrationStatus: root.calibrationActive
-                                                ? App.Calibration.error || App.Calibration.unavailableReason
-                                                : root.preciseActive ? App.Calibration.error : ""
-    readonly property bool errorShown: !App.MachiningPreparation.calibrationRunning && !statusBar.playbackShown
-                                       && (statusBar.calibrationStatus ? App.Calibration.error.length > 0
-                                           : root.chamferEditorOpen ? App.Machining.error.length > 0
-                                           : refineEditor.active || App.MachiningPreparation.error.length > 0)
+    readonly property string message: [App.WorkspaceController.edgeError, statusBar.status.text].filter(Boolean).join("\n")
 
     padding: Metrics.sp8
     implicitHeight: Metrics.h40
@@ -392,10 +478,8 @@ ApplicationWindow {
       fixedLabelWidth: true
       labelWidth: Metrics.w200
       color: Colors.foreground.medium
-      labelText: root.workflowMode === WorkflowPanel.Machining
-                 ? qsTr("Mode: Machining") : qsTr("Mode: Measuring / %1").arg(
-                     root.measurementSubmode === WorkflowPanel.Rough ? qsTr("Rough")
-                     : root.measurementSubmode === WorkflowPanel.Precise ? qsTr("Precise") : qsTr("Calibration"))
+      labelText: root.measuring ? qsTr("Mode: Measuring / %1").arg(root.geometryActive ? qsTr("Geometry") : qsTr("Calibration"))
+                                : qsTr("Mode: Machining")
 
       // Constant content, so its width never changes with the controller state.
       Row {
@@ -430,12 +514,12 @@ ApplicationWindow {
         textFormat: Text.PlainText
         horizontalAlignment: Text.AlignRight
         elide: Text.ElideRight
-        color: statusBar.refineErrorShown || (statusBar.message.length > 0 && !statusBar.busy && statusBar.errorShown)
-               ? Colors.maxColor : Colors.foreground.medium
+        color: App.WorkspaceController.edgeError || statusBar.status.kind === App.Status.Error ? Colors.maxColor
+               : statusBar.status.kind === App.Status.Guidance ? Colors.minColor : Colors.foreground.medium
         font: Fonts.body
         Accessible.name: statusBar.message
         HoverHandler { id: statusHover }
-        ToolTip.visible: root.preciseActive && statusMessage.truncated && statusHover.hovered
+        ToolTip.visible: statusMessage.truncated && statusHover.hovered
         ToolTip.text: statusBar.message
 
         // Inline before the right-aligned text; not part of the layout, so nothing moves.
@@ -449,6 +533,88 @@ ApplicationWindow {
         }
       }
     }
+  }
+
+  header: ModeToolBar {
+    id: modeTools
+
+    placementAvailable: !App.Calibration.calculating && !App.Playback.active && !App.MachiningPreparation.preparing
+                             && !App.MachiningPreparation.calibrationRunning && !App.MachiningPreparation.scanRunning && !calibrationResultWindow.visible
+    onLocateRequested: gauge => root.openLocate(gauge ? "EG22" : "SPH25")
+    onLocateWorkpieceRequested: root.openLocate("Workpiece")
+    mode: root.workflowMode
+    submode: root.measurementSubmode
+    planeImportAvailable: root.geometryImportAvailable
+    cylinderImportAvailable: root.geometryImportAvailable
+    playbackAvailable: !root.locateModel && !App.MachiningPreparation.calibrationRunning
+                       && (root.measuring ? App.Calibration.canPlay : !App.MachiningPreparation.preparing && App.Machining.canPlay)
+    playing: modeTools.playbackActive && App.Playback.playing
+    playbackActive: root.measuring ? App.Calibration.ownsPlayback : App.Machining.ownsPlayback
+    preparationAvailable: !root.locateModel && !root.chamferEditorOpen
+                          && (root.scanPathSelected ? App.MachiningPreparation.canPrepareScan
+                              : root.measuring ? root.combinedPathSelected && App.MachiningPreparation.canPrepareCalibration
+                              : App.MachiningPreparation.canPrepare)
+    samplingReason: root.locateModel ? qsTr("Close the placement editor before sampling.")
+                    : root.scanPathSelected ? App.MachiningPreparation.scanSamplingReason
+                    : root.measuring && !root.combinedPathSelected ? qsTr("Select a generated probe path.")
+                    : root.combinedPathSelected ? App.MachiningPreparation.calibrationUnavailableReason
+                    : App.MachiningPreparation.unavailableReason
+    preparing: App.MachiningPreparation.preparing
+    // A live calibration run requires the RSI socket.
+    calibrationStartAvailable: !root.locateModel && App.MachiningPreparation.canStartCalibration
+                               && !!statusBar.rsi && statusBar.rsi.isConnected
+    onCalibrationStartRequested: App.MachiningPreparation.startCalibration()
+    scanAvailable: !root.locateModel && App.MachiningPreparation.canStartScan
+    onScanRequested: App.MachiningPreparation.startScan()
+    calibrationResumeAvailable: root.measuring
+                                && App.MachiningPreparation.canResumeCalibration
+                                && !!statusBar.rsi && statusBar.rsi.isConnected
+    onCalibrationResumeRequested: App.MachiningPreparation.resumeCalibration()
+    onPreparationRequested: {
+      if (root.scanPathSelected) App.Calibration.prepareScan()
+      else if (root.combinedPathSelected) App.MachiningPreparation.prepareCalibration()
+      else if (!root.measuring) App.MachiningPreparation.prepare()
+    }
+    onPauseRequested: App.Playback.pause()
+    onDryRunRequested: {
+      if (root.measuring) App.Calibration.dryRun()
+      else App.Machining.dryRun()
+    }
+    onStopRequested: App.Playback.stop()
+    generationAvailable: root.measuring ? !root.locateModel && !App.MachiningPreparation.calibrationRunning
+                         && !calibrationResultWindow.visible && (root.selectedRefineJob
+                         ? !App.Calibration.calculating && !App.Playback.active : App.Calibration.canGenerate)
+                         : !App.MachiningPreparation.preparing && !App.Playback.active && !App.Machining.calculating
+                         && (App.Machining.inputId !== 0 || App.WorkspaceController.edgeSelected)
+    generationReason: root.locateModel ? qsTr("Close the placement editor before generating a path.")
+                      : App.Scene.refineSelectionError || (root.selectedRefineJob
+                        ? qsTr("Finish the current calculation, playback or probe run and close its result.") : root.calibrationActive
+                        ? App.Calibration.unavailableReason : qsTr("Select a compatible Refine Job."))
+    onSphereScanRequested: root.openScan(App.Calibration.sphereScanTarget)
+    onToolSetupRequested: root.openToolSetup()
+    onRefineFrameRequested: {
+      root.closeLocate()
+      root.scanJob = null
+      refineEditor.active = true
+    }
+    onGenerationRequested: {
+      if (root.measuring) {
+        if (root.selectedRefineJob) root.openScan(root.selectedRefineJob)
+        else if (App.Calibration.canGenerate) App.Calibration.generate()
+        return
+      }
+      root.toolSetupOpen = false
+      if (!root.chamferEditorOpen) {
+        if (!App.Machining.openEditor()) return
+        machiningPanel.beginEditing()
+      }
+      root.chamferEditorOpen = true
+      machiningPanel.focusEditor()
+    }
+    intersectionAvailable: root.intersectionAvailable
+    onIntersectionRequested: App.WorkspaceController.intersectSelected()
+    onPlaneImportRequested: { root.closeLocate(); planeFileDialog.open() }
+    onCylinderImportRequested: { root.closeLocate(); cylinderFileDialog.open() }
   }
 
   SplitView {
@@ -490,100 +656,17 @@ ApplicationWindow {
         sceneModel: root.sceneModel
         selectedObjectIds: root.selectedObjectIds
         calibration: root.calibrationActive
-        preciseScanning: root.preciseActive
+        preciseScanning: root.measuring
         onSelectionRequested: (objectId, additive) => App.WorkspaceController.selectObject(objectId, additive)
         onVisibilityRequested: (object, visible) => root.sceneModel.setObjectVisible(object, visible)
         onRenameRequested: (object, name) => root.sceneModel.renameObject(object, name)
       }
     }
 
-    ColumnLayout {
+    RobotViewport {
+      id: viewport
       SplitView.fillWidth: true
       SplitView.minimumWidth: 400
-
-      spacing: Metrics.sp4
-
-      ModeToolBar {
-        id: modeTools
-        Layout.fillWidth: true
-        Layout.minimumHeight: implicitHeight
-        Layout.maximumHeight: implicitHeight
-
-        mode: root.workflowMode
-        submode: root.measurementSubmode
-        planeImportAvailable: root.geometryImportAvailable
-        cylinderImportAvailable: root.geometryImportAvailable
-        playbackAvailable: !App.MachiningPreparation.scanRunning
-                           && (root.preciseActive || root.calibrationActive ? App.Calibration.canPlay : App.Machining.canPlay)
-        playing: modeTools.playbackActive && App.Playback.playing
-        playbackActive: root.preciseActive || root.calibrationActive ? App.Calibration.ownsPlayback : App.Machining.ownsPlayback
-        preparationAvailable: !root.chamferEditorOpen
-                              && (root.preciseActive ? App.MachiningPreparation.canPrepareScan
-                                  : root.calibrationActive ? App.MachiningPreparation.canPrepareCalibration && !App.Playback.active
-                                  : App.MachiningPreparation.canPrepare && !!statusBar.rsi && statusBar.rsi.isConnected)
-        preparing: App.MachiningPreparation.preparing
-        // A live calibration run requires the RSI socket.
-        calibrationStartAvailable: App.MachiningPreparation.canStartCalibration
-                                   && !!statusBar.rsi && statusBar.rsi.isConnected
-        onCalibrationStartRequested: App.MachiningPreparation.startCalibration()
-        scanAvailable: App.MachiningPreparation.canStartScan
-        onScanRequested: App.MachiningPreparation.startScan()
-        calibrationResumeAvailable: (root.preciseActive === App.MachiningPreparation.scanRunning)
-                                    && App.MachiningPreparation.canResumeCalibration
-                                    && !!statusBar.rsi && statusBar.rsi.isConnected
-        onCalibrationResumeRequested: App.MachiningPreparation.resumeCalibration()
-        onPreparationRequested: {
-          if (root.preciseActive) App.Calibration.prepareScan()
-          else if (root.calibrationActive) App.MachiningPreparation.prepareCalibration()
-          else if (root.workflowMode === WorkflowPanel.Machining) App.MachiningPreparation.prepare()
-        }
-        onPauseRequested: App.Playback.pause()
-        onDryRunRequested: {
-          if (root.preciseActive && root.selectedSceneObject) App.Calibration.playProbePath(root.selectedSceneObject.objectId)
-          else if (root.calibrationActive) App.Calibration.dryRun()
-          else if (root.workflowMode === WorkflowPanel.Machining) App.Machining.dryRun()
-        }
-        onStopRequested: App.Playback.stop()
-        generationAvailable: root.calibrationActive ? App.Calibration.canGenerate
-                             : root.preciseActive ? !!root.selectedRefineJob && !App.Calibration.calculating && !App.Playback.active
-                             : !App.Playback.active && root.selectedSceneObject !== null
-                               && (root.selectedSceneObject.kind === App.SceneObject.Edge
-                                   || root.selectedSceneObject.kind === App.SceneObject.MachiningPath)
-        onToolSetupRequested: root.openToolSetup()
-        onRefineFrameRequested: {
-          root.scanJob = null
-          refineEditor.active = true
-        }
-        onGenerationRequested: {
-          if (root.calibrationActive) {
-            App.Calibration.generate()
-            return
-          }
-          if (root.preciseActive) {
-            root.toolSetupOpen = false
-            refineEditor.active = false
-            root.scanJob = root.selectedRefineJob
-            return
-          }
-          root.toolSetupOpen = false
-          if (!root.chamferEditorOpen) machiningPanel.beginEditing()
-          root.chamferEditorOpen = true
-          machiningPanel.focusEditor()
-        }
-        intersectionAvailable: root.intersectionAvailable
-        onIntersectionRequested: App.WorkspaceController.intersectSelected()
-        onPlaneImportRequested: planeFileDialog.open()
-        onCylinderImportRequested: cylinderFileDialog.open()
-      }
-
-      RobotViewport {
-        id: viewport
-
-        Layout.fillWidth: true
-        Layout.fillHeight: true
-        Layout.minimumWidth: 0
-        Layout.minimumHeight: 0
-      }
     }
 
     Item {
@@ -601,11 +684,26 @@ ApplicationWindow {
           onCancelRequested: refineEditor.active = false
         }
       }
+      Loader {
+        anchors.fill: parent
+        sourceComponent: root.locateModel === "Workpiece" ? workpieceEditor : root.locateModel === "EG22" ? gaugeEditor : root.locateModel === "SPH25" ? sphereEditor : null
+        Component {
+          id: workpieceEditor
+          LocateSpherePanel {
+            workpiece: true
+            targetId: root.selectedSceneObject?.objectId ?? 0
+            onClosed: root.closeLocate()
+          }
+        }
+        Component { id: gaugeEditor; LocateSpherePanel { gauge: true; onClosed: root.closeLocate() } }
+        Component { id: sphereEditor; LocateSpherePanel { gauge: false; onClosed: root.closeLocate() } }
+      }
       PropertiesPanel {
         anchors.fill: parent
-        visible: !root.chamferEditorOpen && !root.toolSetupOpen && !refineEditor.active && !scanEditor.active
+        visible: !root.locateModel && !root.chamferEditorOpen && !root.toolSetupOpen && !refineEditor.active && !scanEditor.active
         selectionCount: root.selectedObjectIds.length
         selectedObject: root.selectedSceneObject
+        edgeRows: App.WorkspaceController.edgeProperties
         calibrationActive: root.calibrationActive
         showPoints: root.selectedSceneObject ? root.selectedSceneObject.showPoints : false
         showNormals: root.selectedSceneObject ? root.selectedSceneObject.showNormals : false
@@ -628,10 +726,11 @@ ApplicationWindow {
         anchors.fill: parent
         active: !!root.scanJob
         sourceComponent: ScanPathPanel {
-          jobName: root.scanJob?.name ?? ""
+          spherePreset: root.sphereScanEditor
+          jobName: spherePreset ? "SPH25" : root.scanJob?.name ?? ""
           enabled: !App.Calibration.calculating
-          generationAvailable: modeTools.generationAvailable
-          onGenerateRequested: group => App.Calibration.generateScan(root.scanJob.objectId, group)
+          generationAvailable: spherePreset ? modeTools.placementAvailable : modeTools.generationAvailable
+          onGenerateRequested: (group, searchFeed) => App.Calibration.generateScan(root.scanJob.objectId, group, searchFeed)
           onCancelRequested: root.scanJob = null
         }
       }
@@ -639,7 +738,7 @@ ApplicationWindow {
         anchors.fill: parent
         visible: root.toolSetupOpen && !refineEditor.active
         onCloseRequested: root.closeToolSetup()
-        measuring: root.workflowMode === WorkflowPanel.Measuring
+        measuring: root.measuring
         measuringName: App.EndEffectors.measuringName
         ballDiameter: App.EndEffectors.rubyBallDiameter
         stylusLength: App.EndEffectors.stylusLength
@@ -653,6 +752,8 @@ ApplicationWindow {
         onPosesRequested: (colletValues, tcpValues) => {
           if (App.EndEffectors.applySpindlePoses(colletValues, tcpValues))
             Viewport3D.OccController.showSpindleTcp = true
+          else
+            sceneError.showMessage(qsTr("Spindle settings"), App.EndEffectors.spindleSettingsError())
         }
       }
       MachiningPanel {

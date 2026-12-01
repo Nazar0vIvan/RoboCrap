@@ -13,6 +13,8 @@ Window {
 
   required property var rows // {label, value}
   required property string error // Result-file or settings-file write error; empty when none.
+  required property var fittedCentre
+  readonly property bool sphere: scan && fittedCentre.length === 3
   required property var displacement // XYZ in the previous workpiece frame, then relative KUKA ABC.
   property bool scan: false
 
@@ -45,7 +47,7 @@ Window {
 
     Label {
       visible: root.scan
-      text: qsTr("Workpiece frame displacement")
+      text: root.sphere ? qsTr("SPH25 centre in BASE") : qsTr("Workpiece frame displacement")
       font: Fonts.title
       color: Colors.foreground.high
     }
@@ -63,7 +65,8 @@ Window {
           Layout.fillWidth: true
           spacing: Metrics.sp4
           Label {
-            text: section.index === 0 ? qsTr("Translation") : qsTr("Rotation")
+            text: root.sphere ? (section.index === 0 ? qsTr("Fitted centre") : qsTr("Displacement"))
+                             : (section.index === 0 ? qsTr("Translation") : qsTr("Rotation"))
             font: Fonts.subtitle
             color: Colors.foreground.high
           }
@@ -75,15 +78,17 @@ Window {
               readonly property int axis: section.index * 3 + index
               Layout.fillWidth: true
               Label {
-                text: "Δ" + "XYZABC"[axisRow.axis]
+                text: root.sphere ? (section.index === 0 ? "" : "Δ") + "XYZ"[axisRow.index] : "Δ" + "XYZABC"[axisRow.axis]
                 color: Colors.foreground.high
                 font: Fonts.body
               }
               Label {
                 Layout.fillWidth: true
                 horizontalAlignment: Text.AlignRight
-                readonly property real value: root.displacement[axisRow.axis] ?? 0
-                text: (value >= 0 ? "+" : "") + value.toFixed(4) + (section.index === 0 ? " mm" : "°")
+                readonly property real value: root.sphere
+                    ? (section.index === 0 ? root.fittedCentre : root.displacement)[axisRow.index]
+                    : root.displacement[axisRow.axis] ?? 0
+                text: (value >= 0 ? "+" : "") + value.toFixed(4) + (root.sphere || section.index === 0 ? " mm" : "°")
                 color: Colors.foreground.high
                 font: Fonts.body
               }
@@ -93,25 +98,38 @@ Window {
       }
     }
 
-    Repeater {
+    ListView {
+      id: calibrationRows
+      visible: !root.scan
+      Layout.fillWidth: true
+      Layout.fillHeight: true
+      Layout.minimumHeight: 0
+      clip: true
+      spacing: Metrics.sp4
+      boundsBehavior: Flickable.StopAtBounds
+      ScrollBar.vertical: ScrollBar { id: rowScroll }
       model: root.scan ? [] : root.rows
       delegate: Label {
         id: rowLabel
         required property var modelData
 
-        Layout.fillWidth: true
+        width: calibrationRows.width
+        rightPadding: rowScroll.implicitWidth
         text: rowLabel.modelData.label + ": " + rowLabel.modelData.value
         color: Colors.foreground.high
         font: Fonts.body
-        elide: Text.ElideRight
+        wrapMode: Text.Wrap
       }
     }
 
-    // Fills the free height whether or not an error is shown.
+    // Reserve two lines for calibration errors; Scan uses the remaining height.
     Label {
       id: errorLabel
       Layout.fillWidth: true
-      Layout.fillHeight: true
+      Layout.fillHeight: root.scan
+      Layout.minimumHeight: 0
+      Layout.preferredHeight: root.scan ? 0 : 2 * errorFont.height
+      FontMetrics { id: errorFont; font: errorLabel.font }
       text: root.error
       color: Colors.maxColor
       font: Fonts.body
@@ -124,9 +142,10 @@ Window {
     }
 
     Label {
+      visible: root.scan
       Layout.fillWidth: true
-      text: root.scan ? qsTr("Reassign the workpiece frame based on the scan results?")
-                      : qsTr("Reassign the ball center and sphere center based on the calibration results?")
+      text: root.sphere ? qsTr("Reassign the SPH25 centre to the fitted centre?")
+                        : qsTr("Reassign the workpiece frame based on the scan results?")
       color: Colors.foreground.high
       font: Fonts.body
       elide: Text.ElideRight
@@ -136,7 +155,16 @@ Window {
       Layout.fillWidth: true
       spacing: Metrics.sp8
 
-      Item { Layout.fillWidth: true }
+      Item { visible: root.scan; Layout.fillWidth: true }
+      Label {
+        visible: !root.scan
+        Layout.fillWidth: true
+        Layout.minimumWidth: 0
+        text: qsTr("Reassign the ball centre, sphere centre, contact distances and effective radii based on the calibration results?")
+        color: Colors.foreground.high
+        font: Fonts.body
+        wrapMode: Text.WordWrap
+      }
 
       QxButton {
         text: qsTr("Reassign")
@@ -145,6 +173,7 @@ Window {
 
       QxButton {
         text: qsTr("Cancel")
+        neutral: true
         onClicked: root.close()
       }
     }

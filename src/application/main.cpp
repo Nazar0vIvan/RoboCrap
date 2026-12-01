@@ -58,7 +58,9 @@ int main(int argc, char* argv[])
   qRegisterMetaType<RDTResponse>("RDTResponse");
   qRegisterMetaType<QVector<RDTResponse>>("QVector<RDTResponse>");
   qRegisterMetaType<QVector<QVector<V6d>>>("QVector<QVector<V6d>>");
-  qRegisterMetaType<V6d>("V6d"); // RsiDevice::touchDetected crosses from ControlIO.
+  qRegisterMetaType<V6d>("V6d");
+  qRegisterMetaType<QVector<ProbeSearchProfile>>("QVector<ProbeSearchProfile>");
+  qRegisterMetaType<ProbeTouchDetection>("ProbeTouchDetection");
   qRegisterMetaType<RsiCapture>("RsiCapture");
   qRegisterMetaType<PlcIoRecord>("PlcIoRecord");
 
@@ -87,13 +89,16 @@ int main(int argc, char* argv[])
   SceneMachining machining(&scene, &endEffectors, &playback);
   SceneMachiningQml::s_inst = &machining;
 
-  SceneCalibration calibration(&scene, &endEffectors, &playback);
+  WorkspaceController workspaceController(&scene, &machining, &endEffectors);
+  SceneCalibration calibration(&workspaceController, &endEffectors, &playback);
+  machining.attachPlacement(calibration.placement());
   SceneCalibrationQml::s_inst = &calibration;
 
   // Declared before preparation, which calls it until its own destruction.
   SessionRecorder recorder;
   QObject::connect(rsiDev, &RsiDevice::captureReady, &recorder, &SessionRecorder::addRsiCapture,
                    Qt::QueuedConnection);
+  QObject::connect(rsiDev, &RsiDevice::tableRetired, &recorder, &SessionRecorder::onTableRetired, Qt::QueuedConnection);
   QObject::connect(plcDev, &PlcDevice::ioRecorded, &recorder, &SessionRecorder::addPlcRecord, Qt::QueuedConnection);
   QObject::connect(&recorder, &SessionRecorder::captureRequested, rsiDev, &RsiDevice::flushCapture,
                    Qt::QueuedConnection);
@@ -113,6 +118,7 @@ int main(int argc, char* argv[])
   QObject::connect(rsiDev, &RsiDevice::scanSearchFailed, &recorder, &SessionRecorder::scanSearchFailed, Qt::QueuedConnection);
   // Disable result dispatch and finish the worker before shutting down ControlIO.
   QObject::connect(&app, &QApplication::aboutToQuit, &preparation, &SceneMachiningPreparation::shutdown);
+  QObject::connect(&app, &QApplication::aboutToQuit, &calibration, &SceneCalibration::shutdown);
   QObject::connect(&app, &QApplication::aboutToQuit, &hub, &DeviceHub::stopAll);
   // After stopAll: the devices' last captures and PLC rows, then the record writes.
   QObject::connect(&app, &QApplication::aboutToQuit, &recorder, &SessionRecorder::shutdown);
@@ -125,19 +131,11 @@ int main(int argc, char* argv[])
   OccControllerQml::s_inst = &viewportController;
   RoboCrap3D::RobotController robotController(&viewportController, &endEffectors, &playback);
   playback.setRobotController(&robotController);
-  WorkspaceController workspaceController(&scene, &machining, &endEffectors);
-  QObject::connect(&calibration, &SceneCalibration::gaugeReplacing,
-                   &workspaceController, &WorkspaceController::replaceSelectedObject);
+  QObject::connect(&workspaceController, &WorkspaceController::resetRequested, &playback, &ScenePlayback::stop);
   QObject::connect(&viewportController, &RoboCrap3D::OccController::workpieceModelsChanged,
                    &calibration, &SceneCalibration::availabilityChanged);
-  QObject::connect(&workspaceController, &WorkspaceController::calibrationActiveChanged,
-                   &calibration, &SceneCalibration::setActive);
-  QObject::connect(&workspaceController, &WorkspaceController::preciseActiveChanged,
-                   &calibration, &SceneCalibration::setPreciseActive);
-  QObject::connect(&workspaceController, &WorkspaceController::selectionChanged,
-                   &scene, &SceneModel::showSelection);
-  QObject::connect(&workspaceController, &WorkspaceController::selectionChanged,
-                   &calibration, &SceneCalibration::selectScanPath);
+  QObject::connect(&workspaceController, &WorkspaceController::pickingWorkpieceChanged,
+                   &viewportController, &RoboCrap3D::OccController::setPickingWorkpiece);
   QObject::connect(&viewportController, &RoboCrap3D::OccController::applicationSelectionRequested,
                    &workspaceController, &WorkspaceController::pickObject);
   QObject::connect(&viewportController, &RoboCrap3D::OccController::toolSelectionRequested,
@@ -150,6 +148,8 @@ int main(int argc, char* argv[])
   QObject::connect(&viewportController, &RoboCrap3D::OccController::message, &app, &logViewportMessage);
   QObject::connect(&robotController, &RoboCrap3D::RobotController::message, &app, &logViewportMessage);
 
+  if (const auto error = scene.installTable(); !error.isEmpty()) logViewportMessage(error, true);
+  calibration.restorePlacement();
   robotController.loadRobot();
 
   QQmlApplicationEngine engine;

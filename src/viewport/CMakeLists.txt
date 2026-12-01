@@ -47,6 +47,7 @@ qt_add_qml_module(RoboCrap3D
     occt/occviewwindow.cpp
     occt/occviewport.h
     occt/occviewport.cpp
+    occt/straightedge.cpp
     occt/occviewer.h
     occt/occviewer.cpp
     occt/occinputcontroller.h
@@ -69,7 +70,7 @@ target_include_directories(RoboCrap3D
 )
 target_link_libraries(RoboCrap3D
   PUBLIC RoboCrapGeometry Qt6::Core Qt6::Gui Qt6::Qml
-  PRIVATE TKernel TKMath TKG3d TKBRep TKTopAlgo TKService TKV3d TKOpenGl
+  PRIVATE TKernel TKMath TKG3d TKBRep TKTopAlgo TKBO TKService TKV3d TKOpenGl TKDESTEP
 )
 
 set(ROBOCRAP_OCCT_PREFIX "${OpenCASCADE_INSTALL_PREFIX}" PARENT_SCOPE)

@@ -28,7 +28,8 @@ py -m opentab
 
 ```
 cd "$env:USERPROFILE\Downloads"
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\export-codex-session.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\Export-Codex-OpenTab-v2.8.ps1" -ProjectPath "E:\Qt\QtProjects\RoboCrap"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\Export-Codex-OpenTab-v2.8.ps1" -ProjectPath "D:\Qt\QtProjects\RoboCrap"
 ```
 
 ---
@@ -39,16 +40,16 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\export-codex-session.p
 
 ```
 cd "$env:USERPROFILE\Downloads"
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Export-RoboCrapSnapshot.ps1 -ProjectRoot "E:\Qt\QtProjects\RoboCrap" -Initial
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Export-RoboCrapSnapshot.ps1 -ProjectRoot "D:\Qt\QtProjects\RoboCrap" -Initial
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\Export-RoboCrapSnapshot.ps1" -ProjectRoot "E:\Qt\QtProjects\RoboCrap" -Initial
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\Export-RoboCrapSnapshot.ps1" -ProjectRoot "D:\Qt\QtProjects\RoboCrap" -Initial
 ```
 
 Получить RoboCrap-snapshot - ПРОДОЛЖЕНИЕ чата ChatGPT
 
 ```
 cd "$env:USERPROFILE\Downloads"
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Export-RoboCrapSnapshot.ps1 -ProjectRoot "E:\Qt\QtProjects\RoboCrap"
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Export-RoboCrapSnapshot.ps1 -ProjectRoot "D:\Qt\QtProjects\RoboCrap"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\Export-RoboCrapSnapshot.ps1" -ProjectRoot "E:\Qt\QtProjects\RoboCrap"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\Export-RoboCrapSnapshot.ps1" -ProjectRoot "D:\Qt\QtProjects\RoboCrap"
 ```
 
 Дерево проекта:
@@ -75,6 +76,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\Show-RoboCrapTree.ps1
 ---
 
 По ходу выполнения плана, я заметил следующее:
+
 1) Вроде мы говорили об сканировании и калибровке, но изменялись такие файлы как scenemachiningpreparaton.h/cpp и скорее всего ещё наподобие им, хотя по названию они к сканировании и калиброке никакого отношение иметь не должен. Это наводит на опасение о наличии GodObject, не соблюдения SRP в S.O.L.I.D, да и просто имена файлов не соотвествуют тому, что внутри. Как будто раньше класс был довольно конкретный, а потом его начали использовать в других зонах ответственности и он как бы стал абстракнее, но на деле оставил старое название.
 2) Last Calibration должен отображаться только в Calibration submode, когда ничего не выбрано, в остальный submode когда ничего не выбрано, правая панель должна оставать пустой
 3) Кнопка Scan должна быть Start Scan, по аналогии со Start Calibration

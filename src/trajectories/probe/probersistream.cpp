@@ -1,8 +1,7 @@
 #include "trajectories/probersistream.h"
 
 #include "../motion/rsicoordinates.h"
-#include "../motion/jointsegments.h"
-#include <limits>
+#include "../motion/tcpsolver.h"
 #include "geometry/utils.h"
 #include "geometry/endgaugefit.h"
 #include "kinematics/kr10kinematics.h"
@@ -11,7 +10,7 @@
 #include <QStringList>
 #include <QUuid>
 
-#include <cmath>
+#include <algorithm>
 #include <utility>
 
 namespace {
@@ -19,29 +18,6 @@ namespace {
 using namespace RoboCrap3D;
 
 constexpr qsizetype StepLimit = 600; // Array size in RSI_Probe_Calibration.dat.
-
-
-// Constant feed along the inward normal for the planned search distance, then settle zeros. Each
-// increment is the difference of consecutive rounded offsets, so the increments add up exactly to
-// the rounded end offset.
-QVector<V6d> searchStream(const ProbeTouch& touch, double feed)
-{
-  const double step = feed * RsiCyclePeriod;
-  const double distance = touch.searchDistance();
-  const double count = std::ceil(distance / step - 1e-9);
-  if (!(count >= 1 && count <= std::numeric_limits<int>::max() - RsiSettleCycles)) return {};
-  const int cycles = static_cast<int>(count);
-  QVector<V6d> stream(cycles + RsiSettleCycles, V6d::Zero());
-  V6d previous = V6d::Zero();
-  for (int cycle = 0; cycle < cycles; ++cycle) {
-    V6d offset = V6d::Zero();
-    offset.head<3>() = -std::min(distance, (cycle + 1) * step) * touch.normal;
-    offset = wireValues(offset);
-    stream[cycle] = offset - previous;
-    previous = offset;
-  }
-  return stream;
-}
 
 QString csvPose(const M4d& pose)
 {
@@ -55,8 +31,8 @@ class CalibrationJobSampler
 {
 public:
   // The saved motion outlives this worker-local sampler.
-  explicit CalibrationJobSampler(const ProbeTouchMotion& motion)
-    : m_motion(motion), m_kinematics(motion.robot().model) {}
+  explicit CalibrationJobSampler(const ProbeTouchMotion& motion, QStringList scanFaceNames = {})
+    : m_motion(motion), m_solver(motion.robot()), m_scanFaceNames(std::move(scanFaceNames)) {}
 
   ProbeCalibrationRsiResult run()
   {
@@ -71,22 +47,20 @@ public:
     const auto tool = wirePose(m_motion.robot().flangeToTcp);
     if (!tool) return {{}, QStringLiteral("Cannot represent the measuring flange-to-TCP transform at six decimal places.")};
     m_job.toolCoordinates = *tool;
-    // Pairs the stream table with its job; the job_id of the sessions that run it.
     const bool scan = m_motion.plan().passes.front().purpose == ProbeTouchPurpose::Scan;
     m_job.diagnosticId = scan ? QStringLiteral("scan_") + QUuid::createUuid().toString(QUuid::WithoutBraces)
         : QStringLiteral("calibration_")
         + QDateTime::currentDateTimeUtc().toString(QStringLiteral("yyyyMMdd_HHmmss_zzz"));
-    m_job.streams.append(QVector<V6d>{}); // Touch numbers start at 1.
     for (qsizetype index = 0; index < steps.size(); ++index) {
       const QString error = appendStep(steps[index], phases[index]);
       if (!error.isEmpty()) return {{}, steps[index].phase.text(m_motion.plan()) + QStringLiteral(": ") + error};
     }
-    m_job.touchCount = static_cast<int>(m_job.streams.size() - 1);
+    m_job.touchCount = static_cast<int>(m_job.profiles.size());
     m_job.plan = (QStringLiteral("touch;search_step;purpose;group;repetition;pass_touch;tilt_deg;roll_deg;normal_x;"
                                  "normal_y;normal_z;start_x_mm;start_y_mm;start_z_mm;start_a_deg;start_b_deg;start_c_deg;"
                                  "contact_x_mm;contact_y_mm;contact_z_mm;contact_a_deg;contact_b_deg;contact_c_deg;"
                                  "start_s;start_t;face;face_point")
-                  + (scan ? QStringLiteral(";pass;role;source_face;u;v;local_x_mm;local_y_mm;local_z_mm;"
+                  + (!m_scanFaceNames.isEmpty() ? QStringLiteral(";pass;role;source_face;u;v;local_x_mm;local_y_mm;local_z_mm;"
                                            "direction_x;direction_y;direction_z;search_mm;overtravel_mm") : QString{})
                   + QLatin1Char('\n')
                   + m_planRows).toUtf8();
@@ -94,6 +68,40 @@ public:
   }
 
 private:
+  QString prepareStream(const ProbeMotionPhase& phase, const ChamferJointPoint& start,
+                        Kr10Kinematics::IkSolution seed) const
+  {
+    const auto& profile = m_job.profiles.constLast();
+    const int cycles = profile.timing.cycles;
+    SearchSample previous;
+    for (int cycle = 1; cycle <= cycles + 1; ++cycle) {
+      auto next = previous;
+      if (cycle <= cycles) next = profile.sample(profile.timing, cycle, previous);
+      else next.increment.setZero(); // Include the transition into settle.
+      if (!profile.bounded(previous, next)
+          || (next.increment - previous.increment).norm() > m_motion.robot().timing.cartesianAcceleration
+              * RsiCyclePeriod * RsiCyclePeriod * (1.0 + RateTolerance))
+        return QStringLiteral("Search correction exceeds direction, feed or acceleration bound at cycle %1.").arg(cycle);
+      if (!next.increment.isZero(0.0)) {
+        M4d target = start.tcp;
+        target.topRightCorner<3, 1>() += next.offset.head<3>();
+        const auto solved = m_solver.solveTcp(target, seed);
+        if (!solved.solution) return solved.error;
+        const auto gaps = phase.clearanceAt(m_motion.plan(), solved.actualTcp.topRightCorner<3, 1>());
+        if (const auto* error = std::get_if<QString>(&gaps)) return *error;
+        // Check this wire interval and traversal of the same chord at the plan feed.
+        const double seconds = std::min(RsiCyclePeriod, next.increment.norm() / profile.feed);
+        const auto error = chamferJointSpeedError((solved.solution->q - seed.q) / seconds, m_motion.robot().timing.jointSpeed);
+        if (!error.isEmpty()) return error;
+        seed = *solved.solution;
+      }
+      previous = next;
+    }
+    if ((previous.offset.head<3>() - profile.distance * profile.inward).norm() > Kr10PosEps)
+      return QStringLiteral("Rounded Search endpoint exceeds position tolerance.");
+    return {};
+  }
+
   QString appendStep(const ProbeMotionStep& step, const MotionPhaseRange& range)
   {
     const auto& points = m_motion.points();
@@ -120,35 +128,35 @@ private:
     return {};
   }
 
-  // The touch's stream, its Search step and its row of plan.csv.
+  // The touch's profile, Search step and plan.csv row share one global touch number.
   QString appendSearch(const ProbeMotionPhase& phase, const ChamferJointPoint& start)
   {
     const ProbeTouchPlan& plan = m_motion.plan();
     const ProbeTouchPass& pass = plan.passes[phase.pass];
     const ProbeTouch& touch = pass.touches[phase.touch - 1];
-    const int number = static_cast<int>(m_job.streams.size());
-    const V3d gap = (touch.start - touch.contact).topRightCorner<3, 1>();
-    if ((gap - gap.norm() * touch.normal).norm() > Kr10PosEps || touch.overtravel < 0.0
-        || !samePose(start.tcp, touch.start))
-      return QStringLiteral("search start or normal does not match the saved approach.");
-    auto stream = searchStream(touch, plan.searchFeed());
-    if (stream.isEmpty()) return QStringLiteral("invalid search distance or feed.");
-    m_job.streams.append(std::move(stream));
+    const auto profile = probeSearchProfile(touch, plan.searchFeed());
+    if (const auto* error = std::get_if<QString>(&profile)) return *error;
+    if (!samePose(start.tcp, touch.start)) return QStringLiteral("Search start differs from the saved approach.");
+    const auto& robot = m_solver.kinematics();
+    const auto configuration = robot.configuration(start.joints, robot.solveFK(start.joints));
+    m_job.profiles.append(std::get<ProbeSearchProfile>(profile));
+    if (const auto error = prepareStream(phase, start, configuration); !error.isEmpty()) return error;
+    const int number = static_cast<int>(m_job.profiles.size());
     m_job.steps.append(ProbeRsiStep{ProbeRsiStepKind::Search, number});
-    const auto configuration = m_kinematics.configuration(start.joints, m_kinematics.solveFK(start.joints));
-    const bool scan = pass.purpose == ProbeTouchPurpose::Scan;
+    const SampledProbeSearch search{m_job.steps.size(), phase.pass, phase.touch};
     static const std::array<const char*, 4> purposes{"calibration", "verification", "gauge", "scan"};
     const QString purpose = QString::fromLatin1(purposes.at(static_cast<std::size_t>(pass.purpose)));
-    m_planRows += QStringList{QString::number(number), QString::number(m_job.steps.size()), purpose,
+    m_planRows += QStringList{QString::number(number), QString::number(search.step), purpose,
                               QString::number(pass.group), QString::number(pass.repetition),
-                              QString::number(phase.touch), QString::number(touch.tilt, 'f', 6),
+                              QString::number(search.passTouch), QString::number(touch.tilt, 'f', 6),
                               QString::number(touch.roll, 'f', 6), QString::number(touch.normal.x(), 'f', 9),
                               QString::number(touch.normal.y(), 'f', 9), QString::number(touch.normal.z(), 'f', 9),
                               csvPose(touch.start), csvPose(touch.contact), QString::number(configuration.status),
                               QString::number(configuration.turn)}.join(QLatin1Char(';'))
                   + QLatin1Char(';');
-    if (scan) {
-      QStringList fields{EndGaugeObservations::FaceNames.at(phase.pass), QString{}, QString::number(phase.pass + 1), pass.role,
+    if (pass.purpose == ProbeTouchPurpose::Scan) m_job.scanSearches.append(search);
+    if (!m_scanFaceNames.isEmpty()) {
+      QStringList fields{m_scanFaceNames.at(search.pass), QString{}, QString::number(search.pass + 1), pass.role,
                          QString::number(pass.sourceFace), QString::number(touch.cell.x()), QString::number(touch.cell.y())};
       for (double value : touch.localMaterialPoint) fields.append(QString::number(value, 'g', 17));
       for (double value : touch.normal) fields.append(QString::number(-value, 'f', 9));
@@ -167,7 +175,8 @@ private:
   {
     const auto coordinates = wirePose(point.tcp);
     if (!coordinates) return std::nullopt;
-    const auto configuration = m_kinematics.configuration(point.joints, m_kinematics.solveFK(point.joints));
+    const auto& robot = m_solver.kinematics();
+    const auto configuration = robot.configuration(point.joints, robot.solveFK(point.joints));
     return ProbeRsiStep{kind, 0, *coordinates, V6d::Zero(), configuration.status, configuration.turn};
   }
 
@@ -186,7 +195,8 @@ private:
   }
 
   const ProbeTouchMotion& m_motion;
-  Kr10Kinematics m_kinematics;
+  ChamferTcpSolver m_solver;
+  QStringList m_scanFaceNames;
   ProbeCalibrationRsi m_job;
   QString m_planRows;
 };
@@ -198,19 +208,29 @@ ProbeCalibrationRsiResult sampleProbeCalibrationRsi(const ProbeTouchMotion& moti
   const auto& plan = motion.plan();
   if (!plan.sphere || !plan.gauge || !plan.touchCount(ProbeTouchPurpose::Calibration)
       || !plan.touchCount(ProbeTouchPurpose::Verification) || !plan.touchCount(ProbeTouchPurpose::Gauge))
-    return {{}, QStringLiteral("Generate the combined sphere and GE-22 calibration path.")};
+    return {{}, QStringLiteral("Generate the combined sphere and EG22 calibration path.")};
   return CalibrationJobSampler(motion).run();
 }
 
 ProbeCalibrationRsiResult sampleProbeScanRsi(const ProbeTouchMotion& motion)
 {
   const auto& plan = motion.plan();
-  if (!plan.gauge || plan.passes.size() != 3)
-    return {{}, QStringLiteral("Generate the three-plane EG22 Scan Path.")};
+  if (!plan.gauge) {
+    if (!plan.sphereScan()) return {{}, QStringLiteral("Sphere Scan requires the G1 and G2 Verification passes in order.")};
+    return CalibrationJobSampler(motion).run();
+  }
+  if (plan.passes.size() != 3)
+    return {{}, QStringLiteral("Generate the three-plane Scan Path.")};
   const int group = plan.passes.front().group;
-  for (const auto& pass : plan.passes)
-    if (pass.purpose != ProbeTouchPurpose::Scan || pass.face != ProbeFace::Refine || pass.touches.isEmpty()
+  for (int face = 0; face < 3; ++face) {
+    const auto& pass = plan.passes[face];
+    if (pass.purpose != ProbeTouchPurpose::Scan || pass.face != ProbeFace::Refine
         || pass.group != group || (group != 1 && group != 2))
       return {{}, QStringLiteral("The three scan passes must use the same G1 or G2 orientation.")};
-  return CalibrationJobSampler(motion).run();
+    const QString role = QStringLiteral("%1Plane").arg(QStringLiteral("XYZ").at(face));
+    if (pass.role != role || pass.sourceFace < 1 || pass.sourceFace == plan.passes[(face + 1) % 3].sourceFace
+        || pass.touches.size() < 3)
+      return {{}, QStringLiteral("%1 requires a distinct CAD face and at least three planned touches.").arg(role)};
+  }
+  return CalibrationJobSampler(motion, EndGaugeObservations::scanFaceNames(plan.gauge->external())).run();
 }

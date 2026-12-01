@@ -1,6 +1,7 @@
 #pragma once
 
 #include "trajectories/timedmotion.h"
+#include "geometry/searchprofile.h"
 
 #include <QString>
 #include <QVector>
@@ -53,7 +54,7 @@ struct LinearLimits
 };
 
 // Timed straight LIN, or CIRC on the arc around centre when angle is nonzero.
-struct LinearProfile
+struct LinearProfile : DistanceProfile
 {
   M4d first = M4d::Identity();
   M4d last = M4d::Identity();
@@ -63,26 +64,6 @@ struct LinearProfile
   V3d centre = V3d::Zero(); // Arc centre.
   V3d axis = V3d::Zero(); // Unit arc axis, from first towards last by the right-hand rule.
   double angle = 0.0; // rad; 0 for a straight LIN.
-  double length = 0.0; // Path length, mm.
-  double peak = 0.0;
-  double ramp = 0.0;
-  double cruise = 0.0;
-
-  double duration() const { return 2.0 * ramp + cruise; }
-  double progress(double seconds) const
-  {
-    if (seconds <= 0.0) return 0.0;
-    if (seconds >= duration()) return 1.0;
-    const double rampDistance = 0.5 * peak * ramp;
-    if (seconds < ramp) {
-      const double fraction = seconds / ramp;
-      return rampDistance * fraction * fraction / length;
-    }
-    if (seconds < ramp + cruise)
-      return (rampDistance + peak * (seconds - ramp)) / length;
-    const double remaining = (duration() - seconds) / ramp;
-    return std::clamp(1.0 - rampDistance * remaining * remaining / length, 0.0, 1.0);
-  }
 
   M4d target(double seconds) const
   {

@@ -4,18 +4,11 @@
 
 #include <QString>
 #include <QVector>
+#include <array>
 #include <optional>
 
 // Ball-centre calibration of the measuring probe from the touches of one RSI_Probe_Calibration run:
 // base model of docs/calibration/ROBOT_PROBE_SPHERE_CALIBRATION_METHOD_RU.md, section 5.
-
-// One detected touch: its global touch number (1-based, the order of the Approach steps of
-// probeMotionSteps) and the controller's actual joint angles AIPos at detection, degrees.
-struct ProbeTouchDetection
-{
-  int touch = 0;
-  V6d joints = V6d::Zero();
-};
 
 // Mean calibration residual of the touches of one group with one tilt or one roll (method step K7).
 struct ProbeResidualSet
@@ -26,6 +19,32 @@ struct ProbeResidualSet
   double mean = 0.0; // mm
   double bound = 0.0; // 3 * repeatability / sqrt(count), mm
   int count = 0;
+};
+
+struct ProbeGaugeReference
+{
+  double length = 0.0; // mm
+  QString source;
+};
+
+struct ProbeGaugeGroupFit
+{
+  int group = 0;
+  qsizetype faceACount = 0;
+  qsizetype faceBCount = 0;
+  double planeDistance = 0.0; // All lengths in mm.
+  double planeDistanceStd = 0.0;
+  double gaugeEffectiveRadius = 0.0;
+  double sphereEffectiveRadius = 0.0;
+  double measuredLength = 0.0;
+  double lengthError = 0.0;
+  bool exceedsThreeStd = false;
+};
+
+struct ProbeGaugeFit
+{
+  ProbeGaugeReference reference;
+  QVector<ProbeGaugeGroupFit> groups; // G2 then G1.
 };
 
 struct ProbeCalibrationFit
@@ -41,6 +60,7 @@ struct ProbeCalibrationFit
   int calibrationTouches = 0;
   int verificationTouches = 0;
   QVector<ProbeResidualSet> residualSets;
+  ProbeGaugeFit gauge;
 };
 
 struct ProbeCalibrationFitResult
@@ -49,6 +69,17 @@ struct ProbeCalibrationFitResult
   QString error;
 };
 
-// Requires exactly one detection of every touch of the motion's plan.
+struct ProbeSphereScanFit
+{
+  V3d centre = V3d::Zero(); // BASE, mm.
+  QVector<double> residuals; // Signed radial errors in detection order, mm.
+  double quantile95 = 0.0;
+};
+
+std::variant<ProbeSphereScanFit, QString> fitProbeSphereScan(const ProbeTouchPlan& plan,
+    const QVector<ProbeScanObservation>& rows, const std::array<double, 2>& contactDistances);
+
+// Requires one detection per planned touch and the length reference of the sampled combined job.
 ProbeCalibrationFitResult fitProbeCalibration(const ProbeTouchMotion& motion,
-                                              const QVector<ProbeTouchDetection>& detections);
+                                              const QVector<ProbeTouchDetection>& detections,
+                                              const ProbeGaugeReference& reference);

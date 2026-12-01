@@ -3,6 +3,8 @@
 
 #include "robotgraphics.h"
 #include "refinecontacts.h"
+#include "stepimport.h"
+#include "geometry/straightedge.h"
 
 #include <QObject>
 #include <QHash>
@@ -51,11 +53,15 @@ struct DrawingSphere {
 };
 
 struct DrawingModel {
-  QString path; // Absolute BREP path.
+  QString path; // Absolute source locator.
   M4d modelInBase = M4d::Identity(); // Rigid placement of the native CAD frame in {B}, mm.
   QString mountingId = {}; // Empty for models that are not mounted workpieces.
   QString workpieceId = {};
   QString alternateLineEndingSha256 = {}; // Recognize legacy mounting IDs across LF/CRLF deployments.
+  CadSource imported = {}; // Pins the selected STEP topology independently of the source path.
+  CadSource source(const QHash<QString, CadSource>& deployed) const {
+    return imported ? imported : deployed.value(path);
+  }
 };
 
 struct DrawingStyle {
@@ -91,9 +97,8 @@ struct DrawingAxis {
   V3d center = V3d::Zero();
   V3d direction = V3d::UnitZ();
   double length = 0.0;
+  QList<std::array<V3d, 2>> arrowLines() const;
 };
-
-struct CadLoadResult;
 
 struct DrawingGrid {
   QList<V3d> points; // Local positions with U varying fastest.
@@ -127,13 +132,41 @@ struct DrawingFaceSelection {
   DrawingGridPreview preview(QSize counts, QSizeF spacing, const QStringList& margins) const;
 };
 
+struct DrawingEdge {
+  quint32 target = 0;
+  QString workpieceId, path, revision;
+  QByteArray fileSha256;
+  M4d modelInBase = M4d::Identity();
+  int index = 0;
+  QString type;
+  std::optional<double> lengthMm;
+  QList<int> faces;
+  std::array<std::optional<V3d>, 2> ends; // Native trim endpoints when available.
+};
+
+struct DrawingChamferPreview {
+  std::shared_ptr<const DrawingEdge> edge;
+  DrawingAxis travel, tool;
+};
+
+struct StraightEdgeSource {
+  CadSource solid;
+  NativeChamferEdge edge;
+  QString trimError(double setback) const;
+};
+
+using EdgePick = std::variant<DrawingEdge, QString>;
+
 struct DrawingDocument {
   const DrawingModel* workpieceModel(quint32 id) const;
   DrawingFaceSelection workpieceFaces(quint32 id) const;
   DrawingFaceSelection face;
+  DrawingChamferPreview chamfer;
+  std::shared_ptr<const DrawingEdge> edge;
   QMap<quint32, DrawingObject> objects;
   QList<quint32> selected;
   std::optional<DrawingDiagnostics> selectedContacts; // Present while displaying a saved job, including a missing target.
+  bool pickingWorkpiece = false; // Refine Object picker takes whole-solid hits.
   bool toolSelected = false; // The displayed end-effector model is selected.
   std::optional<DrawingAxis> axis;
   QHash<QString, std::shared_ptr<const CadLoadResult>> models; // Finished DrawingModel loads, failures included.
@@ -174,6 +207,8 @@ public:
   bool isLoading() const { return m_loading; }
   QString errorString() const { return m_error; }
   ViewportOperationResult insertObject(const DrawingObject& object);
+  quint64 requestStep(const QString& path);
+  NativeXyzDatums nativeXyzDatums(const QString& path);
   void removeObject(quint32 id);
   void setObjectVisible(quint32 id, bool visible);
   void setObjectDiagnostics(quint32 id, const DrawingDiagnostics& diagnostics);
@@ -188,7 +223,7 @@ public:
   Q_INVOKABLE QString showRefineFace(int index, bool reversed, bool picking);
   std::pair<quint32, QString> resolveRefineTarget(const QJsonObject& job) const;
   QString showRefineContacts(const QJsonObject& job, quint32 target);
-  RefineContacts refineContacts(const QJsonObject& job, quint32 liveTarget, std::optional<double> eg22BallRadius = {}) const;
+  RefineContacts refineContacts(const QJsonObject& job, quint32 liveTarget, bool checkNativeXyz = false) const;
   Q_INVOKABLE QVariantMap restoreRefineGrids(const QJsonObject& job, const QJsonArray& planes);
   std::pair<QJsonObject, QString> refineJobDefinition(quint32 target, const QJsonArray& planes) const;
   Q_INVOKABLE QVariantMap updateRefineGrid(QSize counts, QSizeF spacing, const QStringList& margins);
@@ -196,7 +231,14 @@ public:
   Q_INVOKABLE void setGridSelection(const QList<QPoint>& skipped, QPoint highlighted, bool picking);
   Q_INVOKABLE QString workpieceModelRevision(quint32 objectId) const;
   QString workpieceRevisionError(quint32 id) const { return m_document.workpieceFaces(id).revisionError(); }
+  QString workpieceRevisionError(quint32 id, const QString& expected, const QString& changedMessage) const;
   Q_INVOKABLE void setSelectedObjects(const QList<quint32>& ids);
+  void setPickingWorkpiece(bool picking) { m_document.pickingWorkpiece = picking; }
+  EdgePick pickedEdge(quint32 target);
+  QString chamferBindingError(const DrawingEdge& binding) const;
+  std::variant<StraightEdgeSource, QString> chamferEdge(const DrawingEdge& binding) const;
+  void setChamferPreview(DrawingChamferPreview preview);
+  void setSelectedEdge(std::shared_ptr<const DrawingEdge> edge);
   void setToolSelected(bool selected);
 
   ViewportOperationResult loadRobot(const RobotVisualModel& visuals, const DrawingPose& pose);
@@ -205,6 +247,8 @@ public:
 
 signals:
   void workpieceModelsChanged();
+  void stepLoaded(quint64 request, const RoboCrap3D::StepImport& result);
+  void modelLoadFinished(const QString& path);
   void showSpindleTcpChanged();
   void showSpindleColletChanged();
   void viewWindowChanged();
@@ -213,7 +257,7 @@ signals:
   void loadingChanged();
   void errorStringChanged();
   void message(const QString& text, bool error);
-  void applicationSelectionRequested(quint32 objectId, bool additive);
+  void applicationSelectionRequested(quint32 objectId, bool additive, bool edge);
   void toolSelectionRequested(); // The displayed end-effector model was clicked.
   void deleteSelectionRequested();
   void facePicked(int index, const QString& error);
@@ -247,7 +291,8 @@ private:
   RobotTool m_activeTool = RobotTool::Measuring;
   std::shared_ptr<const CadLoadResult> m_shapes;
   std::unique_ptr<CadLoadWorker> m_worker;
-  QStringList m_modelQueue; // Model paths waiting; the first is loading in m_modelWorker.
+  QList<std::pair<QString, quint64>> m_modelQueue; // Request zero loads a deployed BREP once.
+  quint64 m_nextRequest = 1;
   std::unique_ptr<CadLoadWorker> m_modelWorker;
   QPointer<OccViewWindow> m_window;
   QString m_error;

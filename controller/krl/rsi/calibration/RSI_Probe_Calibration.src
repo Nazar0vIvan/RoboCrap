@@ -5,6 +5,7 @@ DEF RSI_Probe_Calibration( )
 
 DECL INT Step
 DECL INT Last
+DECL INT SearchResult
 DECL E6POS SearchStart
 
 ;FOLD INI;%{PE}
@@ -70,8 +71,11 @@ PTP  XHOME
          IF $IN[8] THEN
             RETURN
          ENDIF
-         IF PROBE_SEARCH(StepTouch[Step])<>1 THEN
-            LIN SearchStart
+         SearchResult=PROBE_SEARCH(StepTouch[Step])
+         IF SearchResult<>1 THEN
+            IF SearchResult==0 THEN
+               LIN SearchStart
+            ENDIF
             RETURN
          ENDIF
       CASE 5
@@ -112,6 +116,7 @@ DEFFCT BOOL READ_JOB()
    DECL INT File
    DECL INT Version
    DECL INT Step
+   DECL INT NextTouch
    DECL BOOL Ok
 
    ; Version 1 of /RoboCrapJobs/calibration_data.txt (RSI_Probe_Calibration_CONTRACT.md).
@@ -136,12 +141,24 @@ DEFFCT BOOL READ_JOB()
    CWRITE($FCT_CALL,State,Mode,"krl_fscanf",File,"%d",StepCount)
    Ok=Ok AND (State.RET1==#DATA_OK) AND (StepCount>=1) AND (StepCount<=600)
    Step=1
+   NextTouch=1
    WHILE Ok AND (Step<=StepCount)
       ; Reset first: values left from a previous job must not survive a partial conversion.
       StepKind[Step]=0
-      StepTouch[Step]=0
+      StepTouch[Step]=-1
       CWRITE($FCT_CALL,State,Mode,"krl_fscanf",File,"%d;%d",StepKind[Step],StepTouch[Step])
       Ok=(State.RET1==#DATA_OK) AND (StepKind[Step]>=1) AND (StepKind[Step]<=5)
+      IF Step==StepCount THEN
+         Ok=Ok AND (StepKind[Step]==5)
+      ELSE
+         Ok=Ok AND (StepKind[Step]<>5)
+      ENDIF
+      IF StepKind[Step]==4 THEN
+         Ok=Ok AND (StepTouch[Step]==NextTouch)
+         NextTouch=NextTouch+1
+      ELSE
+         Ok=Ok AND (StepTouch[Step]==0)
+      ENDIF
       IF Ok AND (StepKind[Step]==3) THEN
          StepAux[Step]=READ_POS(File,Ok)
       ENDIF

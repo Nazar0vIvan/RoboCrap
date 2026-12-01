@@ -210,9 +210,9 @@ void OccViewer::configureHighlightStyles()
 {
   if (m_context.IsNull()) return;
 
-  Handle(Prs3d_Drawer) hoverStyle = m_context->HighlightStyle(Prs3d_TypeOfHighlight_LocalDynamic);
-
-  if (!hoverStyle.IsNull()) {
+  for (const auto type : {Prs3d_TypeOfHighlight_Dynamic, Prs3d_TypeOfHighlight_LocalDynamic}) {
+    const auto& hoverStyle = m_context->HighlightStyle(type);
+    if (hoverStyle.IsNull()) continue;
     hoverStyle->SetColor(kHoverColor);
     hoverStyle->SetDisplayMode(AIS_Shaded);
     hoverStyle->SetFaceBoundaryDraw(false);

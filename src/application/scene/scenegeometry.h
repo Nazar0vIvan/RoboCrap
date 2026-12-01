@@ -1,6 +1,7 @@
 #pragma once
 
 #include "geometry/boundedplane.h"
+#include "viewport/stepimport.h"
 #include "geometry/boundedcylinder.h"
 #include "geometry/surfaceintersection.h"
 #include "trajectories/chamfermotion.h"
@@ -13,6 +14,8 @@
 #include <optional>
 #include <utility>
 
+namespace RoboCrap3D { struct DrawingEdge; }
+
 // Value-type draft settings; geometry, robot model and tool transform are supplied by C++.
 struct SceneMachiningSettings
 {
@@ -21,6 +24,9 @@ struct SceneMachiningSettings
   Q_PROPERTY(double chamferAngle MEMBER chamferAngle FINAL)
   Q_PROPERTY(double stagingDistance MEMBER stagingDistance FINAL)
   Q_PROPERTY(bool flipAxis MEMBER flipAxis FINAL)
+  Q_PROPERTY(bool reverseTravel MEMBER reverseTravel FINAL)
+  Q_PROPERTY(double leadInMm MEMBER leadInMm FINAL)
+  Q_PROPERTY(double leadOutMm MEMBER leadOutMm FINAL)
   Q_PROPERTY(double leadInClearance MEMBER leadInClearance FINAL)
   Q_PROPERTY(double leadOutClearance MEMBER leadOutClearance FINAL)
   Q_PROPERTY(double leadInSpan MEMBER leadInSpan FINAL)
@@ -38,6 +44,9 @@ public:
   double chamferAngle = 45.0;
   double stagingDistance = 10.0;
   bool flipAxis = false;
+  bool reverseTravel = false;
+  double leadInMm = 5.0;
+  double leadOutMm = 5.0;
   double leadInClearance = 5.0; // mm
   double leadOutClearance = 5.0; // mm
   double leadInSpan = 30.0; // degrees
@@ -61,6 +70,8 @@ struct SceneMachiningData
   std::shared_ptr<const ChamferMotion> motion;
   quint32 sourceEdgeId = 0;
   quint64 robotSetupRevision = 0;
+  std::shared_ptr<const RoboCrap3D::DrawingEdge> cadEdge;
+  QJsonObject placementRecord;
 };
 
 class SceneMachiningPath final : public QObject
@@ -103,27 +114,11 @@ struct SceneEdge
   std::array<quint32, 2> sources{};
 };
 
-// Table top under the calibration sphere, measured from the sphere center (mm); its sides are
-// parallel to the x- and y-axes of {B}.
-struct CalibrationTable
-{
-  double lengthX = 0.0; // Side along the x-axis.
-  double widthY = 0.0; // Side along the y-axis.
-  double sphereFromMinusX = 0.0; // Sphere center to the edge at the smaller x.
-  double sphereFromMinusY = 0.0; // Sphere center to the edge at the smaller y.
-  double sphereAboveTop = 0.0; // Sphere center above the table top.
-
-  friend bool operator==(const CalibrationTable& a, const CalibrationTable& b)
-  {
-    return a.lengthX == b.lengthX && a.widthY == b.widthY && a.sphereFromMinusX == b.sphereFromMinusX
-        && a.sphereFromMinusY == b.sphereFromMinusY && a.sphereAboveTop == b.sphereAboveTop;
-  }
-};
-
 // Calibration sphere fitted to the ruby ball centers of the jogged touches.
 struct SceneSphere
 {
-  V3d center = V3d::Zero(); // Used center: the saved primary sphere centre, otherwise roughCenter.
+  inline static const QString PlacementKey = QStringLiteral("fixture:sphere");
+  V3d center = V3d::Zero(); // Accepted placement in BASE. Rough evidence keeps its original centre.
   V3d roughCenter = V3d::Zero(); // Center fitted to the jogged touches; the radii and rms belong to it.
   double radius = 0.0; // mm, nominal: half the sphere file's diameter.
   double ballCenterRadius = 0.0; // mm, sphere through the ball centers.
@@ -132,23 +127,21 @@ struct SceneSphere
   QList<V3d> roughPoints; // Ball centers reported by the controller at the jogged touches.
   double strutRadius = 0.0; // mm, vertical strut under the sphere.
   double strutRecess = 0.0; // mm, strut top above the lowest sphere point.
-  CalibrationTable table;
 
-  friend bool operator==(const SceneSphere& a, const SceneSphere& b)
-  {
-    return a.center == b.center && a.roughCenter == b.roughCenter && a.radius == b.radius && a.ballCenterRadius == b.ballCenterRadius
-        && a.compensatedRadius == b.compensatedRadius && a.rms == b.rms && a.roughPoints == b.roughPoints
-        && a.strutRadius == b.strutRadius && a.strutRecess == b.strutRecess && a.table == b.table;
-  }
+  ProbeTouchPlanParameters touchParameters(double ballRadius) const
+  { return {center, radius, ballRadius, strutRadius, strutRecess}; }
+
 };
 
-struct SceneEndGauge : ProbeGaugeMount
+struct SceneWorkpiece : ProbeGaugeMount
 {
-  QString workpieceId;
-  QString alternateLineEndingSha256;
-  QString modelSha256; // CAD revision required by accepted precise observations.
+  QJsonObject placementRecord; // Accepted external inputs and the value expected under the store lock.
+  RoboCrap3D::StepImport imported;
   QStringList roughMountingDigests; // Original LF/CRLF mounting references of legacy Refine Jobs.
-  static QString cadPath();
+  QString modelPath;
+  bool refined = false;
+  QJsonObject nextPlacementRecord(const QJsonObject& observations, const QString& roughFile, bool precise) const;
+  static QString endGaugeCadPath();
 };
 
 struct RefineScanSource
@@ -157,12 +150,15 @@ struct RefineScanSource
   quint32 target = 0;
   QString uuid;
   int revision = 0;
+  QString modelSha256;
+  QJsonObject spherePlacement; // Accepted SPH25 geometry, observations and provenance for Sphere Scan.
+  bool sphereScan() const { return !spherePlacement.isEmpty(); }
 };
 
 // Generated probe calibration motion, shared with playback.
 struct SceneTouchPath
 {
   std::shared_ptr<const ProbeTouchMotion> motion;
-  RefineScanSource source; // Empty for calibration and standalone preset paths.
+  RefineScanSource source; // Target is zero for combined calibration.
   QJsonObject samplingInput; // Prepared offline, owned by this path for its lifetime.
 };

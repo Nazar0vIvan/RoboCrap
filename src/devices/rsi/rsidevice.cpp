@@ -11,6 +11,7 @@
 #include <QXmlStreamReader>
 #include <QXmlStreamWriter>
 
+#include <algorithm>
 #include <cmath>
 #include <optional>
 #include <utility>
@@ -22,6 +23,16 @@ constexpr qsizetype CaptureRecords = 262144; // About 17 min of continuous RSI.
 constexpr qsizetype CaptureXmlBytes = 128 * 1024 * 1024;
 constexpr qint64 CaptureSilenceNs = 1'000'000'000; // A capture ends after this long without a request.
 constexpr int CaptureCheckMs = 250;
+
+bool validInitialProfile(const ProbeSearchProfile& profile)
+{
+  if (!(std::abs(profile.inward.norm() - 1.0) < 1e-9)) return false;
+  const auto initial = profile.fromRest(0.0);
+  const auto& timing = profile.timing;
+  return initial && timing.origin == 0.0 && timing.cruise > 0.0
+      && timing.length == initial->length && timing.peak == initial->peak
+      && timing.ramp == initial->ramp && timing.cruise == initial->cruise && timing.cycles == initial->cycles;
+}
 
 bool isDigits(const QString& text)
 {
@@ -80,6 +91,9 @@ std::optional<RsiDevice::Request> decodeRequest(const QByteArray& datagram)
       hasTouchIndex = true;
     } else if (xml.name() == QLatin1String("Touch")) {
       request.touch = xml.readElementText().trimmed() == QLatin1String("1");
+    } else if (xml.name() == QLatin1String("Delay")) {
+      request.delayed = xml.attributes().value(QStringLiteral("D")) != QLatin1String("0");
+      xml.skipCurrentElement();
     } else if (xml.name() == QLatin1String("AIPos")) {
       request.joints = decodeAxes(xml.attributes());
       xml.skipCurrentElement();
@@ -176,45 +190,76 @@ void RsiDevice::connectDevice(const QVariantMap& config)
 // Callers run while the device is started (stopDevice, connectDevice, invoke), so m_sock exists.
 void RsiDevice::disconnectDevice()
 {
-  if (m_scanAccess == ScanAccess::Running || m_scanAccess == ScanAccess::Paused) m_scanAccess = ScanAccess::Revoked;
+  if (m_scanAccess == ScanAccess::Running || m_scanAccess == ScanAccess::Paused) revoke();
   m_sock->close();
   // The controller peer port is learned again from the next connection.
   m_pp = 0;
   resetRun();
-  emitCapture(false);
+  emitCapture();
   qInfo().noquote() << "[OK]" << objectName() + ":" << "Socket disconnected";
 }
 
-void RsiDevice::setCorrections(const QVector<QVector<V6d>>& streams, const QString& diagnosticId)
+void RsiDevice::setCorrections(const QVector<QVector<V6d>>& streams, const QString& diagnosticId,
+                               const QVector<ProbeSearchProfile>& profiles)
 {
-  // Buffered requests belong to the outgoing stream, not the new array.
+  // Capture buffered requests under the outgoing job ID.
   while (m_sock && m_sock->hasPendingDatagrams()) {
     const QNetworkDatagram datagram = m_sock->receiveDatagram();
     if (acceptsSender(datagram)) storeRequest(datagram.data(), recordClockNs());
   }
-  emitCapture(false);
-  m_scanAccess = diagnosticId.startsWith(QStringLiteral("scan_")) ? ScanAccess::Prepared : ScanAccess::OtherJob;
+  emitCapture();
+  emit tableRetired(m_capture.diagnosticId, recordClockNs());
+  const bool numberedProbe = diagnosticId.startsWith(QStringLiteral("scan_")) || diagnosticId.startsWith(QStringLiteral("calibration_"));
+  const bool streamZero = streams.size() == 1 && !streams.constFirst().isEmpty();
+  const bool valid = numberedProbe
+      ? streams.isEmpty() && !profiles.isEmpty() && std::all_of(profiles.cbegin(), profiles.cend(), validInitialProfile)
+      : profiles.isEmpty() && (diagnosticId.isEmpty() ? streams.isEmpty() : streamZero);
+  m_scanAccess = numberedProbe ? ScanAccess::Prepared : ScanAccess::OtherJob;
   m_scanSearch = 0;
   m_scanStartHigh = false;
-  m_streams = streams;
-  m_capture.diagnosticId = diagnosticId;
+  m_streams = valid ? streams : QVector<QVector<V6d>>{};
+  m_profiles = valid ? profiles : QVector<ProbeSearchProfile>{};
+  m_attempt = QUuid{};
+  m_cursor = {};
+  m_previousReplyIpoc.reset();
+  m_highestSearchIpoc.reset();
+  m_capture.diagnosticId = valid ? diagnosticId : QString{};
   m_activeStream = 0;
   m_index = 0;
   m_reportedTouch = 0;
   m_state = RunState::Idle;
   m_pp = 0;
-  qInfo().noquote() << "[INFO]" << objectName() + ": RSI correction streams installed:"
-                    << streams.size();
+  if (valid) {
+    qInfo().noquote() << "[INFO]" << objectName() + ": RSI corrections installed:" << diagnosticId;
+  } else {
+    m_scanAccess = ScanAccess::Revoked;
+    qInfo().noquote() << "[ERROR]" << objectName() + ": Invalid RSI correction payload for job" << diagnosticId;
+  }
   publishState();
 }
 
-void RsiDevice::permitScan(const QString& diagnosticId, bool paused)
+void RsiDevice::revoke()
+{
+  m_scanAccess = ScanAccess::Revoked;
+  m_cursor = {};
+  m_previousReplyIpoc.reset();
+}
+
+void RsiDevice::permitScan(const QString& diagnosticId, const QUuid& attempt, bool paused)
 {
   if (m_scanAccess == ScanAccess::OtherJob || m_scanAccess == ScanAccess::Revoked) return;
-  if (diagnosticId != m_capture.diagnosticId || !m_sock || m_sock->state() != QAbstractSocket::BoundState)
-    m_scanAccess = ScanAccess::Revoked;
-  else
-    m_scanAccess = paused ? ScanAccess::Paused : ScanAccess::Running;
+  if (diagnosticId != m_capture.diagnosticId || attempt.isNull() || (!m_attempt.isNull() && attempt != m_attempt)
+      || !m_sock || m_sock->state() != QAbstractSocket::BoundState) {
+    revoke();
+    return;
+  }
+  const auto access = paused ? ScanAccess::Paused : ScanAccess::Running;
+  if (access == m_scanAccess) return;
+  if (m_scanAccess == ScanAccess::Paused && m_state == RunState::Streaming && m_scanStartHigh)
+    m_cursor.restart = true;
+  m_previousReplyIpoc.reset(); // Buffered packets cannot establish which side of STOP they came from.
+  m_scanAccess = access;
+  m_attempt = attempt;
 }
 
 bool RsiDevice::acceptsSender(const QNetworkDatagram& datagram) const
@@ -233,50 +278,101 @@ void RsiDevice::onReadyRead()
   std::optional<Request> newest;
   quint16 replyPort = 0;
   qsizetype newestRecord = -1; // Capture record of newest.
-  QVarLengthArray<Request, 2> detections; // Usually empty; one GUI event per numbered scan SEARCH.
-  bool failed = false;
+  QVarLengthArray<ProbeTouchDetection, 2> detections;
+  const char* failure = nullptr;
+  qsizetype failedTouch = 0;
+  bool newestIsLast = false;
+  bool stale = false; // Describes the selected decodable request, even if malformed XML follows it.
   while (m_sock && m_sock->hasPendingDatagrams()) {
     const QNetworkDatagram datagram = m_sock->receiveDatagram();
     if (!acceptsSender(datagram)) continue;
     const qsizetype record = storeRequest(datagram.data(), recordClockNs());
+    const auto preceding = std::exchange(m_previousReplyIpoc, std::nullopt);
     const auto request = decodeRequest(datagram.data());
+    newestIsLast = request.has_value();
     if (!request) continue;
     replyPort = datagram.senderPort();
     if (m_scanAccess == ScanAccess::OtherJob || m_scanAccess == ScanAccess::Running) m_pp = replyPort;
     newest = request;
     newestRecord = record;
     if (m_scanAccess != ScanAccess::OtherJob) {
-      if (m_scanAccess == ScanAccess::Paused) {
-        if (!request->start) m_scanStartHigh = false;
-        // A queued contact in the interrupted SEARCH still belongs to this attempt.
-        if (!m_scanStartHigh || request->touchIndex != m_scanSearch) continue;
-      } else if (m_scanAccess != ScanAccess::Running) continue;
-      if (request->start) {
-        const bool newSearch = !m_scanStartHigh || request->touchIndex != m_scanSearch;
-        if ((newSearch && (request->touchIndex != m_scanSearch + 1 || m_reportedTouch != m_scanSearch))
-            || request->touchIndex >= m_streams.size() || (request->touch && !request->joints)) {
-          m_scanAccess = ScanAccess::Revoked;
-          failed = true;
+      if (m_scanAccess == ScanAccess::Prepared) continue;
+      stale = m_highestSearchIpoc && request->ipoc <= *m_highestSearchIpoc;
+      if (!stale) m_highestSearchIpoc = request->ipoc;
+      if (m_scanAccess == ScanAccess::Revoked) continue;
+      if (stale) {
+        failedTouch = request->touchIndex;
+        failure = "duplicate or older IPOC";
+      } else {
+        if (m_scanAccess == ScanAccess::Paused) {
+          if (!request->start) m_scanStartHigh = false;
+          // A queued contact in the interrupted SEARCH still belongs to this attempt.
+          if (!m_scanStartHigh || request->touchIndex != m_scanSearch) continue;
+        }
+        if (request->start) {
+          const bool newSearch = !m_scanStartHigh || request->touchIndex != m_scanSearch;
+          if ((newSearch && (request->touchIndex != m_scanSearch + 1 || m_reportedTouch != m_scanSearch))
+              || request->touchIndex < 1 || request->touchIndex > m_profiles.size() || (request->touch && !request->joints)) {
+            failedTouch = request->touchIndex;
+            failure = request->touch && !request->joints ? "missing or invalid AIPos" : "unexpected Search number or Start edge";
+            revoke();
+            continue;
+          }
+          m_scanSearch = request->touchIndex;
+        }
+        m_scanStartHigh = request->start;
+      }
+    } else if (!request->start) m_reportedTouch = 0; // KRL sends Start = 0 before every search.
+    const bool eligible = !stale || (m_scanStartHigh && request->touchIndex == m_scanSearch);
+    if (eligible && (m_scanAccess != ScanAccess::OtherJob || detections.empty()) && reportsTouch(*request)) {
+      const bool same = request->touchIndex == m_activeStream && m_state != RunState::Idle;
+      const bool consecutive = same && preceding && request->ipoc > *preceding && request->ipoc - *preceding == 4;
+      const auto phase = consecutive && !stale && !request->delayed ? m_cursor.last.phase : SearchPhase::Unknown;
+      detections.append({static_cast<int>(request->touchIndex), *request->joints, request->ipoc,
+                         phase, same ? m_cursor.last.distance : 0.0});
+      if (m_scanAccess != ScanAccess::OtherJob) {
+        m_reportedTouch = request->touchIndex;
+        if (record >= 0) m_capture.records[record].detectionPhase = phase;
+        if (phase != SearchPhase::Cruise) {
+          revoke();
           continue;
         }
-        m_scanSearch = request->touchIndex;
       }
-      m_scanStartHigh = request->start;
-    } else if (!request->start) m_reportedTouch = 0; // KRL sends Start = 0 before every search.
-    if ((m_scanAccess != ScanAccess::OtherJob || detections.empty()) && reportsTouch(*request)) {
-      detections.append(*request);
-      if (m_scanAccess != ScanAccess::OtherJob) m_reportedTouch = request->touchIndex;
     }
+    if (stale) revoke();
   }
   if (!newest) return;
-  const qsizetype index = m_index;
-  Reply reply = advance(*newest);
+  const qsizetype index = newest->touchIndex == m_activeStream && m_state != RunState::Idle ? m_index : 0;
+  const auto access = m_scanAccess;
+  const double previousProgress = newest->touchIndex == m_activeStream ? m_cursor.last.distance : 0.0;
+  Reply reply;
+  if (stale) reply.stop = newest->start; // Zero correction. A stale Start-low cannot report fresh idle.
+  else reply = advance(*newest);
   reply.ipoc = newest->ipoc;
   const QByteArray encoded = encodeReply(reply);
   const qint64 sentNs = recordClockNs();
   // A reply follows an accepted request, so the endpoints exist.
   const qint64 written = m_sock->writeDatagram(encoded, m_endpoints->peerAddress, replyPort);
   const qint64 writeNs = recordClockNs() - sentNs;
+  const bool writtenOk = written == encoded.size();
+  const bool numbered = access == ScanAccess::Running || access == ScanAccess::Paused;
+  if (numbered && (!writtenOk || m_scanAccess == ScanAccess::Revoked
+                   || (reply.stop && m_reportedTouch != m_scanSearch))) {
+    failedTouch = newest->touchIndex;
+    failure = !writtenOk ? "incomplete UDP write" : m_scanAccess == ScanAccess::Revoked
+        ? "invalid remaining profile or correction bound" : "end reached without a detection";
+    revoke();
+  } else if (numbered && newest->start && newest->touchIndex == m_activeStream) {
+    if (reply.cursor) {
+      m_cursor = *reply.cursor;
+      ++m_index;
+      if (m_cursor.settle == 0) setState(RunState::Finished);
+    } else {
+      m_cursor.last.increment.setZero();
+      m_cursor.last.phase = access == ScanAccess::Paused ? SearchPhase::Held : SearchPhase::Settling;
+    }
+    if (newestIsLast) m_previousReplyIpoc = newest->ipoc;
+  }
   if (newestRecord >= 0) {
     RsiCaptureRecord& stored = m_capture.records[newestRecord]; // Unshared: no detach.
     stored.entryNs = entryNs;
@@ -290,18 +386,21 @@ void RsiDevice::onReadyRead()
     stored.correction = reply.correction;
     stored.stop = reply.stop;
     stored.result = reply.result;
+    stored.writeOk = writtenOk;
+    if (numbered && newest->start && newest->touchIndex == m_activeStream) {
+      stored.replyPhase = writtenOk && m_scanAccess != ScanAccess::Revoked ? m_cursor.last.phase : SearchPhase::Unknown;
+      stored.progress = m_scanAccess == ScanAccess::Revoked ? previousProgress : m_cursor.last.distance;
+      stored.restart = reply.restart && writtenOk;
+    }
   }
   m_handlerDoneNs = recordClockNs();
   // After the reply: the queued signal must not delay it.
   for (const auto& detection : std::as_const(detections)) {
-    m_reportedTouch = detection.touchIndex;
-    emit touchDetected(m_capture.diagnosticId, static_cast<int>(detection.touchIndex), *detection.joints);
+    if (m_scanAccess == ScanAccess::OtherJob) m_reportedTouch = detection.touch;
+    emit touchDetected(m_capture.diagnosticId, m_attempt, detection);
   }
-  if (m_scanAccess == ScanAccess::Running && (written != encoded.size() || (reply.stop && m_reportedTouch != m_scanSearch))) {
-    m_scanAccess = ScanAccess::Revoked;
-    failed = true;
-  }
-  if (failed) emit scanSearchFailed(m_capture.diagnosticId);
+  if (failure) emit scanSearchFailed(m_capture.diagnosticId, m_attempt,
+                                     tr("Probe SEARCH %1 failed: %2.").arg(failedTouch).arg(QString::fromLatin1(failure)));
 }
 
 bool RsiDevice::reportsTouch(const Request& request) const
@@ -322,7 +421,7 @@ void RsiDevice::onDispatcherAwake()
 
 qsizetype RsiDevice::storeRequest(const QByteArray& xml, qint64 receivedNs)
 {
-  if (m_streams.isEmpty() || m_scanAccess == ScanAccess::Prepared) return -1;
+  if (m_capture.diagnosticId.isEmpty() || m_scanAccess == ScanAccess::Prepared) return -1;
   QVector<RsiCaptureRecord>& records = m_capture.records;
   if (records.size() == CaptureRecords || xml.size() > CaptureXmlBytes - m_capture.requestXml.size()) {
     ++m_capture.dropped;
@@ -338,15 +437,15 @@ qsizetype RsiDevice::storeRequest(const QByteArray& xml, qint64 receivedNs)
   return records.size() - 1;
 }
 
-void RsiDevice::emitCapture(bool requested)
+void RsiDevice::emitCapture(const QUuid& executionId)
 {
-  if (!m_captureTimer || (!requested && m_capture.records.isEmpty())) return;
+  if (!m_captureTimer || (executionId.isNull() && m_capture.records.isEmpty())) return;
   m_captureTimer->stop();
   // Deep copies: the reserved members stay unshared, so clearing them keeps their capacity.
   const RsiCapture capture{m_capture.diagnosticId,
                            QVector<RsiCaptureRecord>(m_capture.records.cbegin(), m_capture.records.cend()),
                            QByteArray(m_capture.requestXml.constData(), m_capture.requestXml.size()),
-                           m_capture.dropped, m_capture.completed, requested};
+                           m_capture.dropped, m_capture.completed, executionId};
   m_capture.records.resize(0);
   m_capture.requestXml.truncate(0);
   m_capture.dropped = 0;
@@ -354,21 +453,29 @@ void RsiDevice::emitCapture(bool requested)
   emit captureReady(capture);
 }
 
-void RsiDevice::flushCapture()
+void RsiDevice::flushCapture(const QString& jobId, const QUuid& executionId)
 {
-  emitCapture(true);
+  if (jobId == m_capture.diagnosticId && !executionId.isNull() && (m_attempt.isNull() || m_attempt == executionId))
+    emitCapture(executionId);
 }
 
 void RsiDevice::onCaptureTimer()
 {
   if (!m_capture.records.isEmpty() && recordClockNs() - m_capture.records.constLast().receivedNs >= CaptureSilenceNs)
-    emitCapture(false);
+    emitCapture();
 }
 
 RsiDevice::Reply RsiDevice::advance(const Request& request)
 {
-  if (m_scanAccess == ScanAccess::Paused) return {}; // Hold the stream index across a passive STOP.
+  if (m_scanAccess == ScanAccess::Paused) {
+    if (!request.start) resetRun();
+    return {};
+  }
   if (m_scanAccess == ScanAccess::Prepared || m_scanAccess == ScanAccess::Revoked) {
+    if (m_scanAccess == ScanAccess::Revoked) {
+      if (request.start) setState(RunState::Stopping);
+      else resetRun();
+    }
     Reply reply;
     reply.stop = request.start;
     return reply;
@@ -385,6 +492,7 @@ RsiDevice::Reply RsiDevice::advance(const Request& request)
     setState(activeStreamSize() == 0 ? RunState::Stopping : RunState::Streaming);
   }
   if (m_state == RunState::Streaming) {
+    if (m_scanAccess == ScanAccess::Running) return searchReply();
     Reply reply;
     // const access: no detach of the implicitly shared table inside the reply path.
     reply.correction = m_streams.at(m_activeStream).at(m_index++);
@@ -403,15 +511,64 @@ RsiDevice::Reply RsiDevice::advance(const Request& request)
   return reply;
 }
 
+RsiDevice::Reply RsiDevice::searchReply()
+{
+  const auto& profile = m_profiles.at(m_activeStream - 1);
+  auto cursor = m_cursor;
+  if (m_index == 0) cursor.suffix = profile.timing;
+  auto& previous = cursor.last;
+  const bool contact = m_reportedTouch == m_activeStream;
+  bool moving = !contact && cursor.cycle < cursor.suffix.cycles && cursor.settle == RsiSettleCycles;
+  Reply reply;
+  if (cursor.restart) {
+    previous.increment.setZero(); // Passive STOP overrides the programmed braking ramp.
+    moving = moving && previous.offset != profile.offset(profile.distance);
+    if (moving) {
+      const auto suffix = profile.fromRest(previous.distance);
+      if (!suffix) {
+        revoke();
+        reply.stop = true;
+        return reply;
+      }
+      cursor.suffix = *suffix;
+      cursor.cycle = 0;
+      reply.restart = true;
+    }
+    cursor.restart = false;
+  }
+  SearchSample next = previous;
+  if (moving) {
+    next = profile.sample(cursor.suffix, ++cursor.cycle, previous);
+  } else {
+    next.increment.setZero();
+    next.phase = SearchPhase::Settling;
+    --cursor.settle;
+  }
+  // Immediate contact STOP takes precedence over programmed deceleration.
+  if (!contact && !profile.bounded(previous, next)) {
+    revoke();
+    reply.stop = true;
+    return reply;
+  }
+  cursor.last = next;
+  reply.cursor = cursor;
+  reply.correction = next.increment;
+  return reply;
+}
+
 qsizetype RsiDevice::activeStreamSize() const
 {
-  return m_activeStream < m_streams.size() ? m_streams[m_activeStream].size() : 0;
+  if (m_activeStream == 0) return m_streams.isEmpty() ? 0 : m_streams.constFirst().size();
+  if (m_activeStream < 1 || m_activeStream > m_profiles.size()) return 0;
+  return m_profiles.at(m_activeStream - 1).timing.cycles + RsiSettleCycles;
 }
 
 // Runs on every Start = 0 packet; publishes only an actual change.
 void RsiDevice::resetRun()
 {
   m_index = 0;
+  m_cursor = {};
+  m_previousReplyIpoc.reset();
   setState(RunState::Idle);
 }
 

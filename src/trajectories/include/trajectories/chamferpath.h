@@ -1,9 +1,12 @@
 #pragma once
 
 #include "geometry/surfaceintersection.h"
+#include "geometry/straightedge.h"
 
 #include <QString>
 #include <array>
+#include <cmath>
+#include <utility>
 #include <optional>
 
 struct ChamferLeadParameters
@@ -26,6 +29,22 @@ inline QString chamferPhaseLabel(ChamferPhase phase)
   return {};
 }
 
+struct StraightChamferSection
+{
+  V3d midpoint = V3d::Zero(); // Offset from the sharp corner, native mm.
+  V3d axis = V3d::Zero(), outward = V3d::Zero(); // Native unit directions.
+};
+
+struct StraightChamferParameters
+{
+  RoboCrap3D::NativeChamferEdge edge;
+  M4d modelInBase = M4d::Identity();
+  bool reverseTravel = false;
+  double leadInMm = 5.0;
+  double leadOutMm = 5.0;
+  std::optional<StraightChamferSection> section(double setback) const;
+};
+
 struct ChamferPathParameters
 {
   EdgeGeometry::Ellipse edge;
@@ -36,7 +55,13 @@ struct ChamferPathParameters
   double chamferAngleDegrees = 45.0; // Diagonal angle from the hole axis, in (0, 90).
   ChamferLeadParameters leadIn;
   ChamferLeadParameters leadOut;
-  double stagingDistance = 10.0; // From plane/axis intersection along outward Z, mm.
+  double stagingDistance = 10.0;
+  std::optional<StraightChamferParameters> straight;
+  M4d erInFlange = M4d::Identity();
+  M4d tcpInEr = M4d::Identity();
+  static constexpr double NominalRadiusMm = 3.0;
+  double tcpRadiusMm() const { return std::hypot(tcpInEr(0, 3), tcpInEr(2, 3)); }
+  double nominalSeparationMm() const { return tcpRadiusMm() - NominalRadiusMm; }
 };
 
 struct ChamferPathSample
@@ -57,8 +82,7 @@ struct ChamferArcDifferential
 
 struct ChamferPathResult;
 
-// Internal chamfer with a specified longitudinal-section angle.
-// Owns numerical geometry, not source samples.
+// Owns the numerical hole or external straight-edge path.
 class ChamferPath
 {
 public:
@@ -67,19 +91,19 @@ public:
   const V3d& outwardAxis() const { return m_outwardAxis; }
   V3d stagingPoint() const;
   // Copies the selected free lead endpoint orientation to P_s.
-  // Both have origin P_s and Y=-outwardAxis. Machining is not a staging side.
+  // A hole shares one staging position. A straight edge offsets each free end outward.
   std::optional<M4d> stagingPose(ChamferPhase lead) const;
   // Ellipse parameter in radians, not arc length or cylinder azimuth.
   // Zero starts at the major-axis endpoint; increasing values follow the
   // chosen outward axis.
   std::optional<ChamferPathSample> evaluate(double angleRad) const;
-  // Spatial leads combine ellipse traversal with axial clearance; progress is not length fraction.
-  // TCP tilt follows chamferAngle*sin(pi*u/2) on entry and chamferAngle*cos(pi*u/2) on exit.
-  // Machining progress remains the ellipse-parameter fraction, not time.
+  // Hole progress parameterizes its ellipse or spatial lead. Straight progress is a fraction of phase length.
   std::optional<ChamferPathSample> evaluatePhase(ChamferPhase phase, double progress) const;
   // Analytical TCP-origin derivatives only; no quaternion or joint calculations.
   std::optional<ChamferArcDifferential> phaseArcDifferential(ChamferPhase phase,
                                                            double progress) const;
+  // Finite nonnegative TCP curvature bounds (1/mm), in ChamferPhases order.
+  std::optional<std::array<double, 3>> phaseCurvatureBounds() const;
 
 private:
   struct PositionDerivatives
@@ -92,6 +116,11 @@ private:
   std::optional<PositionDerivatives> machiningDerivatives(double angleRad) const;
   std::optional<ChamferPathSample> machiningSample(double angleRad, bool includeOrientation) const;
   QString initializeLeadFrames();
+  QString initializeStraight();
+  std::optional<std::pair<double, double>> straightSpan(ChamferPhase phase) const; // Start station and length, mm.
+
+  V3d m_travel = V3d::Zero();
+  double m_edgeLength = 0.0;
 
   ChamferPathParameters m_parameters;
   V3d m_outwardAxis = V3d::UnitZ();

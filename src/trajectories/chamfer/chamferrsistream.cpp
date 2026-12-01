@@ -90,7 +90,6 @@ public:
     const auto last = wirePose(m_reconstructedTcp);
     if (!last) return {{}, QStringLiteral("Cannot represent the reconstructed final TCP orientation as A/B/C.")};
     m_stream.finalCoordinates = *last;
-    m_stream.stagingPoint = central.path().stagingPoint();
     return {std::move(m_stream), {}};
   }
 
@@ -185,6 +184,17 @@ private:
 };
 
 } // namespace
+
+std::optional<V6d> ChamferRsiStream::boundaryCoordinates(ChamferBoundary boundary, const M4d& savedTcp) const
+{
+  switch (boundary) {
+  case ChamferBoundary::StagingIn:
+  case ChamferBoundary::StagingOut: return wirePose(savedTcp);
+  case ChamferBoundary::LeadStart: return checkedWireCoordinates(initialCoordinates, savedTcp);
+  case ChamferBoundary::LeadEnd: return checkedWireCoordinates(finalCoordinates, savedTcp);
+  default: return std::nullopt;
+  }
+}
 
 ChamferRsiStreamResult sampleChamferRsiStream(const ChamferMotion& motion)
 {

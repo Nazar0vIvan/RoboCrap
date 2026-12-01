@@ -26,7 +26,7 @@ namespace {
 bool usesModel(const DrawingObject& object, const QString& path)
 {
   for (const auto& part : object.parts)
-    if (const auto* model = std::get_if<DrawingModel>(&part.geometry); model && model->path == path) return true;
+    if (const auto* model = std::get_if<DrawingModel>(&part.geometry); model && !model->imported && model->path == path) return true;
   return false;
 }
 
@@ -100,12 +100,28 @@ ViewportOperationResult OccController::insertObject(const DrawingObject& object)
     // A model drawn before its load finishes is skipped; finishModelLoad redraws the object.
     for (const auto& part : object.parts)
       if (const auto* model = std::get_if<DrawingModel>(&part.geometry);
-          model && !m_document.models.contains(model->path) && !m_modelQueue.contains(model->path))
-        m_modelQueue.append(model->path);
+          model && !model->imported && !m_document.models.contains(model->path) && !m_modelQueue.contains({model->path, 0}))
+        m_modelQueue.append({model->path, 0});
     startModelLoad();
   }
   if (!result.error.isEmpty()) emit message(result.error, true);
   return result;
+}
+
+NativeXyzDatums OccController::nativeXyzDatums(const QString& path)
+{
+  if (const auto loaded = m_document.models.value(path)) return loaded->nativeXyzDatums();
+  if (!m_modelQueue.contains({path, 0})) m_modelQueue.append({path, 0});
+  startModelLoad();
+  return {}; // The path-specific completion signal resumes placement restoration.
+}
+
+quint64 OccController::requestStep(const QString& path)
+{
+  const auto request = m_nextRequest++;
+  m_modelQueue.append({path, request});
+  startModelLoad();
+  return request;
 }
 
 const DrawingModel* DrawingDocument::workpieceModel(quint32 id) const
@@ -124,14 +140,29 @@ QString OccController::workpieceModelRevision(quint32 objectId) const
 {
   const auto* model = m_document.workpieceModel(objectId);
   if (!model) return {};
-  const auto loaded = m_document.models.value(model->path);
+  const auto loaded = model->source(m_document.models);
   return loaded && loaded->error.isEmpty() ? QString::fromLatin1(loaded->modelSha256.toHex()) : QString{};
+}
+
+QString OccController::workpieceRevisionError(quint32 id, const QString& expected, const QString& changedMessage) const
+{
+  const auto loaded = workpieceModelRevision(id);
+  if (loaded.isEmpty()) return tr("Workpiece CAD is unavailable.");
+  if (loaded != expected) return changedMessage;
+  return workpieceRevisionError(id);
 }
 
 DrawingFaceSelection DrawingDocument::workpieceFaces(quint32 id) const
 {
   const auto* model = workpieceModel(id);
-  return model ? DrawingFaceSelection{id, model->path, models.value(model->path)} : DrawingFaceSelection{};
+  return model ? DrawingFaceSelection{id, model->path, model->source(models)} : DrawingFaceSelection{};
+}
+
+void OccController::setChamferPreview(DrawingChamferPreview preview)
+{
+  if (!preview.edge && !m_document.chamfer.edge) return;
+  m_document.chamfer = std::move(preview);
+  if (auto* drawing = viewport()) applySelection(*drawing);
 }
 
 void OccController::setRefineTarget(quint32 objectId)
@@ -172,7 +203,7 @@ std::pair<quint32, QString> OccController::resolveRefineTarget(const QJsonObject
     if (!model) continue;
     if (key.isEmpty()) {
       if (model->mountingId != mounting && model->alternateLineEndingSha256 != mounting) continue;
-      if (!m_document.models.contains(model->path)) return {0, tr("Waiting for the workpiece CAD to load.")};
+      if (!model->source(m_document.models)) return {0, tr("Waiting for the workpiece CAD to load.")};
       if (workpieceModelRevision(object.id) != job.value("modelSha256").toString()) {
         if (model->path == job.value("modelPath").toString()) changedAtSavedPath.append(object.id);
         continue;
@@ -188,7 +219,7 @@ std::pair<quint32, QString> OccController::resolveRefineTarget(const QJsonObject
   return {0, tr("Workpiece %1 is missing from the scene.").arg(name)};
 }
 
-RefineContacts OccController::refineContacts(const QJsonObject& job, quint32 liveTarget, std::optional<double> eg22BallRadius) const
+RefineContacts OccController::refineContacts(const QJsonObject& job, quint32 liveTarget, bool checkNativeXyz) const
 {
   quint32 target = liveTarget;
   if (!m_document.workpieceModel(target)) {
@@ -205,6 +236,8 @@ RefineContacts OccController::refineContacts(const QJsonObject& job, quint32 liv
   QJsonArray drafts;
   const auto planes = job.value("planes").toArray();
   for (const auto& plane : planes) drafts.append(savedPlaneDraft(plane.toObject()));
+  const auto datums = checkNativeXyz ? face.source->nativeXyzDatums() : NativeXyzDatums{};
+  if (!datums.error.isEmpty()) return datums.error;
   const auto checked = checkRefineJob(target, drafts, std::move(face));
   if (!checked.error.isEmpty()) return checked.error;
 
@@ -217,12 +250,12 @@ RefineContacts OccController::refineContacts(const QJsonObject& job, quint32 liv
     const auto& grid = *checked.grids.constFind(result.faceIndex);
     result.normal = grid.normal;
     if (plane.value("reversed").toBool()) result.normal = -result.normal;
-    if (eg22BallRadius) {
+    if (checkNativeXyz) {
       const QString expectedRole = QStringLiteral("%1Plane").arg(QStringLiteral("XYZ").at(role));
-      const V3d outward = (role == 0 ? -1.0 : 1.0) * V3d::Unit(role);
+      const V3d outward = datums.normals.row(role).transpose();
       if (result.role != expectedRole || (result.normal - outward).norm() > Precision::Angular()
-          || std::abs(grid.points.front()[role]) > Precision::Confusion())
-        return tr("%1 must use the EG22 native zero plane with its outward approach side.").arg(expectedRole);
+          || std::abs(outward.dot(grid.points.front()) - datums.offsets[role]) > datums.toleranceMm)
+        return tr("%1 must use the workpiece's native datum plane and its outward approach side.").arg(expectedRole);
     }
     result.points.reserve(grid.points.size() - grid.skipped.size());
     for (int row = 0; row * grid.columns < grid.points.size(); ++row) {
@@ -231,8 +264,6 @@ RefineContacts OccController::refineContacts(const QJsonObject& job, quint32 liv
         const QPoint index = grid.indexAt(offset);
         if (grid.skipped.contains(index)) continue;
         const auto& point = grid.points.at(offset);
-        if (eg22BallRadius && role != 2 && point.z() - *eg22BallRadius < EndGaugeObservations::ClampTopMm)
-          return tr("%1 (%2,%3): the ruby ball enters the EG22 clamp exclusion.").arg(result.role).arg(index.x()).arg(index.y());
         result.points.append({index, point});
       }
     }
@@ -267,7 +298,7 @@ OccController::CheckedRefineJob OccController::checkRefineJob(
 {
   const auto* model = m_document.workpieceModel(target);
   if (!model || target != face.target || model->path != face.path || !face.source
-      || face.source != m_document.models.value(model->path))
+      || face.source != model->source(m_document.models))
     return {{}, tr("Select the current placed workpiece again.")};
   if (const QString error = face.revisionError(); !error.isEmpty()) return {{}, error};
   if (planes.size() != 3) return {{}, tr("Assign XPlane, YPlane and ZPlane.")};
@@ -457,15 +488,31 @@ void OccController::setSpindleFrames(const std::optional<M4d>& tcp, const std::o
   if (const auto frames = drawing->setSpindleFrames(tcp, collet); !frames.accepted) emit message(frames.error, true);
 }
 
+EdgePick OccController::pickedEdge(quint32 target)
+{
+  if (const auto* drawing = viewport()) return drawing->pickedEdge(target);
+  return tr("The workpiece viewport is unavailable.");
+}
+
+void OccController::setSelectedEdge(std::shared_ptr<const DrawingEdge> edge)
+{
+  m_document.selected.clear();
+  m_document.selectedContacts.reset();
+  m_document.edge = std::move(edge);
+  if (auto* drawing = viewport()) applySelection(*drawing);
+}
+
 void OccController::setSelectedObjects(const QList<quint32>& ids)
 {
-  m_document.selectedContacts = {};
+  m_document.edge.reset();
+  m_document.selectedContacts.reset();
   m_document.selected = ids;
   if (auto* drawing = viewport()) applySelection(*drawing);
 }
 
 QString OccController::showRefineContacts(const QJsonObject& job, quint32 target)
 {
+  m_document.edge.reset();
   m_document.selected.clear();
   auto& markers = m_document.selectedContacts.emplace().markers;
   QString error;
@@ -621,7 +668,7 @@ void OccController::finishRobotLoad(quint64 generation)
 void OccController::startModelLoad()
 {
   if (m_shuttingDown || m_modelWorker || m_modelQueue.isEmpty()) return;
-  m_modelWorker = std::make_unique<CadLoadWorker>(QStringList{m_modelQueue.first()});
+  m_modelWorker = std::make_unique<CadLoadWorker>(QStringList{m_modelQueue.first().first});
   QObject::connect(m_modelWorker.get(), &QThread::finished, this, &OccController::finishModelLoad,
                    Qt::QueuedConnection);
   m_modelWorker->start();
@@ -633,8 +680,14 @@ void OccController::finishModelLoad()
   m_modelWorker->wait();
   const auto result = std::make_shared<const CadLoadResult>(m_modelWorker->takeResult());
   m_modelWorker.reset();
-  const QString path = m_modelQueue.takeFirst();
-  // A failed path stays recorded, so it is reported once and never retried.
+  const auto [path, request] = m_modelQueue.takeFirst();
+  if (request) {
+    const StepImport imported{result, result->nativeXyzDatums(), QString::fromLatin1(result->fileSha256.toHex())};
+    emit stepLoaded(request, imported);
+    startModelLoad();
+    return;
+  }
+  // Deployed models are loaded once per path.
   m_document.models.insert(path, result);
   if (!result->error.isEmpty()) {
     emit message(result->error, true);
@@ -646,6 +699,7 @@ void OccController::finishModelLoad()
     }
     applySelection(*drawing);
   }
+  emit modelLoadFinished(path);
   emit workpieceModelsChanged();
   startModelLoad();
 }

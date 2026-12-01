@@ -96,15 +96,12 @@ OccInputResult OccInputController::wheel(const QPoint& pos, const int angleDelta
 
 OccInputResult OccInputController::handleLeftButtonPress(const QPoint& pos)
 {
-  m_context->MoveTo(pos.x(), pos.y(), m_view, false);
+  auto result = handleHoverMove(pos);
   if (m_context->HasDetected()) {
     const auto owner = Handle(AIS_ViewCubeOwner)::DownCast(m_context->DetectedOwner());
     if (!owner.IsNull()) return handleCube(owner);
   }
   // The workspace decides whether this hit or miss changes ordinary selection.
-  OccInputResult result;
-  result.accepted = true;
-  result.needsRedraw = true;
   result.selectionChanged = true;
   return result;
 }

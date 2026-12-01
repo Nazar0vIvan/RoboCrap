@@ -14,7 +14,7 @@ TextField {
   rightPadding: Metrics.sp12
   topPadding: Metrics.sp8
   bottomPadding: Metrics.sp8
-  color: Colors.foreground.high
+  color: control.readOnly ? Colors.foreground.medium : Colors.foreground.high
   font: Fonts.body
 
   selectionColor: Colors.primary.highlight
@@ -25,11 +25,14 @@ TextField {
   verticalAlignment: TextInput.AlignVCenter
 
   background: Rectangle {
-    color: "transparent"
+    color: !control.enabled ? "transparent"
+         : control.readOnly ? Colors.background.dp04 : Colors.background.dp00
     radius: control.radius
     border {
-      width: control.readOnly ? 0 : Metrics.w1
-      color: control.activeFocus ? Colors.primary.base : Colors.background.dp12
+      width: Metrics.w1
+      color: control.readOnly ? Colors.background.dp24
+           : control.activeFocus ? Colors.primary.base
+           : control.enabled ? Colors.background.dp12 : Colors.background.dp24
     }
   }
 

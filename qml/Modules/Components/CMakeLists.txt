@@ -18,6 +18,7 @@ qt_add_qml_module(Components
     QxHField.qml
     QxLed.qml
     QxPanel.qml
+    QxPropertiesPanel.qml
     QxProgressBar.qml
     QxScrollView.qml
     QxSpinBox.qml

@@ -8,24 +8,36 @@
 #include <array>
 #include <optional>
 
-struct EndGaugeFit
+struct NativeXyzDatums
+{
+  M3d normals = M3d::Zero(); // Outward unit normals in rows X, Y, Z of the native model.
+  V3d offsets = V3d::Zero(); // Signed dot products in mm.
+  double toleranceMm = 0.0;
+  QString revision;
+  QString error;
+};
+
+struct ThreePlaneFit
 {
   std::optional<M4d> workpieceInBase;
   QString diagnostic; // Fit statistics on success, reason on failure.
   std::array<QVector<double>, 3> planeResidualsMm; // Outward signed distances in input order.
+  M3d outwardNormals = M3d::Zero();
 };
 
-struct EndGaugeObservations
+struct ThreePlaneObservations
 {
   // Indexed by the CAD coordinate held constant on the face: X, Y, Z.
-  static const QStringList FaceNames;
-  static constexpr double ClampTopMm = -35.0 + 8.0; // Bottom 8 mm of the native side faces.
   std::array<QVector<V3d>, 3> ballCentres;
   double compensationRadiusMm = 0.0;
   double physicalBallRadiusMm = 0.0;
 
-  EndGaugeFit fit() const;
+  ThreePlaneFit fit(const NativeXyzDatums& cad) const;
+};
 
-private:
-  EndGaugeFit checkContacts(const M4d& workpieceInBase, const M3d& outwardNormals) const;
+struct EndGaugeObservations : ThreePlaneObservations
+{
+  static const QStringList FaceNames; // Legacy archive labels.
+  static const QStringList& scanFaceNames(bool external);
+  ThreePlaneFit fitGauge(const NativeXyzDatums& cad) const;
 };

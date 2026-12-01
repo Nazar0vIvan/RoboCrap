@@ -33,7 +33,7 @@ signals:
   void readyChanged();
   void viewportReadyChanged();
   void errorOccurred(const QString& error);
-  void applicationSelectionRequested(quint32 objectId, bool additive);
+  void applicationSelectionRequested(quint32 objectId, bool additive, bool edge);
   void facePicked(int index, const QString& error);
   void gridPointPicked(QPoint index);
   void gridEditKeyPressed(int key);
@@ -42,6 +42,7 @@ signals:
 
 protected:
   bool event(QEvent* event) override;
+  bool eventFilter(QObject* watched, QEvent* event) override;
   void exposeEvent(QExposeEvent* event) override;
   void resizeEvent(QResizeEvent* event) override;
   void mousePressEvent(QMouseEvent* event) override;

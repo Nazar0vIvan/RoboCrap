@@ -23,7 +23,6 @@ struct ProbeTouchPlanParameters
   double ballRadius = 1.5; // Ruby ball of the measuring TCP.
   double strutRadius = 8.9; // Vertical strut on the axis through the sphere centre.
   double strutRecess = 2.0; // Strut top above the lowest sphere point.
-  double searchFeed = ProbeSearchFeed; // mm/s, constant during every Approach; Retract uses the transfer limits.
 
   // Ball-centre distance from the sphere centre at contact.
   double contactDistance() const { return sphereRadius + ballRadius; }
@@ -63,15 +62,26 @@ struct ProbeTouchPass
   QString role;
   int sourceFace = 0;
 
-  // "Calibration G2 pass 1" or "GE-22 face A G2 pass 1".
+  // "Calibration G2 pass 1" or "EG22 face A G2 pass 1".
   QString label() const;
 };
 
 struct ProbeGaugeMount
 {
+  inline static const QString GaugeKey = QStringLiteral("fixture:end-gauge");
+  bool external() const { return !workpieceId.isEmpty() && workpieceId != GaugeKey; }
   M4d workpieceInBase = M4d::Identity();
   QString source;
   QString observationsSha256;
+  int placementRevision = 0;
+  QString workpieceId;
+  QString modelSha256; // CAD revision used for registration.
+  bool operator==(const ProbeGaugeMount& other) const
+  {
+    return workpieceId == other.workpieceId && modelSha256 == other.modelSha256
+        && placementRevision == other.placementRevision && source == other.source
+        && observationsSha256 == other.observationsSha256 && workpieceInBase == other.workpieceInBase;
+  }
 };
 
 struct ProbeTouchPlan
@@ -80,8 +90,11 @@ struct ProbeTouchPlan
   QVector<ProbeTouchPass> passes; // Calibration passes first, then verification passes.
   std::optional<ProbeGaugeMount> gauge = std::nullopt;
   std::optional<Eigen::AlignedBox3d> tableTop; // Finite rectangle in BASE, mm.
+  double searchFeedMmPerSecond = ProbeSearchFeed; // Constant during Approach; Retract uses the transfer limits.
+  double scanBallRadius = 0.0; // Physical ruby radius for table clearance, mm.
 
-  double searchFeed() const { return sphere ? sphere->searchFeed : ProbeSearchFeed; }
+  double searchFeed() const { return searchFeedMmPerSecond; }
+  bool sphereScan() const;
   int touchCount(ProbeTouchPurpose purpose) const;
 };
 
@@ -91,5 +104,6 @@ struct ProbeTouchPlanResult
   QString error;
 };
 
-ProbeTouchPlanResult createProbeTouchPlan(const ProbeTouchPlanParameters& parameters);
+ProbeTouchPlanResult createProbeTouchPlan(const ProbeTouchPlanParameters& parameters,
+                                         std::optional<double> scanFeed = {});
 ProbeTouchPlanResult createGaugeTouchPlan(const M4d& workpieceInBase, double ballRadius);

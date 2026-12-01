@@ -32,13 +32,22 @@ SessionRecorder::SessionRecorder()
 void SessionRecorder::arm(const SessionJob& job)
 {
   m_job = job;
-  // A session still closing needs its rows; otherwise only the latest row is kept as the state source.
-  if (!m_session && m_plcRows.size() > 1) m_plcRows = {m_plcRows.constLast()};
 }
 
 void SessionRecorder::disarm()
 {
+  if (m_job && (m_job->kind == SessionKind::Chamfer || m_job->kind == SessionKind::TestLin))
+    m_retiring.append(std::move(*m_job));
   m_job.reset();
+}
+
+void SessionRecorder::onTableRetired(const QString& jobId, qint64 endNs)
+{
+  if (!m_retiring.isEmpty() && m_retiring.constFirst().jobId == jobId) m_retiring.removeFirst();
+  if (m_session) return;
+  qsizetype discard = 0;
+  while (discard + 1 < m_plcRows.size() && m_plcRows.at(discard + 1).timeNs <= endNs) ++discard;
+  if (discard) m_plcRows.remove(0, discard);
 }
 
 void SessionRecorder::openCalibration()
@@ -46,11 +55,7 @@ void SessionRecorder::openCalibration()
   if (!m_job || (m_job->kind != SessionKind::Calibration && m_job->kind != SessionKind::Scan)) return;
   if (m_session) writeCalibration(tr("RSI capture not received."));
   m_session = createSession(*m_job, recordClockNs());
-}
-
-QString SessionRecorder::sessionName() const
-{
-  return m_session ? m_session->name : QString();
+  m_session->attempt = {m_job->kind, m_job->jobId, QUuid::createUuid()};
 }
 
 void SessionRecorder::addFile(const RecordFile& file)
@@ -65,12 +70,12 @@ void SessionRecorder::setResult(const QJsonObject& result)
 
 void SessionRecorder::closeCalibration(const QString& error)
 {
-  if (!m_session) return;
+  if (!m_session || m_session->state != CaptureState::Open) return;
   m_session->error = error;
   m_session->endNs = recordClockNs();
-  m_session->closing = true;
+  m_session->state = CaptureState::AwaitingFlush;
   m_timer.start();
-  emit captureRequested();
+  emit captureRequested(m_session->attempt.jobId, m_session->attempt.executionId);
 }
 
 void SessionRecorder::shutdown()
@@ -78,7 +83,7 @@ void SessionRecorder::shutdown()
   // The event loop has ended: deliver the captures and PLC rows that DeviceHub::stopAll produced.
   QCoreApplication::sendPostedEvents(this, QEvent::MetaCall);
   if (m_session) {
-    if (!m_session->closing) m_session->endNs = recordClockNs();
+    if (m_session->state == CaptureState::Open) m_session->endNs = recordClockNs();
     writeCalibration(tr("RSI capture not received."));
   }
   reportWrites(true);
@@ -88,18 +93,26 @@ void SessionRecorder::shutdown()
 void SessionRecorder::addRsiCapture(const RsiCapture& capture)
 {
   if (m_session && capture.diagnosticId == m_session->job.jobId) {
+    const bool requested = !capture.flushExecutionId.isNull();
+    if (m_session->state == CaptureState::Finalizing
+        || (requested && (m_session->state != CaptureState::AwaitingFlush
+                          || capture.flushExecutionId != m_session->attempt.executionId))) return;
     if (!capture.records.isEmpty() || capture.dropped > 0) m_session->captures.append(capture);
-    if (m_session->closing && capture.requested) writeCalibration({});
+    if (requested) writeCalibration({});
     return;
   }
-  if (capture.records.isEmpty() || !m_job || capture.diagnosticId != m_job->jobId) return;
-  if (m_job->kind == SessionKind::Calibration || m_job->kind == SessionKind::Scan) {
+  if (capture.records.isEmpty()) return;
+  const auto* job = armedJob();
+  if (!m_retiring.isEmpty() && m_retiring.constFirst().jobId == capture.diagnosticId)
+    job = &m_retiring.constFirst();
+  if (!job || job->jobId != capture.diagnosticId) return;
+  if (job->kind == SessionKind::Calibration || job->kind == SessionKind::Scan) {
     qInfo().noquote() << "[ERROR] Records: RSI exchange of" << capture.diagnosticId
                       << "outside a probe run was not recorded.";
     return;
   }
   // Chamfer and test LIN: the programs start on the smartPAD, so the capture is the session.
-  OpenSession session = createSession(*m_job, capture.records.constFirst().receivedNs);
+  OpenSession session = createSession(*job, capture.records.constFirst().receivedNs);
   session.endNs = capture.records.constLast().receivedNs;
   session.captures = {capture};
   if (!capture.completed) session.error = tr("RSI exchange ended before the stream finished.");
@@ -137,7 +150,7 @@ QVector<PlcIoRecord> SessionRecorder::plcRows(const OpenSession& session) const
   return rows;
 }
 
-RecordWriteResult SessionRecorder::saveCalibrationPlan(const SessionJob& job) const
+RecordWriteResult SessionRecorder::saveSampledPlan(const SessionJob& job) const
 {
   return writeSessionFolder(recordFor(createSession(job, recordClockNs()), QStringLiteral("sampled")));
 }
@@ -162,7 +175,7 @@ SessionRecord SessionRecorder::recordFor(const OpenSession& session, const QStri
       session.startNs,
       session.captures,
       outcome == QStringLiteral("sampled") ? QVector<PlcIoRecord>{} : plcRows(session),
-      session.job.files + session.files};
+      session.job.files + session.files, session.attempt};
   if (!failed && !session.result.isEmpty())
     record.session.append(qMakePair(QStringLiteral("result"), QJsonValue(session.result)));
   return record;
@@ -172,49 +185,51 @@ void SessionRecorder::writeSession(const OpenSession& session)
 {
   const QString outcome = session.error.isEmpty() ? QStringLiteral("ok") : QStringLiteral("failed");
   auto record = recordFor(session, outcome);
-  if (session.job.kind == SessionKind::Scan && session.error.isEmpty()) {
-    record.scanJobId = session.job.jobId;
-    m_scanArchive = std::move(record);
-    retryScanArchive();
-    return;
-  }
+  if (!session.result.isEmpty() && session.error.isEmpty())
+    m_probeArchive = record;
   m_writes.push_back(std::async(std::launch::async, &writeSessionFolder, std::move(record)));
   m_timer.start();
 }
 
-void SessionRecorder::retryScanArchive()
+void SessionRecorder::retryProbeArchive(const ProbeAttempt& attempt)
 {
-  if (!m_scanArchive) return;
-  m_writes.push_back(std::async(std::launch::async, &writeSessionFolder, *m_scanArchive));
+  if (!m_probeArchive || !(m_probeArchive->attempt == attempt)) return;
+  m_writes.push_back(std::async(std::launch::async, &writeSessionFolder, *m_probeArchive));
   m_timer.start();
+}
+
+void SessionRecorder::discardProbeArchive(const ProbeAttempt& attempt)
+{
+  if (m_probeArchive && m_probeArchive->attempt == attempt) m_probeArchive.reset();
 }
 
 void SessionRecorder::writeCalibration(const QString& note)
 {
+  if (m_session->state == CaptureState::Finalizing) return;
+  m_session->state = CaptureState::Finalizing;
   if (!note.isEmpty()) m_session->error = m_session->error.isEmpty() ? note : m_session->error + QLatin1Char(' ') + note;
-  if (m_session->job.kind == SessionKind::Scan) {
-    if (m_session->captures.isEmpty()) failScan(tr("No scan RSI capture."));
-    for (const auto& capture : std::as_const(m_session->captures))
-      if (capture.dropped) { failScan(tr("Incomplete scan RSI capture.")); break; }
-    emit scanClosing(m_session->job.jobId, m_session->error);
-  }
+  if (m_session->captures.isEmpty()) failProbe(tr("No probe RSI capture."));
+  for (const auto& capture : std::as_const(m_session->captures))
+    if (capture.dropped) { failProbe(tr("Incomplete probe RSI capture.")); break; }
+  emit probeClosing(m_session->job.jobId, m_session->error);
   OpenSession session = std::move(*m_session);
   m_session.reset();
   writeSession(session);
+  emit probeClosed(session.job.jobId);
 }
 
-void SessionRecorder::failScan(const QString& error)
+void SessionRecorder::failProbe(const QString& error)
 {
-  if (m_session && m_session->job.kind == SessionKind::Scan && m_session->error.isEmpty())
+  if (m_session && m_session->error.isEmpty())
     m_session->error = error;
 }
 
 void SessionRecorder::onTimer()
 {
-  if (m_session && m_session->closing && recordClockNs() - m_session->endNs > CaptureWaitNs)
+  if (m_session && m_session->state == CaptureState::AwaitingFlush && recordClockNs() - m_session->endNs > CaptureWaitNs)
     writeCalibration(tr("RSI capture not received."));
   reportWrites(false);
-  if (m_writes.empty() && !(m_session && m_session->closing)) m_timer.stop();
+  if (m_writes.empty() && !(m_session && m_session->state == CaptureState::AwaitingFlush)) m_timer.stop();
 }
 
 void SessionRecorder::reportWrites(bool wait)
@@ -228,9 +243,9 @@ void SessionRecorder::reportWrites(bool wait)
     const auto result = write->get();
     m_writes.erase(write);
     if (!result.error.isEmpty()) qInfo().noquote() << "[ERROR] Records:" << result.error;
-    if (m_scanArchive && result.scanJobId == m_scanArchive->scanJobId) {
-      if (result.error.isEmpty()) m_scanArchive.reset();
-      emit scanArchiveWritten(result.scanJobId, result.folder, result.error);
+    if (m_probeArchive && result.attempt == m_probeArchive->attempt) {
+      if (result.error.isEmpty()) m_probeArchive.reset();
+      emit probeArchiveWritten(result);
     }
   }
 }

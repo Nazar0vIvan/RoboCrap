@@ -7,8 +7,7 @@
 #include <optional>
 
 // Controller job of the probe sphere calibration (controller/krl/rsi/calibration): KRL executes
-// every step of the saved calibration path; each Search runs under RSI with its own correction
-// stream, selected by the touch number that KRL sends as TouchIndex.
+// every step of the saved calibration path. TouchIndex selects the corresponding Search profile.
 struct ProbeRsiStep
 {
   ProbeRsiStepKind kind = ProbeRsiStepKind::Ptp;
@@ -21,14 +20,14 @@ struct ProbeRsiStep
 
 struct ProbeCalibrationRsi
 {
-  QString diagnosticId; // Pairs the stream table with this job; job_id in the session records.
+  QString diagnosticId; // Pairs the Search profiles with this job and its session records.
   V6d toolCoordinates = V6d::Zero(); // Six-decimal flange-to-TCP XYZABC for KRL $TOOL.
   QVector<ProbeRsiStep> steps;
-  // Index = global touch number; index 0 is empty. Increments in WORLD XYZ mm, ABC zero.
-  QVector<QVector<V6d>> streams;
+  QVector<ProbeSearchProfile> profiles; // Entry t - 1 describes numbered SEARCH t.
   int touchCount = 0;
   // plan.csv of the sessions that run this job (docs/code context/RECORDS_FORMAT.md), one row per touch.
   QByteArray plan;
+  QVector<SampledProbeSearch> scanSearches; // Entry t - 1 identifies SEARCH t from this sampling.
 };
 
 struct ProbeCalibrationRsiResult

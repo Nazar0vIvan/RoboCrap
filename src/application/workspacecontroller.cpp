@@ -3,6 +3,7 @@
 #include "backendqmltypes.h"
 #include "scene/scenemodel.h"
 #include "scene/scenemachining.h"
+#include "viewport/occcontroller.h"
 
 #include <utility>
 
@@ -37,12 +38,12 @@ void WorkspaceController::synchronizeMode()
   emit modeChanged();
   synchronizeCalibration();
   m_effectors->setActiveTool(m_mode == Machining ? SceneEndEffectors::Spindle : SceneEndEffectors::Measuring);
-  synchronizeMachiningInput();
+  m_machining->setInput(selectedMachiningInputId(), m_mode == Machining ? m_edge : nullptr);
 }
 
 void WorkspaceController::setSubmode(Submode submode)
 {
-  if ((submode != Rough && submode != Precise && submode != Calibration) || submode == m_submode) return;
+  if ((submode != Geometry && submode != Calibration) || submode == m_submode) return;
   m_submode = submode;
   emit submodeChanged();
   synchronizeCalibration();
@@ -50,14 +51,12 @@ void WorkspaceController::setSubmode(Submode submode)
 
 void WorkspaceController::synchronizeCalibration()
 {
-  const auto next = m_mode == Measuring ? m_submode : Rough;
+  const auto next = m_mode == Measuring ? std::optional{m_submode} : std::nullopt;
   if (next == m_activeMeasurement) return;
   const auto previous = std::exchange(m_activeMeasurement, next);
-  setSelection({});
-  if (previous == Precise) emit preciseActiveChanged(false);
-  if (previous == Calibration) emit calibrationActiveChanged(false);
-  if (next == Precise) emit preciseActiveChanged(true);
-  if (next == Calibration) emit calibrationActiveChanged(true);
+  emit measuringWorkspaceChanged();
+  if (previous != Geometry || !selectedMachiningInputId()) clearSelection();
+  setToolSelected(false);
 }
 
 SceneObject* WorkspaceController::selectedObject() const
@@ -70,25 +69,51 @@ bool WorkspaceController::intersectionAvailable() const
   return m_scene->canIntersect(m_selectedIds);
 }
 
+QVariantList WorkspaceController::edgeProperties() const
+{
+  const auto* object = m_edge ? m_scene->findObject(m_edge->target) : nullptr;
+  return object ? object->edgeProperties(*m_edge) : QVariantList{};
+}
+
+bool WorkspaceController::acceptsObject(SceneObject* object) const
+{
+  if (!object) return false;
+  if (m_mode == Machining && (object->kind() == SceneObject::RefineJob || object->kind() == SceneObject::ScanPath))
+    return false;
+  return m_scene->calibrationObject(object) == calibrationActive();
+}
+
 void WorkspaceController::selectObject(quint32 id, bool additive)
 {
-  const auto* object = m_scene->findObject(id);
-  if (id && !object) return;
+  auto* object = m_scene->findObject(id);
+  if (id && !acceptsObject(object)) return;
   setToolSelected(false);
   auto ids = additive ? m_selectedIds : QList<quint32>{};
   if (!id) ids.clear();
   else if (!ids.removeOne(id)) ids.append(id);
-  if (object && object->kind() == SceneObject::RefineJob && ids == m_selectedIds) {
-    m_scene->showSelection(ids);
-    return;
-  }
+  if (object && object->kind() == SceneObject::RefineJob && ids == m_selectedIds) m_scene->showSelection(ids);
   setSelection(std::move(ids));
 }
 
-void WorkspaceController::pickObject(quint32 id, bool additive)
+void WorkspaceController::pickObject(quint32 id, bool additive, bool edge)
 {
-  if (m_pickingWorkpiece) emit workpiecePicked(id, false);
-  else selectObject(id, additive);
+  if (m_pickingWorkpiece) {
+    emit workpiecePicked(id, false);
+    return;
+  }
+  if (edge && !additive && acceptsObject(m_scene->findObject(id)) && m_scene->viewport()) {
+    auto pick = m_scene->viewport()->pickedEdge(id);
+    if (const auto* error = std::get_if<QString>(&pick)) {
+      m_edgeError = *error;
+      emit edgeErrorChanged();
+      return;
+    }
+    setToolSelected(false);
+    auto selected = std::get<RoboCrap3D::DrawingEdge>(std::move(pick));
+    setSelection({}, std::make_shared<const RoboCrap3D::DrawingEdge>(std::move(selected)));
+    return;
+  }
+  selectObject(id, additive);
 }
 
 void WorkspaceController::selectTool()
@@ -109,45 +134,56 @@ void WorkspaceController::setToolSelected(bool selected)
   emit toolSelectedChanged(selected);
 }
 
-void WorkspaceController::setSelection(QList<quint32> ids)
+void WorkspaceController::setSelection(QList<quint32> ids, std::shared_ptr<const RoboCrap3D::DrawingEdge> edge)
 {
-  if (ids == m_selectedIds) return;
+  if (!m_edgeError.isEmpty()) {
+    m_edgeError.clear();
+    emit edgeErrorChanged();
+  }
+  if (edge == m_edge && ids == m_selectedIds) return;
+  if (auto* object = m_edge ? m_scene->findObject(m_edge->target) : nullptr) {
+    disconnect(object, &SceneObject::propertiesChanged, this, &WorkspaceController::clearSelection);
+    disconnect(object, &SceneObject::nameChanged, this, &WorkspaceController::selectionDetailsChanged);
+  }
   m_selectedIds = std::move(ids);
-  // Derived selection notification lets QML cancel before the new input applies its settings.
+  m_edge = std::move(edge);
+  if (m_edge) {
+    auto* object = m_scene->findObject(m_edge->target);
+    connect(object, &SceneObject::propertiesChanged, this, &WorkspaceController::clearSelection);
+    connect(object, &SceneObject::nameChanged, this, &WorkspaceController::selectionDetailsChanged);
+  }
   emit selectionDetailsChanged();
-  synchronizeMachiningInput();
+  m_machining->setInput(selectedMachiningInputId(), m_mode == Machining ? m_edge : nullptr);
+  m_scene->showSelection(m_selectedIds, m_edge);
   emit selectionChanged(m_selectedIds);
 }
 
-void WorkspaceController::replaceSelectedObject(quint32 oldId, quint32 newId)
+void WorkspaceController::clearSelection()
 {
-  auto ids = m_selectedIds;
-  const auto index = ids.indexOf(oldId);
-  if (index < 0) return;
-  ids[index] = newId;
-  setSelection(std::move(ids));
+  setSelection({});
 }
 
 void WorkspaceController::pruneSelection()
 {
+  if (m_edge && !m_scene->findObject(m_edge->target)) return clearSelection();
   auto ids = m_selectedIds;
   for (quint32 id : m_selectedIds)
     if (!m_scene->findObject(id)) ids.removeOne(id);
-  setSelection(std::move(ids));
+  if (ids != m_selectedIds) setSelection(std::move(ids));
 }
 
-void WorkspaceController::synchronizeMachiningInput()
+quint32 WorkspaceController::selectedMachiningInputId() const
 {
+  if (m_mode != Machining) return 0;
   const auto* object = selectedObject();
-  m_machining->setInputId(m_mode == Machining && object
-      && (object->kind() == SceneObject::Edge || object->kind() == SceneObject::MachiningPath)
-      ? object->objectId() : 0);
+  return object && (object->kind() == SceneObject::Edge || object->kind() == SceneObject::MachiningPath)
+      ? object->objectId() : 0;
 }
 
 void WorkspaceController::deleteSelected()
 {
   // The calibration sphere and path cannot be deleted; other objects are hidden there.
-  if (m_activeMeasurement == Calibration) return;
+  if (m_activeMeasurement == Calibration || m_edge) return;
   const auto ids = m_selectedIds;
   setSelection({});
   m_scene->removeObjects(ids);
@@ -161,8 +197,12 @@ void WorkspaceController::intersectSelected()
 
 void WorkspaceController::reset()
 {
+  emit resetRequested();
   m_mode = Measuring;
-  setSubmode(Rough);
+  if (m_submode != Geometry) {
+    m_submode = Geometry;
+    emit submodeChanged();
+  }
   synchronizeMode();
   setSelection({});
 }

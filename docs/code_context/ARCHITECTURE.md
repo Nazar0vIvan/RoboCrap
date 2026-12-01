@@ -5,7 +5,7 @@ files are authoritative. Not repeated here: binding constraints ([AGENT_CONTRACT
 controller/PC protocols ([RSI_Chamfer_Hole_CONTRACT.md](../../controller/krl/rsi/chamfer/RSI_Chamfer_Hole_CONTRACT.md),
 [RSI_Probe_Calibration_CONTRACT.md](../../controller/krl/rsi/calibration/RSI_Probe_Calibration_CONTRACT.md),
 [RSI_Probe_Check_CONTRACT.md](../../controller/krl/rsi/probe_check/RSI_Probe_Check_CONTRACT.md)) and operator
-procedures ([HARDWARE_SETUP.md](../hardware%20context/HARDWARE_SETUP.md)). Unverified items are in §7; this document
+procedures ([HARDWARE_SETUP.md](../hardware_context/HARDWARE_SETUP.md)). Unverified items are in §7; this document
 verifies neither compilation nor runtime behavior.
 
 ## 1. Hardware
@@ -19,7 +19,8 @@ Supplied by the user unless a source is named.
 | Force/torque sensor | Schunk Delta IP68 SI-660-60 (ATI Net F/T electronics) | `FtsDevice`, key `fts` | ATI RDT over UDP, peer 192.168.1.3:49152 |
 | Spindle | GDZ-65-800A on an H100-1.5S2-1B frequency inverter (VFD) | none | Started through PLC output Y2.0 |
 | Touch probe | WP-500 V6 | none | Workpiece probe data enters as JSON point files; calibration touches as the application's touch file with the actual joint angles at detection ([RSI_Probe_Calibration_CONTRACT.md](../../controller/krl/rsi/calibration/RSI_Probe_Calibration_CONTRACT.md)) |
-| Calibration sphere | ⌀25 mm bearing ball, grade G40, ISO 3290 | none | Passive, on a vertical pole on a table in front of the robot; sits 2 mm deep in the top of a ⌀17.8 mm strut, so only the surface above 10.5 mm below its centre is reachable. Strut and table geometry (table top 170.5 mm below the centre, tape-measured 2026-10-29) are in `settings/SPH25_rough.json`; the stand CAD `resources/deploy/cad/fixtures/CALIBRATION_STAND_SPH25.stp` has its origin at the sphere centre |
+| Calibration sphere | ⌀25 mm bearing ball, grade G40, ISO 3290 | none | The sphere sits 2 mm deep in a vertical ⌀17.8 mm strut, leaving the surface above 10.5 mm below its centre reachable. Strut geometry is in `settings/SPH25_rough.json`. The stand CAD `resources/deploy/cad/fixtures/CALIBRATION_STAND_SPH25.stp` has its origin at the sphere centre. |
+| Work table | Horizontal rectangular top | none | `settings/table.json` locates the centre and X/Y extents in robot base coordinates. The sphere centre was measured 170.5 mm above the top on 2026-10-29. |
 | EtherCAT I/O | Beckhoff EK1100 coupler, EL1809 (16 DI), EL2809 (16 DO) on the KR C4 | none | Automatic External interface and probe signal to/from the PLC (wiring below); no PC code addresses them |
 | Network switch | D-Link DGS-1005P (5 Gigabit ports, 4 PoE, unmanaged) | none | Connects the PC to the PLC, sensor and VFD |
 
@@ -38,7 +39,7 @@ control, 802.1p QoS per D-Link's B1 datasheet) KR C4 requests sometimes arrived 
 several at once, and the controller rejected the late replies; over a direct cable none was late
 (measured 2026-10-22 with `python/rsi/rsi_packet_timing.py` and Wireshark; the cause inside the switch
 was not examined). RSI also requires a Windows firewall rule and a Private profile on
-"KRC4-Direct" ([HARDWARE_SETUP.md](../hardware%20context/HARDWARE_SETUP.md)).
+"KRC4-Direct" ([HARDWARE_SETUP.md](../hardware_context/HARDWARE_SETUP.md)).
 
 The KLI cable stays on the ASIX adapter. Moving it to the onboard Intel I219-V (driver 12.19.1.37)
 was tried on 2026-11-20 and reverted: the ASIX adapter shares the PC's only USB host controller with
@@ -99,7 +100,7 @@ unconnected):
 
 WorkVisual maps EL1809 input n to `$IN[n]` and EL2809 output n to `$OUT[n]` for n = 1–16. EL1809
 inputs 1–5 and 8 and EL2809 outputs 1–8 are wired; inputs 1–5 and outputs 1 and 3–8 carry the
-Automatic External signals listed in [HARDWARE_SETUP.md](../hardware%20context/HARDWARE_SETUP.md). The PLC programs
+Automatic External signals listed in [HARDWARE_SETUP.md](../hardware_context/HARDWARE_SETUP.md). The PLC programs
 `RobotIo` and `RobotHandler` (text snapshot in `docs/plc_project_snapshot/ISPSoft project.md`) drive
 Y1.0 … Y1.4 only while X1.0 (`$I_O_ACTCONF`) is ON; RoboCrap's panel shows them display-only and the
 PLC refuses WRITE_IO for module 1.
@@ -112,7 +113,7 @@ the EL1809 filter on the KR C4 side.
 
 Automatic External is configured on `$IN[1..5]` and `$OUT[1..8]` (2026-11-13); its signal
 assignments, `CELL.SRC` (override 100 %, PTP velocity by operating mode through `INIT_PTP_VEL`) and the
-PC power settings that RSI needs are in [HARDWARE_SETUP.md](../hardware%20context/HARDWARE_SETUP.md).
+PC power settings that RSI needs are in [HARDWARE_SETUP.md](../hardware_context/HARDWARE_SETUP.md).
 
 Starting a KRL program from RoboCrap in Automatic External: design and PLC sequence in
 `plans/PLC_AUT_EXT_PROGRAM_START_EXECPLAN.md`, PLC program `RobotHandler` in
@@ -147,8 +148,9 @@ AGENT_CONTRACTS.md. `old_imp/` is not built; `python/` holds analysis scripts.
 - `SceneSurfaceImporter` imports JSON planes and cylinders synchronously with probe compensation;
   the import blocks the GUI thread for the duration of the call; a private flag rejects re-entrant
   imports.
-- `SceneMachining::generate`: the chamfer parameters use only the ellipse and the cylinder
-  origin/axis, but the plane must still exist.
+- `SceneMachining::generate` requires the analytical edge’s source plane and cylinder for a new hole path.
+  External chamfer admission resolves the bound instance and requires perpendicular planar faces on a convex straight edge.
+  Generate uses one setback for both shoulders of the 45° bevel and passes the copied geometry to the same worker.
 - `PlcDevice`: `disconnectDevice` sets `SO_LINGER` {1, 0} and aborts, so the close sends RST and the
   fixed source port has no TIME_WAIT that would make the next connect fail with "The bound address is
   already in use". Requests are queued and sent one at a time (the PLC has one receive buffer); a
@@ -170,27 +172,39 @@ AGENT_CONTRACTS.md. `old_imp/` is not built; `python/` holds analysis scripts.
 | `ControlIO` | `FtsDevice`, `RsiDevice`, their sockets/timers | `DeviceHub` |
 | `GeneralIO` | `PlcDevice`, its socket | `DeviceHub` |
 | Generate (`std::async`) | `ChamferMotion::create` on a copied `ChamferPath` + `ChamferRobotSetup`; 30 ms GUI poll | `SceneMachining::generate` |
-| Calibration (`std::async`) | `createProbeTouchPlan` + `ProbeTouchMotion::create` on copied inputs; 30 ms poll | `SceneCalibration::generate` |
-| RSI sampling (`std::async`) | `sampleChamferRsiStream` or `sampleProbeCalibrationRsi` reads the corresponding shared immutable motion and returns corrections and plan bytes. The GUI polls every 30 ms | `SceneMachiningPreparation::prepare` / `prepareCalibration` |
+| Probe generation (`std::async`) | Combined calibration, SPH25 scan or planar `RefineScan::solve` on copied inputs. All share one future and a 30 ms GUI poll | `SceneCalibration::generate` or `SceneScan::generate` |
+| RSI sampling (`std::async`) | One worker samples a saved Chamfer or probe motion. For a hole or straight edge it returns the checked plan, v3 job bytes, inputs and summary. The GUI rechecks the selection, source and controller state, then saves the Chamfer archive in either socket state. Probe jobs use their own publication rules | `SceneMachiningPreparation` |
 | Records write (`std::async`) | `writeSessionFolder` reads a session snapshot, decodes stored request XML, writes the data files and commits `session.json` last | `SessionRecorder::writeSession` |
 | FTS save (`std::async`) | JSON write of a copied buffer | `FtsDevice` |
 | CAD (`QThread` subclasses) | Robot job (seven links, two tools) and `DrawingModel` jobs; reads serialized by a static mutex | `OccController` |
 
+- On the GUI thread, SessionRecorder retains the completed probe acquisition for archive retry.
+  SceneScan or SceneMachiningPreparation holds the corresponding fit. The writer returns the kind,
+  job ID and execution UUID with its folder or error. The GUI requests the final ControlIO capture with the
+  job ID and execution UUID. Its reply follows earlier touch events on the recorder queue.
+  Capture closure releases a successful probe job. Failed attempts retain ownership until idle PLC/RSI recovery.
+  Calibration settings publication follows the matching writer success.
 - Application singletons are parentless `main()` stack objects; the QML engine is declared last and
   destroyed first.
 - Devices are deleted on their own thread by `deleteLater` when it finishes; runners are hub children.
 - A `SceneObject` is a `SceneModel` child; removal emits `objectRemoved`, then `deleteLater`.
-- Shared immutable data: `ChamferMotion`, `ProbeTouchMotion`, their aliased `TimedMotion` and
-  `CadLoadResult` as `shared_ptr<const ...>`; the RSI stream table as an implicitly shared
-  `QVector<QVector<V6d>>`, read with const access on ControlIO.
+- Workers and the GUI share immutable `ChamferMotion`, `ProbeTouchMotion`, their aliased `TimedMotion` and
+  `CadLoadResult` through `shared_ptr<const ...>`. The queued RSI installation carries the job ID with
+  stream-zero data for Test LIN or numbered Search profiles for probe jobs.
+  A pending Chamfer archive owns its selected path ID and motion separately from an idle live job.
+  Its completion or rejection releases only the archive request. Shutdown joins and drops a pending result before live cleanup.
+  ControlIO owns the attempt-bound Search cursor and commits movement or settle entries after successful
+  writes. The recorder receives the first contact with its original IPOC and commanded interval
+  before final capture closes acquisition.
 
 ## 5. Shutdown
 
 1. `aboutToQuit` first calls `ScenePlayback::end`, then `SceneMachiningPreparation::shutdown`.
-   Preparation waits for sampling, closes any active calibration with an error, removes exported
-   jobs and queues an empty correction table. The recorder retains the armed job for final captures.
+   Preparation stops Scan and Calibration result notifications, waits for sampling and requests closure of an active
+   probe attempt. It clears released exports and tables. The recorder retains the armed job for final
+   captures. SceneCalibration stops the generation timer and joins the shared probe worker before devices stop.
 2. `DeviceHub::stopAll` invokes each device's stop with a blocking queued connection, then quits
-   and joins the I/O threads. The queued empty table reaches `RsiDevice` before its stop.
+   and joins the I/O threads. A queued table clear reaches `RsiDevice` before its stop.
    `FtsDevice::stopDevice` waits for its own saves.
 3. `SessionRecorder::shutdown` delivers pending queued calls to itself, including final RSI and PLC
    records. It closes any outstanding calibration with a missing-capture error and joins its writers.
@@ -225,10 +239,13 @@ Controller-side RSI items are listed in the RSI contracts.
   clearance to the table and stand is not computed, only seen in Dry Run (user reported it works,
   2026-11-11) and in the full robot sessions of 2026-11-14 and 2026-11-17 (158 touches each).
 - **Data and units.** Imported files carry no validated unit; coordinates and probe radius must be mm.
-  `FLANGE_ER` is hard-coded from CMM data (ER y-axis and origin; roll from projecting the flange
-  z-axis), only a reference for entering the spindle TCP (user, 2026-10-24). Link BREPs have no STEP
-  sources; OCCT compatibility is checked only by `BRepTools::Read`. End-effector STEP files must be in
-  the flange frame and the stand in {S}. The stand is translated to the sphere centre. The GE-22 BREP
+  The fallback `FLANGE_ER` uses the CMM ER y-axis and origin, with provisional roll from projecting
+  the flange z-axis. A saved spindle pose pair supplies the ER reference and its TCP at startup.
+  External chamfers assume coincident spindle mounting and robot flanges and a nominal 3 mm cylindrical radius
+  concentric with ER Y. The manual TCP fixes contact and radial roll. Its ER radius minus 3 mm gives the signed
+  nominal surface separation. Usable axial cutting length is unknown.
+  Link BREPs have no STEP sources; OCCT compatibility is checked only by `BRepTools::Read`. End-effector STEP files must be in
+  the flange frame and the stand in {S}. The stand is translated to the sphere centre. The EG22 BREP
   retains its native frame and the scene applies the fitted rotation and translation. `IkSolution::status` selects the
   next IK branch; the bit mapping's match with installed KUKA semantics is unverified.
 - **Retained interfaces.** `SceneModel` is registered as `SceneModel` and singleton `Scene` (not a

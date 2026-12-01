@@ -3,12 +3,18 @@
 #include "geometry/mathtypes.h"
 
 #include <gp_Trsf.hxx>
+#include <gp_Pnt.hxx>
 #include <Aspect_TypeOfMarker.hxx>
 #include <Quantity_Color.hxx>
 
 #include <algorithm>
 
 namespace RoboCrap3D {
+
+inline gp_Pnt toOccPoint(const V3d& value)
+{
+  return {value.x(), value.y(), value.z()};
+}
 
 inline gp_Trsf toOccTransform(const M4d& transform)
 {
@@ -40,7 +46,7 @@ constexpr double kDefaultAxisLength = 10.0;
 
 enum class OccSelectionMode {
   PartOnly,
-  All,
+  Workpiece,
   None,
 };
 

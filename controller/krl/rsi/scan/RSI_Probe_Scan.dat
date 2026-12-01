@@ -16,6 +16,7 @@ DECL INT StepCount
 DECL INT StepKind[600]
 DECL INT StepTouch[600]
 DECL POS StepTarget[600]
+DECL POS StepAux[600]
 DECL FRAME ToolFrame
 DECL REAL TransferVelocity
 DECL REAL TransferAcceleration

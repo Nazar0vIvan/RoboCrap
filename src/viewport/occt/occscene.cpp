@@ -135,15 +135,28 @@ void OccScene::displayPart(const OccPart& part)
 
   if (part.topmost()) m_context->SetZLayer(handle, Graphic3d_ZLayerId_Topmost);
 
-  // Imported surfaces: faces, edges and vertices are pickable besides the whole shape.
-  if (part.selectionMode() == OccSelectionMode::All) setFacePicking(handle, false);
+  if (part.selectionMode() == OccSelectionMode::Workpiece) setFacePicking(handle, false);
 }
 
 void OccScene::setFacePicking(const Handle(AIS_Shape)& shape, bool picking)
 {
-  m_context->SetSelectionModeActive(shape, AIS_Shape::SelectionMode(TopAbs_FACE), true);
-  for (const int mode : {0, AIS_Shape::SelectionMode(TopAbs_EDGE), AIS_Shape::SelectionMode(TopAbs_VERTEX)})
-    m_context->SetSelectionModeActive(shape, mode, !picking, AIS_SelectionModesConcurrency_Multiple);
+  const int face = AIS_Shape::SelectionMode(TopAbs_FACE);
+  m_context->SetSelectionModeActive(shape, picking ? face : 0, true, AIS_SelectionModesConcurrency_Single);
+  if (!picking && m_edgePicking)
+    m_context->SetSelectionModeActive(shape, AIS_Shape::SelectionMode(TopAbs_EDGE), true);
+}
+
+void OccScene::setEdgePicking(bool enabled, const Handle(AIS_Shape)& facePickShape)
+{
+  if (m_edgePicking == enabled) return;
+  m_context->ClearDetected(false);
+  m_edgePicking = enabled;
+  for (const auto& entry : m_parts) {
+    const auto& part = entry.second;
+    if (part.selectionMode() == OccSelectionMode::Workpiece && part.handle() != facePickShape
+        && m_context->IsDisplayed(part.handle()))
+      m_context->SetSelectionModeActive(part.handle(), AIS_Shape::SelectionMode(TopAbs_EDGE), enabled);
+  }
 }
 
 double OccScene::currentWorldAxisLength() const

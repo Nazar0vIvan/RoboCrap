@@ -62,23 +62,29 @@ DEFFCT BOOL READ_JOB()
       RETURN FALSE
    ENDIF
    CWRITE($FCT_CALL,State,Mode,"krl_fscanf",File,"%d",Version)
-   Ok=(State.RET1==#DATA_OK) AND (Version==2)
-   PsIn=READ_POS(File,Ok)
-   LeadStart=READ_POS(File,Ok)
-   LeadEnd=READ_POS(File,Ok)
-   PsOut=PsIn
-   PsOut.A=LeadEnd.A
-   PsOut.B=LeadEnd.B
-   PsOut.C=LeadEnd.C
-   PsOut.S=-1
-   PsOut.T=-1
-   CWRITE($FCT_CALL,State,Mode,"krl_fscanf",File,"%d;%d",PsOut.S,PsOut.T)
-   Ok=Ok AND (State.RET1==#DATA_OK) AND (PsOut.S>=0) AND (PsOut.S<=7) AND (PsOut.T>=0) AND (PsOut.T<=63)
-   ToolFrame=READ_FRAME(File,Ok)
-   CWRITE($FCT_CALL,State,Mode,"krl_fscanf",File,"%f",TransferVelocity)
-   Ok=Ok AND (State.RET1==#DATA_OK)
-   CWRITE($FCT_CALL,State,Mode,"krl_fscanf",File,"%f",TransferAcceleration)
-   Ok=Ok AND (State.RET1==#DATA_OK)
+   Ok=(State.RET1==#DATA_OK) AND ((Version==2) OR (Version==3))
+   IF Ok THEN
+      PsIn=READ_POS(File,Ok)
+      LeadStart=READ_POS(File,Ok)
+      LeadEnd=READ_POS(File,Ok)
+      IF Version==3 THEN
+         PsOut=READ_POS(File,Ok)
+      ELSE
+         PsOut=PsIn
+         PsOut.A=LeadEnd.A
+         PsOut.B=LeadEnd.B
+         PsOut.C=LeadEnd.C
+         PsOut.S=-1
+         PsOut.T=-1
+         CWRITE($FCT_CALL,State,Mode,"krl_fscanf",File,"%d;%d",PsOut.S,PsOut.T)
+         Ok=Ok AND (State.RET1==#DATA_OK) AND (PsOut.S>=0) AND (PsOut.S<=7) AND (PsOut.T>=0) AND (PsOut.T<=63)
+      ENDIF
+      ToolFrame=READ_FRAME(File,Ok)
+      CWRITE($FCT_CALL,State,Mode,"krl_fscanf",File,"%f",TransferVelocity)
+      Ok=Ok AND (State.RET1==#DATA_OK)
+      CWRITE($FCT_CALL,State,Mode,"krl_fscanf",File,"%f",TransferAcceleration)
+      Ok=Ok AND (State.RET1==#DATA_OK)
+   ENDIF
    CWRITE($FCT_CALL,State,Mode,"krl_fclose",File)
    RETURN Ok AND (State.RET1==#DATA_OK)
 ENDFCT

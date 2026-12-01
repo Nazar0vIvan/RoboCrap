@@ -43,6 +43,7 @@ public:
   [[nodiscard]] bool setPartVisible(PartId id, bool visible);
   [[nodiscard]] bool removePart(PartId id);
   [[nodiscard]] Handle(AIS_Shape) partHandle(PartId id) const;
+  void setEdgePicking(bool enabled, const Handle(AIS_Shape)& facePickShape);
   void setFacePicking(const Handle(AIS_Shape)& shape, bool picking);
   void selectParts(const std::vector<PartId>& ids);
 
@@ -69,6 +70,7 @@ private:
   std::optional<PartId> m_nextPartId = 0;
   // Selected IDs with outline/completion state; curves have a null outline.
   std::map<PartId, std::pair<Handle(AIS_Shape), bool>> m_selectedParts;
+  bool m_edgePicking = true;
   OccWorldAxes m_worldAxes;
   OccWorldAxes m_spindleTcpAxes;
   OccWorldAxes m_spindleColletAxes;

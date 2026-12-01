@@ -52,6 +52,8 @@ set(runtime_roots
   [==[$<TARGET_FILE:TKService>]==]
   [==[$<TARGET_FILE:TKV3d>]==]
   [==[$<TARGET_FILE:TKOpenGl>]==]
+  [==[$<TARGET_FILE:TKDESTEP>]==]
+  [==[$<TARGET_FILE:TKBO>]==]
 )
 ")
     set(deploy_script "${PROJECT_SOURCE_DIR}/cmake/DeployOcct.cmake")

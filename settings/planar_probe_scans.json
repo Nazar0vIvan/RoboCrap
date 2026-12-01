@@ -119,6 +119,154 @@
             "workpieceId": "fixture:end-gauge",
             "workpieceName": "End gauge",
             "workpieceSceneId": 2
+        },
+        {
+            "coordinateConvention": "workpiece-metric-grid-v1",
+            "id": "3a938711-76d2-463a-a866-dde60e89a3b2",
+            "includedCount": 26,
+            "method": "byThreePlanes",
+            "modelInBase": [
+                [
+                    0.9996757909246906,
+                    -0.0026068511414548273,
+                    -0.02532819311006066,
+                    931.1492923276749
+                ],
+                [
+                    0.002790336104043482,
+                    0.9999701025648566,
+                    0.007211657289162724,
+                    152.77658701549132
+                ],
+                [
+                    0.025308636145013823,
+                    -0.007279993376106744,
+                    0.999653177173425,
+                    393.9783997400643
+                ],
+                [
+                    0,
+                    0,
+                    0,
+                    1
+                ]
+            ],
+            "modelPath": "D:/Qt/QtProjects/RoboCrap/data/workpieces/blankholes/BlankHoles.stp",
+            "modelSha256": "8398f6931d4cebb33a198763bb7d3647766f5a6335bbca87c7d5d96c704e578f",
+            "mountingId": "721ce150e5559520b81826b61ac678bd7a4087088f0c596f448ea8575da06c45",
+            "name": "Refine Job 3a938711",
+            "planes": [
+                {
+                    "autoSpacingUV": [
+                        false,
+                        true
+                    ],
+                    "countsUV": [
+                        3,
+                        3
+                    ],
+                    "faceIndex": 9,
+                    "includedCount": 9,
+                    "marginsMmLeftTopBottomRight": [
+                        0,
+                        30,
+                        5,
+                        0
+                    ],
+                    "reversed": false,
+                    "role": "XPlane",
+                    "skippedUV": [
+                    ],
+                    "spacingMmUV": [
+                        8.666,
+                        24.75
+                    ]
+                },
+                {
+                    "autoSpacingUV": [
+                        false,
+                        false
+                    ],
+                    "countsUV": [
+                        3,
+                        4
+                    ],
+                    "faceIndex": 1,
+                    "includedCount": 8,
+                    "marginsMmLeftTopBottomRight": [
+                        0,
+                        0,
+                        0,
+                        20
+                    ],
+                    "reversed": false,
+                    "role": "YPlane",
+                    "skippedUV": [
+                        [
+                            2,
+                            4
+                        ],
+                        [
+                            2,
+                            1
+                        ],
+                        [
+                            3,
+                            4
+                        ],
+                        [
+                            1,
+                            4
+                        ]
+                    ],
+                    "spacingMmUV": [
+                        9,
+                        26
+                    ]
+                },
+                {
+                    "autoSpacingUV": [
+                        false,
+                        false
+                    ],
+                    "countsUV": [
+                        3,
+                        4
+                    ],
+                    "faceIndex": 10,
+                    "includedCount": 9,
+                    "marginsMmLeftTopBottomRight": [
+                        0,
+                        0,
+                        9,
+                        0
+                    ],
+                    "reversed": false,
+                    "role": "ZPlane",
+                    "skippedUV": [
+                        [
+                            3,
+                            1
+                        ],
+                        [
+                            2,
+                            1
+                        ],
+                        [
+                            1,
+                            1
+                        ]
+                    ],
+                    "spacingMmUV": [
+                        10,
+                        9.5
+                    ]
+                }
+            ],
+            "revision": 2,
+            "workpieceId": "39becfd0-9611-4138-a4db-a384e89b7134",
+            "workpieceName": "BlankHoles",
+            "workpieceSceneId": 2
         }
     ],
     "version": 1

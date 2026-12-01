@@ -1,9 +1,32 @@
 #include "sceneendeffectors.h"
 #include "geometry/utils.h"
+#include "probesettingsio.h"
 
 #include <cmath>
+#include <filesystem>
 
 namespace {
+
+const QString SpindleSettingsPath = QStringLiteral(ROBOCRAP_SETTINGS_DIR "/spindle_ee.json");
+
+QList<double> readPose(const QJsonValue& entry)
+{
+  const QJsonArray array = entry.toArray();
+  if (array.size() != 6) return {};
+  QList<double> pose;
+  for (const auto value : array) {
+    if (!value.isDouble()) return {};
+    pose.append(value.toDouble());
+  }
+  return pose;
+}
+
+QJsonArray poseArray(const QList<double>& pose)
+{
+  QJsonArray array;
+  for (double value : pose) array.append(value);
+  return array;
+}
 
 // Normalizes the axis columns; rejects a nonorthogonal basis or a nonfinite origin.
 std::optional<M4d> frameTransform(const M3d& axes, const V3d& origin)
@@ -56,8 +79,20 @@ bool matchesTransform(const std::optional<M4d>& current, const M4d& candidate)
 
 SceneEndEffectors::SceneEndEffectors(QObject* parent)
     : QObject(parent), m_spindleColletFrame(spindleColletTransform()),
+      m_spindleColletPose(m_spindleColletFrame ? transformPose(*m_spindleColletFrame) : QList<double>{}),
       m_measuringTcpFrame(poseTransform(m_measuringTcp))
-{}
+{
+  std::error_code statusError;
+  const auto status = std::filesystem::symlink_status(SpindleSettingsPath.toStdWString(), statusError);
+  if (status.type() == std::filesystem::file_type::not_found) return;
+  const auto [root, error] = ProbeSettingsIo::readObjectFile(SpindleSettingsPath);
+  if (!error.isEmpty()) m_spindleSettingsError = error;
+  else if (root.value("version") != 1) m_spindleSettingsError = tr("Expected spindle settings version 1.");
+  else
+    m_spindleSettingsError = updateSpindlePoses(readPose(root.value("erInFlange")), readPose(root.value("tcpInEr")), false);
+  if (!m_spindleSettingsError.isEmpty())
+    m_spindleSettingsError = tr("%1: %2").arg(QDir::toNativeSeparators(SpindleSettingsPath), m_spindleSettingsError);
+}
 
 bool SceneEndEffectors::applyMeasuringTcp(const QList<double>& pose)
 {
@@ -72,58 +107,61 @@ bool SceneEndEffectors::applyMeasuringTcp(const QList<double>& pose)
   return true;
 }
 
-bool SceneEndEffectors::setSpindleTcp(const QList<double>& pose)
+std::optional<M4d> SceneEndEffectors::spindleTcpInErFrame() const
 {
-  if (m_spindleTcpFrame && m_spindleTcp == pose) return true;
-  const auto frame = poseTransform(pose);
-  if (!frame) return false;
-  m_spindleTcp = pose;
-  m_spindleTcpFrame = frame;
-  emit spindleTcpChanged();
-  return true;
-}
-
-QList<double> SceneEndEffectors::spindleColletPose() const
-{
-  return m_spindleColletFrame ? transformPose(*m_spindleColletFrame) : QList<double>{};
-}
-
-QList<double> SceneEndEffectors::spindleTcpInCollet() const
-{
-  if (!m_spindleColletFrame || !m_spindleTcpFrame) return {};
-  const M4d colletToTcp = inverseRigidTransform(*m_spindleColletFrame) * *m_spindleTcpFrame;
-  // Normalize the composed basis before Euler extraction, including at pitch +/-90 degrees.
-  const auto frame = frameTransform(colletToTcp.block<3, 3>(0, 0), colletToTcp.block<3, 1>(0, 3));
-  return frame ? transformPose(*frame) : QList<double>{};
+  return poseTransform(m_spindleTcpInCollet);
 }
 
 bool SceneEndEffectors::applySpindlePoses(const QList<double>& colletPose, const QList<double>& tcpInCollet)
 {
+  m_spindleSettingsError = updateSpindlePoses(colletPose, tcpInCollet, true);
+  return m_spindleSettingsError.isEmpty();
+}
+
+QString SceneEndEffectors::updateSpindlePoses(const QList<double>& colletPose, const QList<double>& tcpInCollet, bool save)
+{
   const auto flangeToCollet = poseTransform(colletPose);
   const auto colletToTcp = poseTransform(tcpInCollet);
-  if (!flangeToCollet || !colletToTcp) return false;
+  if (!flangeToCollet) return tr("erInFlange requires six finite XYZABC numbers.");
+  if (!colletToTcp) return tr("tcpInEr requires six finite XYZABC numbers.");
 
   const bool colletChanged = !m_spindleColletFrame
-      || (colletPose != spindleColletPose() && !matchesTransform(m_spindleColletFrame, *flangeToCollet));
-  if (!colletChanged && tcpInCollet == spindleTcpInCollet()) return true;
+      || (colletPose != m_spindleColletPose && (!save || !matchesTransform(m_spindleColletFrame, *flangeToCollet)));
+  if (!colletChanged && tcpInCollet == m_spindleTcpInCollet) return {};
 
   // Keep the exact committed ER matrix when only TCP changes.
   const M4d flangeToTcp = (colletChanged ? *flangeToCollet : *m_spindleColletFrame) * *colletToTcp;
   const QList<double> flangePose = transformPose(flangeToTcp);
-  if (flangePose.size() != 6) return false;
-  const bool tcpChanged = !matchesTransform(m_spindleTcpFrame, flangeToTcp);
-  if (!colletChanged) return tcpChanged ? setSpindleTcp(flangePose) : true;
+  if (flangePose.isEmpty()) return tr("Cannot express the spindle TCP relative to the flange.");
+  const bool tcpChanged = flangePose != m_spindleTcp && !matchesTransform(m_spindleTcpFrame, flangeToTcp);
+  if (!colletChanged && !tcpChanged) return {};
 
   const auto acceptedTcpFrame = tcpChanged ? poseTransform(flangePose) : m_spindleTcpFrame;
-  if (!acceptedTcpFrame) return false;
+  if (!acceptedTcpFrame) return tr("Cannot reconstruct the flange-relative spindle TCP.");
+
+  if (save) {
+    const QJsonObject document{{"version", 1},
+                               {"erInFlange", poseArray(colletChanged ? colletPose : m_spindleColletPose)},
+                               {"tcpInEr", poseArray(tcpInCollet)}};
+    if (const auto error = ProbeSettingsIo::writeSettingsDocument(SpindleSettingsPath, document); !error.isEmpty())
+      return error;
+  }
 
   // ER changes redefine the TCP conversion; commit both before either notification.
-  m_spindleColletFrame = *flangeToCollet;
-  if (tcpChanged) m_spindleTcp = flangePose;
-  m_spindleTcpFrame = acceptedTcpFrame;
-  emit spindleColletChanged();
-  emit spindleTcpChanged();
-  return true;
+  if (colletChanged) {
+    m_spindleColletFrame = flangeToCollet;
+    m_spindleColletPose = colletPose;
+  }
+  m_spindleTcpInCollet = tcpInCollet;
+  if (tcpChanged) {
+    m_spindleTcp = flangePose;
+    m_spindleTcpFrame = acceptedTcpFrame;
+  }
+  if (save) {
+    if (colletChanged) emit spindleColletChanged();
+    emit spindleTcpChanged();
+  }
+  return {};
 }
 
 bool SceneEndEffectors::setActiveTool(Tool tool)

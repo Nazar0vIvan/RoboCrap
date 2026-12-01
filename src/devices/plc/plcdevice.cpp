@@ -266,6 +266,8 @@ void PlcDevice::publishProgramReply(const QVariantMap& request, const QVariant& 
   const uint var = request.value("var").toUInt();
   if (var == PlcMessageManager::RUN_PROG && request.value("attr").toInt() == 2)
     emit stateReady({{"scanStartReply", accepted}});
+  else if (var == PlcMessageManager::RUN_PROG && request.value("attr").toInt() == 1)
+    emit stateReady({{"calibrationStartReply", accepted}});
   else if (var == PlcMessageManager::ROBOT_RESUME)
     emit stateReady({{"resumeReply", accepted}});
 }

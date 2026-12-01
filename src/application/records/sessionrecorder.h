@@ -12,7 +12,7 @@
 
 // Session records (docs/code context/RECORDS_FORMAT.md) on the GUI thread: the job of the installed
 // stream table, the open calibration session, the PLC rows since the job was armed and the workers
-// that write finished sessions. A chamfer or test LIN session is one RSI capture of the armed job.
+// that write finished sessions. Sampled plans are separate from the armed job and its captures.
 class SessionRecorder final : public QObject
 {
   Q_OBJECT
@@ -21,18 +21,19 @@ public:
   SessionRecorder();
   // The job of the stream table just installed.
   void arm(const SessionJob& job);
-  RecordWriteResult saveCalibrationPlan(const SessionJob& job) const;
+  RecordWriteResult saveSampledPlan(const SessionJob& job) const;
   // The table was dropped; an open calibration session keeps its own copy of the job.
   void disarm();
   // Opens an explicit probe session for the armed calibration or scan job.
   void openCalibration();
   const SessionJob* armedJob() const { return m_job ? &*m_job : nullptr; }
-  void failScan(const QString& error);
-  QString sessionName() const; // Folder name of the open session without suffix; empty when none.
+  QJsonObject sessionInputs() const { return m_session ? m_session->job.inputs : QJsonObject{}; }
+  void failProbe(const QString& error);
+  ProbeAttempt sessionAttempt() const { return m_session->attempt; } // During probeClosing.
   void addFile(const RecordFile& file);
   void setResult(const QJsonObject& result);
-  void retryScanArchive();
-  void discardScanArchive() { m_scanArchive.reset(); }
+  void retryProbeArchive(const ProbeAttempt& attempt);
+  void discardProbeArchive(const ProbeAttempt& attempt);
   // Ends the calibration session; it is written when RsiDevice has returned its remaining requests.
   void closeCalibration(const QString& error);
   // After DeviceHub::stopAll: takes the devices' last signals, writes a closing session, waits for every write.
@@ -40,20 +41,24 @@ public:
 
 public slots:
   void addRsiCapture(const RsiCapture& capture);
+  void onTableRetired(const QString& jobId, qint64 endNs);
   void addPlcRecord(const PlcIoRecord& record);
 
 signals:
   // RsiDevice::flushCapture: the remaining requests of the closing calibration session.
-  void captureRequested();
-  void scanClosing(const QString& jobId, const QString& error);
-  void scanArchiveWritten(const QString& jobId, const QString& folder, const QString& error);
-  void probeTouch(const QString& jobId, int touch, const V6d& joints);
-  void scanSearchFailed(const QString& jobId);
+  void captureRequested(const QString& jobId, const QUuid& executionId);
+  void probeClosing(const QString& jobId, const QString& error);
+  void probeClosed(const QString& jobId);
+  void probeArchiveWritten(const RecordWriteResult& result);
+  void probeTouch(const QString& jobId, const QUuid& attempt, const ProbeTouchDetection& detection);
+  void scanSearchFailed(const QString& jobId, const QUuid& attempt, const QString& reason);
 
 private:
+  enum class CaptureState { Open, AwaitingFlush, Finalizing };
   struct OpenSession
   {
     SessionJob job;
+    ProbeAttempt attempt;
     qint64 startNs = 0; // recordClockNs()
     qint64 endNs = 0;
     QDateTime start; // Local time of startNs.
@@ -62,7 +67,7 @@ private:
     QVector<RecordFile> files;
     QJsonObject result;
     QString error;
-    bool closing = false; // Waiting for the requested capture.
+    CaptureState state = CaptureState::Open;
   };
 
   static OpenSession createSession(const SessionJob& job, qint64 startNs);
@@ -77,9 +82,10 @@ private:
   void reportWrites(bool wait);
 
   std::optional<SessionJob> m_job;
+  QList<SessionJob> m_retiring; // Disarmed smartPAD jobs awaiting their ordered ControlIO handoff.
   std::optional<OpenSession> m_session;
-  QVector<PlcIoRecord> m_plcRows; // Since the last arm, starting with the latest row before it.
+  QVector<PlcIoRecord> m_plcRows; // Keep the PLC state preceding the oldest outstanding capture.
   std::vector<std::future<RecordWriteResult>> m_writes;
-  std::optional<SessionRecord> m_scanArchive;
+  std::optional<SessionRecord> m_probeArchive;
   QTimer m_timer; // Capture wait of a closing session and finished writes.
 };

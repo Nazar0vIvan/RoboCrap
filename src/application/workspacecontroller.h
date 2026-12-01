@@ -7,6 +7,8 @@
 #include <QPointer>
 #include <QQmlEngine>
 #include <QtQml/qqmlregistration.h>
+#include <memory>
+#include <optional>
 
 class SceneModel;
 class SceneMachining;
@@ -25,15 +27,21 @@ class WorkspaceController final : public QObject
   // The displayed end-effector model is selected; it excludes selected scene objects.
   Q_PROPERTY(bool toolSelected READ toolSelected NOTIFY toolSelectedChanged FINAL)
   Q_PROPERTY(bool pickingWorkpiece MEMBER m_pickingWorkpiece NOTIFY pickingWorkpieceChanged FINAL)
+  Q_PROPERTY(bool edgeSelected READ edgeSelected NOTIFY selectionDetailsChanged FINAL)
+  Q_PROPERTY(QVariantList edgeProperties READ edgeProperties NOTIFY selectionDetailsChanged FINAL)
+  Q_PROPERTY(QString edgeError READ edgeError NOTIFY edgeErrorChanged FINAL)
 public:
   enum Mode { Measuring, Machining };
   Q_ENUM(Mode)
-  enum Submode { Rough, Precise, Calibration };
+  enum Submode { Geometry, Calibration };
   Q_ENUM(Submode)
 
   WorkspaceController(SceneModel* scene, SceneMachining* machining, SceneEndEffectors* effectors);
   static WorkspaceController* create(QQmlEngine*, QJSEngine* engine);
 
+  SceneModel* scene() const { return m_scene; }
+  bool calibrationActive() const { return m_mode == Measuring && m_submode == Calibration; }
+  Q_INVOKABLE bool acceptsObject(SceneObject* object) const;
   Mode mode() const { return m_mode; }
   void setMode(Mode mode);
   Submode submode() const { return m_submode; }
@@ -41,11 +49,13 @@ public:
   const QList<quint32>& selectedObjectIds() const { return m_selectedIds; }
   SceneObject* selectedObject() const;
   bool intersectionAvailable() const;
+  bool edgeSelected() const { return bool(m_edge); }
+  QVariantList edgeProperties() const;
+  QString edgeError() const { return m_edgeError; }
   bool toolSelected() const { return m_toolSelected; }
   // Also deselects the end-effector model.
   Q_INVOKABLE void selectObject(quint32 id, bool additive);
-  void pickObject(quint32 id, bool additive);
-  void replaceSelectedObject(quint32 oldId, quint32 newId);
+  void pickObject(quint32 id, bool additive, bool edge);
   // Viewport pick of the end-effector model: replaces the object selection.
   void selectTool();
   Q_INVOKABLE void deleteSelected();
@@ -53,32 +63,35 @@ public:
   Q_INVOKABLE void reset();
 
 signals:
+  void resetRequested();
   void modeChanged();
   void submodeChanged();
   void selectionChanged(const QList<quint32>& ids);
   void selectionDetailsChanged();
   void toolSelectedChanged(bool selected);
-  void pickingWorkpieceChanged();
+  void pickingWorkpieceChanged(bool picking);
+  void edgeErrorChanged();
   void workpiecePicked(quint32 id, bool tool);
-  // Measuring with the Calibration submode starts or stops; false precedes the tool change.
-  void calibrationActiveChanged(bool active);
-  void preciseActiveChanged(bool active);
+  void measuringWorkspaceChanged();
 
 private:
-  void setSelection(QList<quint32> ids);
+  void setSelection(QList<quint32> ids, std::shared_ptr<const RoboCrap3D::DrawingEdge> edge = {});
   void setToolSelected(bool selected);
   void pruneSelection();
+  void clearSelection();
   void synchronizeMode();
   void synchronizeCalibration();
-  void synchronizeMachiningInput();
+  quint32 selectedMachiningInputId() const;
 
   SceneModel* m_scene;
   SceneMachining* m_machining;
   SceneEndEffectors* m_effectors;
   Mode m_mode = Measuring;
-  Submode m_submode = Rough;
-  Submode m_activeMeasurement = Rough;
+  Submode m_submode = Geometry;
+  std::optional<Submode> m_activeMeasurement;
   QList<quint32> m_selectedIds;
+  std::shared_ptr<const RoboCrap3D::DrawingEdge> m_edge;
+  QString m_edgeError;
   bool m_toolSelected = false;
   bool m_pickingWorkpiece = false;
   inline static QPointer<WorkspaceController> s_instance;

@@ -12,62 +12,105 @@
 const QStringList EndGaugeObservations::FaceNames{
     QStringLiteral("wide"), QStringLiteral("end"), QStringLiteral("top")};
 
-EndGaugeFit EndGaugeObservations::fit() const
+const QStringList& EndGaugeObservations::scanFaceNames(bool external)
 {
+  static const QStringList roles{QStringLiteral("XPlane"), QStringLiteral("YPlane"), QStringLiteral("ZPlane")};
+  return external ? roles : FaceNames;
+}
+
+namespace {
+
+std::optional<M4d> datumFrame(const M3d& normals, const V3d& offsets)
+{
+  const Eigen::JacobiSVD<M3d, Eigen::ComputeFullU | Eigen::ComputeFullV> solve(normals);
+  if (solve.info() != Eigen::Success || solve.singularValues().z() <= 0.0
+      || solve.singularValues().z() < 0.1 * solve.singularValues().x()) return {};
+  const V3d origin = solve.solve(offsets);
+  const V3d z = normals.row(2).transpose();
+  const auto x = prjUnitOnPlane(-normals.row(0).transpose(), z);
+  if (!x || !origin.allFinite()) return {};
+  const V3d y = z.cross(*x);
+  if (!isBasis(*x, y, z) || y.dot(normals.row(1)) <= 0.0) return {};
+  return makeTransform(basis2rot({*x, y, z}), origin);
+}
+
+} // namespace
+
+ThreePlaneFit ThreePlaneObservations::fit(const NativeXyzDatums& cad) const
+{
+  if (!cad.error.isEmpty()) return {{}, cad.error};
   if (!positiveFinite(compensationRadiusMm) || !positiveFinite(physicalBallRadiusMm))
     return {{}, QStringLiteral("Compensation and physical ball radii must be finite and positive.")};
-
-  std::array<QVector<double>, 3> residuals;
-  M3d normals;
+  ThreePlaneFit result;
+  M3d& normals = result.outwardNormals;
   V3d offsets;
+  double scatter = 0.0;
+  const QString axes = QStringLiteral("XYZ");
   for (int face = 0; face < 3; ++face) {
     const auto plane = Plane::fromPoints(ballCentres[face]);
-    if (!plane)
-      return {{}, QStringLiteral("%1 needs at least three finite, noncollinear ball centres.").arg(FaceNames[face]),
-              std::move(residuals)};
-    // GE-22 material extends from x=0 toward +X, y=0 toward -Y, and z=0 toward -Z.
-    const double alignment = plane->normal()[face] * (face == 0 ? -1.0 : 1.0);
-    const double sign = alignment < 0.0 ? -1.0 : 1.0;
-    normals.row(face) = sign * plane->normal().transpose();
-    for (const V3d& centre : ballCentres[face])
-      residuals[face].append(normals.row(face).dot(centre) + sign * plane->coeffs.w());
-    if (std::abs(alignment) < std::cos(15.0 * GeomConst::DegToRad))
-      return {{}, QStringLiteral("%1 normal differs from its expected base axis by more than 15 degrees.")
-                      .arg(FaceNames[face]), std::move(residuals)};
-    offsets[face] = -sign * plane->coeffs.w() - compensationRadiusMm;
+    if (!plane) {
+      result.diagnostic = QStringLiteral("%1Plane needs at least three finite noncollinear ball centres.").arg(axes[face]);
+      return result;
+    }
+    normals.row(face) = plane->normal().transpose();
+    offsets[face] = -plane->coeffs.w();
+    for (const auto& centre : ballCentres[face]) {
+      const double residual = normals.row(face).dot(centre) - offsets[face];
+      result.planeResidualsMm[face].append(residual);
+      scatter = std::max(scatter, std::abs(residual));
+    }
   }
-
-  QStringList angles;
+  const double band = physicalBallRadiusMm + scatter + cad.toleranceMm;
+  QStringList evidence;
+  for (int face = 0; face < 3; ++face) {
+    int sign = 0;
+    for (int group = 0; group < 3; ++group) {
+      if (group == face) continue;
+      double low = std::numeric_limits<double>::infinity();
+      double high = -low;
+      for (const auto& centre : ballCentres[group]) {
+        const double distance = normals.row(face).dot(centre) - offsets[face];
+        low = std::min(low, distance);
+        high = std::max(high, distance);
+      }
+      const int side = int(low < -band) - int(high > band);
+      evidence.append(QStringLiteral("%1Plane, %2 group [%3, %4] mm").arg(axes[face]).arg(axes[group]).arg(low).arg(high));
+      if (!side || (sign && side != sign)) {
+        result.diagnostic = QStringLiteral("Ambiguous outward side (band %1 mm): %2").arg(band).arg(evidence.join(", "));
+        return result;
+      }
+      sign = side;
+    }
+    normals.row(face) *= sign;
+    offsets[face] = sign * offsets[face] - compensationRadiusMm;
+    for (auto& residual : result.planeResidualsMm[face]) residual *= sign;
+  }
   for (int face = 0; face < 3; ++face) {
     const int other = (face + 1) % 3;
     const double cosine = std::clamp(normals.row(face).dot(normals.row(other)), -1.0, 1.0);
     const double angle = std::acos(cosine) * GeomConst::RadToDeg;
-    const QString pair = QStringLiteral("%1/%2 %3 deg").arg(FaceNames[face], FaceNames[other]).arg(angle, 0, 'f', 4);
-    if (std::abs(angle - 90.0) > 5.0)
-      return {{}, pair + QStringLiteral(" is outside 85 to 95 degrees."), std::move(residuals)};
-    angles.append(pair);
+    evidence.append(QStringLiteral("%1/%2 angle %3 deg").arg(axes[face]).arg(axes[other]).arg(angle));
+    if (std::abs(angle - 90.0) > 5.0) {
+      result.diagnostic = QStringLiteral("%1/%2 angle %3 deg is outside 85 to 95 deg.").arg(axes[face]).arg(axes[other]).arg(angle);
+      return result;
+    }
   }
-
-  const Eigen::JacobiSVD<M3d, Eigen::ComputeFullU | Eigen::ComputeFullV> solve(normals);
-  if (solve.info() != Eigen::Success || solve.singularValues().z() < 0.1 * solve.singularValues().x())
-    return {{}, QStringLiteral("The three material planes do not determine a stable corner."), std::move(residuals)};
-  const V3d origin = solve.solve(offsets);
-  const V3d up = normals.row(2).transpose();
-  const auto width = prjUnitOnPlane(-normals.row(0).transpose(), up);
-  if (!width || !origin.allFinite())
-    return {{}, QStringLiteral("Cannot determine finite GE-22 axes and corner."), std::move(residuals)};
-  const V3d length = up.cross(*width);
-  if (!isBasis(*width, length, up) || length.dot(normals.row(1).transpose()) <= 0.0)
-    return {{}, QStringLiteral("GE-22 axes disagree with the measured end face."), std::move(residuals)};
-  const M4d placement = makeTransform(basis2rot({*width, length, up}), origin);
-  auto result = checkContacts(placement, normals);
-  result.planeResidualsMm = std::move(residuals);
-  result.diagnostic = angles.join(QStringLiteral(", ")) + QStringLiteral(". ") + result.diagnostic;
+  const auto native = datumFrame(cad.normals, cad.offsets);
+  const auto measured = datumFrame(normals, offsets);
+  if (!native || !measured) {
+    result.diagnostic = QStringLiteral("The compensated corner or signed datum frame is ill-conditioned or inconsistent.");
+    return result;
+  }
+  result.workpieceInBase = *measured * inverseRigidTransform(*native);
+  result.diagnostic = QStringLiteral("Side band %1 mm. %2").arg(band).arg(evidence.join(", "));
   return result;
 }
 
-EndGaugeFit EndGaugeObservations::checkContacts(const M4d& placement, const M3d& outwardNormals) const
+ThreePlaneFit EndGaugeObservations::fitGauge(const NativeXyzDatums& cad) const
 {
+  auto result = fit(cad);
+  if (!result.workpieceInBase) return result;
+  const auto& placement = *result.workpieceInBase;
   const V3d lower{0.0, -22.0, -35.0};
   const V3d upper{9.0, 0.0, 0.0};
   constexpr double roundingMm = 0.0001;
@@ -75,20 +118,19 @@ EndGaugeFit EndGaugeObservations::checkContacts(const M4d& placement, const M3d&
   const V3d origin = placement.topRightCorner<3, 1>();
   QStringList patches;
   for (int face = 0; face < 3; ++face) {
-    const V3d normal = outwardNormals.row(face).transpose();
+    const V3d normal = result.outwardNormals.row(face).transpose();
     V3d minimum = V3d::Constant(std::numeric_limits<double>::infinity());
     V3d maximum = -minimum;
-    double lowestBall = std::numeric_limits<double>::infinity();
     for (const auto& point : ballCentres[face]) {
-      // Each fitted material plane passes through the recovered origin.
       const V3d relative = point - origin;
       const V3d contact = baseToWorkpiece * (relative - normal * normal.dot(relative));
-      const double ballBottom = baseToWorkpiece.row(2).dot(relative) - physicalBallRadiusMm;
-      if (!contact.allFinite() || !std::isfinite(ballBottom))
-        return {{}, QStringLiteral("%1 contact projection is not finite.").arg(FaceNames[face])};
+      if (!contact.allFinite()) {
+        result.workpieceInBase.reset();
+        result.diagnostic = QStringLiteral("%1 contact projection is not finite.").arg(FaceNames[face]);
+        return result;
+      }
       minimum = minimum.cwiseMin(contact);
       maximum = maximum.cwiseMax(contact);
-      lowestBall = std::min(lowestBall, ballBottom);
     }
     const int u = (face + 1) % 3;
     const int v = (face + 2) % 3;
@@ -96,11 +138,11 @@ EndGaugeFit EndGaugeObservations::checkContacts(const M4d& placement, const M3d&
                                       lower[v] - minimum[v], maximum[v] - upper[v]});
     patches.append(QStringLiteral("%1 spread %2 x %3 mm, outside edge %4 mm")
                        .arg(FaceNames[face]).arg(maximum[u] - minimum[u]).arg(maximum[v] - minimum[v]).arg(overEdge));
-    if (overEdge > roundingMm)
-      return {{}, patches.join(QStringLiteral("; "))};
-    if (face != 2 && lowestBall < ClampTopMm - roundingMm)
-      return {{}, patches.join(QStringLiteral("; ")) + QStringLiteral(". Ball enters clamp exclusion by %1 mm.")
-                                                          .arg(ClampTopMm - lowestBall)};
+    if (overEdge > roundingMm) {
+      result.workpieceInBase.reset();
+      break;
+    }
   }
-  return {placement, patches.join(QStringLiteral("; "))};
+  result.diagnostic += QStringLiteral(". ") + patches.join(QStringLiteral(", "));
+  return result;
 }

@@ -7,25 +7,27 @@ import Components 1.0
 import Styles 1.0
 import robocrap_qml_module 1.0 as Backend
 
-QxPanel {
+QxPropertiesPanel {
   id: root
 
   required property int selectionCount
   required property Backend.SceneObject selectedObject
+  required property var edgeRows
   required property bool showPoints
   required property bool showNormals
   required property bool calibrationActive
   // Rows {label, value} of the last calibration result.
   required property var calibrationRows
-  readonly property bool calibrationShown: root.calibrationActive && root.selectionCount === 0
-  readonly property int labelColumnWidth: Math.ceil(Math.max(Metrics.w120,
-      ...[qsTr("Name"), qsTr("Type"), qsTr("State"), qsTr("Source"), qsTr("Visible"),
-          qsTr("Show Points"), qsTr("Show Normals"), qsTr("Normal"), qsTr("Origin"),
-          qsTr("Width"), qsTr("Height"), qsTr("Points"), qsTr("Offset (d)"),
-          qsTr("Radius"), qsTr("Axis"),
-          qsTr("Diameter"), qsTr("Length"), qsTr("Nominal radius"), qsTr("Nominal diameter"),
-          qsTr("Radius/Diameter"), qsTr("Center"), qsTr("Fitted center (jog)"),
-          qsTr("Fit RMS")].map(label => labelMetrics.advanceWidth(label))))
+  readonly property bool calibrationShown: root.calibrationActive && root.selectionCount === 0 && !root.edgeRows.length
+  readonly property int labelColumnWidth: {
+    const labels = root.selectedObject ? [qsTr("Name"), qsTr("Type"), qsTr("State"), qsTr("Source"),
+        qsTr("Visible"), qsTr("Show Points"), qsTr("Show Normals")] : []
+    for (const row of root.geometryRows)
+      if (row.value !== undefined) labels.push(row.label)
+    const measured = Math.max(root.selectedObject ? Metrics.w120 : Metrics.w80,
+        ...labels.map(label => Math.ceil(labelMetrics.advanceWidth(label))))
+    return Math.max(0, Math.min(measured, propertiesScroll.availableWidth - Metrics.sp8 - Metrics.w80))
+  }
 
   FontMetrics {
     id: labelMetrics
@@ -41,7 +43,7 @@ QxPanel {
       && root.selectedObject.kind === Backend.SceneObject.Sphere
   // Rows built by the selected object: {label, value}, {separator} or {label, toggle}, where
   // toggle names the object's showBallCenterSphere or showCompensatedSphere property.
-  readonly property var geometryRows: root.selectedObject ? root.selectedObject.properties : []
+  readonly property var geometryRows: root.selectedObject ? root.selectedObject.properties : root.edgeRows
 
   signal renameRequested(Backend.SceneObject object, string name)
   signal visibilityRequested(Backend.SceneObject object, bool visible)
@@ -59,6 +61,7 @@ QxPanel {
       case Backend.SceneObject.RefineJob: return qsTr("Refine Job")
       case Backend.SceneObject.MachiningPath: return qsTr("Machining path")
       case Backend.SceneObject.Sphere: return qsTr("Calibration sphere")
+      case Backend.SceneObject.Workpiece: return qsTr("STEP workpiece")
       case Backend.SceneObject.EndGauge: return qsTr("End gauge")
       case Backend.SceneObject.CalibrationPath: return qsTr("Calibration path")
       default: return ""
@@ -86,6 +89,7 @@ QxPanel {
     Layout.fillWidth: true
     labelWidth: root.labelColumnWidth
     fixedLabelWidth: true
+    labelElide: Text.ElideRight
 
     ValueText {
       id: valueLabel
@@ -121,10 +125,10 @@ QxPanel {
     clip: true
     Component.onCompleted: (contentItem as Flickable).boundsBehavior = Flickable.StopAtBounds
     contentWidth: availableWidth
-    contentHeight: root.selectedObject ? propertiesContent.implicitHeight
+    contentHeight: propertiesContent.visible ? propertiesContent.implicitHeight
                    : root.calibrationShown ? calibrationContent.implicitHeight : 0
     ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-    ScrollBar.vertical.policy: root.selectedObject || root.calibrationShown ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff
+    ScrollBar.vertical.policy: propertiesContent.visible || root.calibrationShown ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff
 
     // Label above value: the result labels are too long for the label column.
     ColumnLayout {
@@ -167,7 +171,7 @@ QxPanel {
     ColumnLayout {
       id: propertiesContent
       width: propertiesScroll.contentWidth
-      visible: root.selectedObject !== null
+      visible: root.selectedObject !== null || root.edgeRows.length > 0
       spacing: Metrics.sp8
 
       // General object properties.
@@ -176,6 +180,7 @@ QxPanel {
         labelWidth: root.labelColumnWidth
         fixedLabelWidth: true
         labelText: qsTr("Name")
+        visible: root.selectedObject !== null
 
         QxTextInput {
           id: nameInput
@@ -234,6 +239,7 @@ QxPanel {
         labelWidth: root.labelColumnWidth
         fixedLabelWidth: true
         labelText: qsTr("Type")
+        visible: root.selectedObject !== null
 
         Label {
           Layout.fillWidth: true
@@ -251,6 +257,7 @@ QxPanel {
         labelWidth: root.labelColumnWidth
         fixedLabelWidth: true
         labelText: qsTr("State")
+        visible: root.selectedObject !== null
 
         Label {
           Layout.fillWidth: true
@@ -273,7 +280,6 @@ QxPanel {
         labelText: qsTr("Source")
 
         QxTextInput {
-          id: sourceInput
           objectName: "objectSourceField"
           Layout.fillWidth: true
           Layout.minimumWidth: 0
@@ -286,13 +292,6 @@ QxPanel {
           bottomPadding: Metrics.sp4
           text: root.selectedObject ? root.selectedObject.sourceUrl.toString() : ""
           Accessible.name: qsTr("Source JSON")
-
-          background: Rectangle {
-            color: "transparent"
-            radius: sourceInput.radius
-            border.width: Metrics.w1
-            border.color: sourceInput.activeFocus ? Colors.primary.base : Colors.background.dp12
-          }
         }
       }
 
@@ -301,7 +300,7 @@ QxPanel {
         labelWidth: root.labelColumnWidth
         fixedLabelWidth: true
         labelText: qsTr("Visible")
-        visible: root.selectedObject?.kind !== Backend.SceneObject.RefineJob
+        visible: root.selectedObject !== null && root.selectedObject.kind !== Backend.SceneObject.RefineJob
 
         QxCheckBox {
           objectName: "objectVisibilityCheckBox"
@@ -353,7 +352,7 @@ QxPanel {
       Label {
         Layout.fillWidth: true
         Layout.topMargin: Metrics.sp8
-        visible: root.geometryRows.length > 0
+        visible: root.selectedObject !== null && root.geometryRows.length > 0
         text: qsTr("Geometry")
         color: Colors.foreground.medium
         font: Fonts.body
@@ -375,6 +374,13 @@ QxPanel {
             Layout.preferredHeight: Metrics.w1
             visible: geometryRow.separator
             color: Colors.background.dp12
+          }
+
+          Label {
+            visible: !!geometryRow.modelData.heading
+            text: geometryRow.modelData.heading ?? ""
+            color: Colors.foreground.medium
+            font: Fonts.body
           }
 
           // Group headings may be wider than the label column; their check box follows the text.
@@ -399,7 +405,7 @@ QxPanel {
           }
 
           PropertyValue {
-            visible: !geometryRow.separator && geometryRow.toggle.length === 0
+            visible: !geometryRow.separator && !geometryRow.modelData.heading && geometryRow.toggle.length === 0
             labelText: geometryRow.modelData.label ?? ""
             valueText: geometryRow.modelData.value ?? ""
           }

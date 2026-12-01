@@ -1,6 +1,7 @@
 # RSI_Chamfer_Hole nominal run: controller/PC contract
 
-The sequence is HOME, PTP PsIn, LIN LeadStart, lead-in / machining / lead-out
+The application archives nominal hole and straight-edge jobs. The repository reader accepts job versions 2 and 3. The T1 exchange below describes historical operation.
+The KRL sequence is HOME, PTP PsIn, LIN LeadStart, lead-in / machining / lead-out
 under RSI, LIN PsOut and HOME. Only completed RSI permits return. Force correction is disabled.
 
 The repository stores the SRC/DAT in `controller/krl/rsi/chamfer/`, the Ethernet configuration
@@ -16,7 +17,7 @@ in `controller/rsi_config/` and the shared KRL helpers in `controller/krl/lib/`.
 
 PC side:
 - `src/trajectories/chamfer/chamferrsistream.cpp`: computes the corrections.
-- `src/application/scene/scenemachiningpreparation.cpp`: RSI Sampling and the shared file.
+- `src/application/scene/scenemachiningpreparation.cpp`: RSI Sampling and the archived v3 job.
 - `src/devices/rsi/rsidevice.cpp`: the UDP partner.
 
 ## Frames
@@ -73,6 +74,8 @@ must also start with `RSI_RESET()`.
 
 The controller sends one `<Rob>` packet per 4 ms cycle. The PC echoes the IPOC of the newest
 valid request read in each receive callback. A reply can miss the controller's deadline.
+For numbered probe jobs the capture additionally identifies successful writes, Search progress, restart replies
+and the phase preceding a first detection. The Calibration and Scan contracts define those fields for numbered SEARCH.
 The receive/reply path writes no console output. The 2026-10-21 captures
 showed log lines delaying replies past the controller's acceptance time, so the controller
 used zero while the PC had already advanced to the next correction.
@@ -83,19 +86,15 @@ used zero while the PC had already advanced to the next correction.
 - **Then:** zero corrections with Result 1 and Stop 1, until Start returns to 0.
 - **Start = 1 without a stream:** zero corrections with Stop 1 and Result 0. RSI_MOVECORR ends, and KRL performs no return motion.
 
-Every accepted RSI Sampling click discards the GUI-side result and queues an empty correction
-array before starting a fresh sampling worker, even when no GUI result is held. On ControlIO,
-every correction update immediately replaces the array and resets the sender to Idle at index 0,
-including from Streaming, Finished or Stopping. A successful current sample and shared-file export
-install the new array; failed sampling/export leaves the sender empty. The first accepted Start = 1
-request after installation sends increments[0], then subsequent requests send the following values;
-no preceding Start = 0 packet is required. While empty, Start = 1 sends Stop 1 and Result 0.
+Chamfer Sampling checks the nominal increments and discards the table after creating the record.
+The Sampling action sends zero table updates in either socket state. The live sender and its recorder retain their owners.
+For an independently installed test LIN table, the first accepted Start = 1 request sends increments[0].
+Subsequent requests send successive increments. While empty, Start = 1 sends Stop 1 and Result 0.
 Before clearing/installing, the device discards requests already buffered in its socket without
 replying or advancing either stream; outgoing accepted-peer rows remain in the outgoing capture.
 It resets the learned UDP source port, learning it again from a
 subsequent valid request. Configured addresses and the bound socket remain available.
-These queued updates reset PC state; sampling does not clear corrections accumulated in the
-controller's current RSI context or start a new KRL program. Start the new KRL run after Sampling succeeds.
+These queued live updates reset the PC sender. The current Chamfer action only creates a local archive.
 
 Offsets are written with six fixed decimal places. Initialize reconstruction from the
 six-decimal exported LeadStart XYZABC. Subtract the preceding reconstructed position from
@@ -119,21 +118,17 @@ It is an orientation diagnostic; it neither counts full revolutions nor specifie
 
 ## Run records
 
-Sampling computes the correction table and retains the plan in memory. After the application
-exports `shared_data.txt`, it arms the recorder with the job identifier, plan and exported bytes.
-For a matching capture the recorder writes one `yyyy-MM-dd_HH-mm-ss_chamfer` folder under
-`ROBOCRAP_RECORDS_DIR` (default `records/`). The folder time and duration cover the first through
-last stored RSI request. Approach and retreat under KRL lie outside that interval.
+A successful sample writes `plan.csv`, the exact v3 `shared_data.txt` and finally `session.json` in a
+collision-safe `yyyy-MM-dd_HH-mm-ss_chamfer` folder under `ROBOCRAP_RECORDS_DIR` (default `records/`).
+The manifest records the job ID, the job byte digest, outcome `sampled` and zero recording duration.
+The worker retains the selected motion and its source snapshot. Before publication the application rechecks the selection,
+robot/tool revision and, for straight jobs, the bound CAD file and accepted placement. The first pending invalidation rejects the archive.
 
 `plan.csv` starts with the time-zero TCP and joints. Each motion row gives the analytical target,
 joints checked against the pose reconstructed from rounded corrections, and the increment.
-The final 50 settling cycles are counted in `session.json`. `rsi.csv` pairs each stored request
-with its attempted reply, if any. `rsi_timing.csv` gives local dequeue and send timing for the
-same rows. The recorder also archives `shared_data.txt` and writes `plc.csv` when PLC rows exist.
-
-The controller's Result 1 echo marks completion. A capture ending earlier gets `_failed`.
-The recorder writes `session.json` last. See the [record format](../../../../docs/code%20context/RECORDS_FORMAT.md)
-for capture limits, session boundaries and column definitions.
+The final 50 settling cycles are counted in `session.json`. Historical executed sessions additionally contain
+`rsi.csv`, `rsi_timing.csv` and available PLC rows. Their recording interval spans the first and last stored
+RSI requests. A capture ending before the Result 1 echo has outcome `failed`. See the [record format](../../../../docs/code_context/RECORDS_FORMAT.md).
 
 Example request and reply (values illustrative):
 
@@ -143,21 +138,21 @@ Example request and reply (values illustrative):
 
 ## shared_data.txt
 
-RSI Sampling writes `C:\RoboCrapJobs\shared_data.txt`. Before file access, `REMOUNT_SHARE()`
+Chamfer Sampling writes this file only in the archive. The KRL reader uses its own share. Before file access, `REMOUNT_SHARE()`
 closes all KRL files from both the robot and submit interpreters (`krl_fclose_all`, `-99`),
 removes `/RoboCrapJobs` and reconnects it to `//192.168.2.100/RoboCrapJobs` (KR C4 Windows
 interface 192.168.2.200) using the
 configured share credentials. Unmount error `-2` permits a fresh mount attempt; other
 cleanup errors abort. The helper returns TRUE only when the final mount reports
 `#DATA_OK`; only then does `READ_JOB()` open `/RoboCrapJobs/shared_data.txt`.
-The application writes version 2: eight CRLF rows, `;` separators, six-decimal
+The application writes version 3 for both geometries using eight CRLF rows, `;` separators, six-decimal
 floats and decimal integer S/T. XYZ is mm; ABC is principal Z-Y-X in degrees.
 
-1. `2`: format version.
-2. PsIn: staging XYZ and LeadStart ABC, then its own S/T.
+1. `3`: format version.
+2. PsIn: saved entry staging FK pose XYZABC and its own S/T.
 3. LeadStart: initial RSI XYZABC, then its own S/T.
 4. LeadEnd: composed final TCP XYZABC, then its own S/T.
-5. PsOut: its own S/T only; KRL copies XYZ from PsIn and ABC from LeadEnd.
+5. PsOut: saved exit staging FK pose XYZABC and its own S/T.
 6. ToolFrame: saved flange-to-TCP XYZABC, without S/T.
 7. `$VEL.CP` in m/s: Generate transfer speed (mm/s) / 1000.
 8. `$ACC.CP` in m/s²: Generate transfer acceleration (mm/s²) / 1000.
@@ -169,16 +164,17 @@ assignment above its live `$VEL_MA`/`$ACC_MA` ("Value assignment inadmissible") 
 
 S/T comes from saved animation joints at boundaries 1, 2, 5 and 6 respectively,
 using the existing configuration classifier and one local FK per boundary. Turn
-sets bits 0-5 for negative A1-A6. The writer checks all four exported/constructed
+sets bits 0-5 for negative A1-A6. The writer checks all four exported
 TCP poses against their saved boundary TCPs with 0.0001 mm / 0.000001 rotation-entry
-tolerances before opening QSaveFile. A failure leaves corrections uninstalled.
+tolerances before writing the archive. A rejected target returns its diagnostic.
 
-`READ_JOB()` (local to the SRC) requires version 2 and accumulates one success flag:
+`READ_JOB()` (local to the SRC) accepts versions 2 and 3 and accumulates one success flag:
 READ_POS and READ_FRAME combine it with their own result (`Ok=Ok AND ...`).
 READ_POS reads six REAL and two INT components into a POS initialized with S/T = -1;
 #DATA_OK and S in 0-7 / T in 0-63 are required, so a truncated row fails. READ_FRAME
-reads ToolFrame's six components. PsOut starts as a copy of PsIn, takes A/B/C from
-LeadEnd and then reads and checks its own S/T pair. Both CP rows require #DATA_OK.
+reads ToolFrame's six components. In v3 READ_POS reads all eight fields for each target, including PsOut.
+In v2 PsOut copies PsIn XYZ, takes ABC from LeadEnd and reads its own S/T pair from row 5.
+Both CP rows require #DATA_OK.
 All four motion targets are POS in DAT. The file is closed before READ_JOB returns,
 including after a wrong version; a failed `krl_fclose` also fails the job, and the next
 run's REMOUNT_SHARE closes any file left open. Every input failure returns after HOME and
@@ -187,10 +183,8 @@ limit violation also stops before PsIn. A matching app export, SRC/DAT and FILE_
 helpers are required together. S/T selects the configuration for PTP; LIN ignores these
 fields. No live configuration comparison before RSI_ON is required.
 
-The PC holds the stream only while the sampled path exists and is compatible.
-Whenever it holds no stream, it deletes the file: at application start, at a new
-sampling request, on invalidation and at shutdown. KRL then stops after HOME
-instead of moving to an old hole.
+Live-owner cleanup retires an obsolete shared job file at startup, live replacement, invalidation or shutdown,
+subject to the existing probe-run ownership and recovery rules. A pending Chamfer archive never requests that cleanup.
 
 The operator confirmed on 2026-11-21 that the approach matched the preview and the robot retreated
 through PsOut and returned to HOME. The RSI capture covers only the streamed part of that run.

@@ -1,6 +1,7 @@
 #include "trajectories/chamferpath.h"
 
 #include "geometry/utils.h"
+#include "../motion/jointsegments.h"
 
 #include <algorithm>
 #include <cmath>
@@ -93,11 +94,73 @@ bool matchesCylinder(const ChamferPathParameters& parameters)
       && std::abs((u / radius).dot(v / radius)) <= FrameTolerance;
 }
 
+struct ColumnStretch
+{
+  double minimum = 0.0;
+  double maximum = 0.0;
+};
+
+// Singular values of a 3x2 matrix from its columns, without iterative decomposition.
+std::optional<ColumnStretch> columnStretch(const V3d& first, const V3d& second)
+{
+  const double scale = std::max(first.stableNorm(), second.stableNorm());
+  if (!first.allFinite() || !second.allFinite() || !positiveFinite(scale)) return std::nullopt;
+  const V3d left = first / scale;
+  const V3d right = second / scale;
+  const double aa = left.squaredNorm();
+  const double bb = right.squaredNorm();
+  const double ab = left.dot(right);
+  const double maximum = std::sqrt(0.5 * (aa + bb + std::hypot(aa - bb, 2.0 * ab)));
+  // Product of singular values equals the parallelogram area; avoids cancellation.
+  const double minimum = left.cross(right).stableNorm() / maximum;
+  if (!positiveFinite(minimum) || minimum <= GeomConst::Eps * maximum) return std::nullopt;
+  const ColumnStretch result{scale * minimum, scale * maximum};
+  if (!positiveFinite(result.minimum) || !positiveFinite(result.maximum)) return std::nullopt;
+  return result;
+}
+
+struct MachiningDerivativeBounds
+{
+  double first = 0.0; // Upper norm bound, mm per radian.
+  double second = 0.0; // Upper norm bound, mm per radian squared.
+  double axialFirst = 0.0; // Upper axial first-derivative magnitude, mm per radian.
+  double transverseFirst = 0.0; // Lower transverse first-derivative norm, mm per radian.
+};
+
+std::optional<double> leadCurvatureBound(const MachiningDerivativeBounds& bounds,
+                                       const ChamferLeadParameters& lead)
+{
+  const double span = lead.spanDegrees * GeomConst::DegToRad;
+  const double transverse = bounds.transverseFirst * span;
+  const double axial = bounds.axialFirst * span;
+  const double clearance = lead.clearance;
+  if (!positiveFinite(transverse) || !std::isfinite(axial) || axial < 0.0
+      || !positiveFinite(clearance)) return std::nullopt;
+  // Scale the Gram eigenvalue formula to avoid squared/fourth-power overflow.
+  const double scale = std::max({transverse, axial, clearance});
+  const double x = transverse / scale;
+  const double y = axial / scale;
+  const double z = clearance / scale;
+  const double sum = x * x + y * y + z * z;
+  const double discriminant = std::hypot(x - z, y) * std::hypot(x + z, y);
+  const double minimum = (x * z) * std::sqrt(2.0 / (sum + discriminant));
+  if (!positiveFinite(minimum) || minimum <= GeomConst::Eps * std::sqrt(sum))
+    return std::nullopt;
+  const double firstLower = scale * minimum;
+  const double secondUpper = bounds.second * span * span + bounds.first * span + clearance;
+  const double curvature = (secondUpper / firstLower) / firstLower;
+  if (!positiveFinite(firstLower) || !positiveFinite(secondUpper)
+      || !std::isfinite(curvature) || curvature < 0.0)
+    return std::nullopt;
+  return curvature;
+}
+
 } // namespace
 
 ChamferPath::ChamferPath(ChamferPathParameters parameters)
   : m_parameters(std::move(parameters))
 {
+  if (m_parameters.straight) return;
   m_outwardAxis = m_parameters.cylinderAxis;
   if (m_parameters.flipAxis) m_outwardAxis = -m_outwardAxis;
   const auto& edge = m_parameters.edge;
@@ -111,6 +174,12 @@ ChamferPath::ChamferPath(ChamferPathParameters parameters)
 
 ChamferPathResult ChamferPath::create(ChamferPathParameters parameters)
 {
+  if (parameters.straight) {
+    parameters.chamferAngleDegrees = 45.0;
+    ChamferPath path(std::move(parameters));
+    if (const auto error = path.initializeStraight(); !error.isEmpty()) return {{}, error};
+    return {std::move(path), {}};
+  }
   if (!validLead(parameters.leadIn) || !validLead(parameters.leadOut))
     return {{}, QStringLiteral("Leads require positive axial clearance and span in (0, 360] degrees.")};
   if (!EdgeGeometry::fromEllipse(parameters.edge))
@@ -148,6 +217,67 @@ ChamferPathResult ChamferPath::create(ChamferPathParameters parameters)
   return {std::move(path), {}};
 }
 
+std::optional<StraightChamferSection> StraightChamferParameters::section(double setback) const
+{
+  const auto& u = edge.sides[0].inward;
+  const auto& v = edge.sides[1].inward;
+  if (setback < 0.0 || !edge.hasPerpendicularFaces()) return std::nullopt;
+  const auto axis = normalize(v - u);
+  const auto outward = normalize(-u - v);
+  const V3d midpoint = (0.5 * setback) * (u + v);
+  if (!axis || !outward || !midpoint.allFinite()) return std::nullopt;
+  return StraightChamferSection{midpoint, *axis, *outward};
+}
+
+QString ChamferPath::initializeStraight()
+{
+  const auto& straight = *m_parameters.straight;
+  const auto& edge = straight.edge;
+  if (!positiveFinite(straight.leadInMm) || !positiveFinite(straight.leadOutMm)
+      || !positiveFinite(m_parameters.stagingDistance))
+    return QStringLiteral("Both lead spans and staging clearance must be positive finite distances.");
+  const V3d delta = edge.ends[1].point - edge.ends[0].point;
+  m_edgeLength = delta.stableNorm();
+  if (!positiveFinite(m_edgeLength)) return QStringLiteral("The straight edge has no finite length.");
+  if (!rigid(straight.modelInBase) || !rigid(m_parameters.erInFlange) || !rigid(m_parameters.tcpInEr))
+    return QStringLiteral("Invalid workpiece, spindle ER or TCP transform.");
+  const V3d tangent = delta / m_edgeLength;
+  if (!positiveFinite(m_parameters.chamferSize)) return QStringLiteral("The chamfer setback must be positive and finite.");
+  const auto section = straight.section(m_parameters.chamferSize);
+  if (!section) return QStringLiteral("Cannot construct a symmetric 45-degree chamfer on these incident faces.");
+  const auto rotation = straight.modelInBase.topLeftCorner<3, 3>();
+  m_outwardAxis = rotation * section->outward;
+  const V3d axis = rotation * section->axis * (m_parameters.flipAxis ? -1.0 : 1.0);
+  const V3d shift = m_parameters.tcpInEr.topRightCorner<3, 1>();
+  const auto radial = normalize(V3d{shift.x(), 0.0, shift.z()});
+  if (!radial) return QStringLiteral("The applied TCP has no resolved radial direction from ER Y.");
+  const M3d erBasis = basis2rot({V3d::UnitY(), *radial, V3d::UnitY().cross(*radial)});
+  const M3d baseBasis = basis2rot({axis, -m_outwardAxis, axis.cross(-m_outwardAxis)});
+  const M3d erInBase = baseBasis * erBasis.transpose();
+  if (!isBasis(erInBase.col(0), erInBase.col(1), erInBase.col(2), FrameTolerance))
+    return QStringLiteral("The incident faces do not define a proper spindle orientation.");
+  m_travel = rotation * tangent * (straight.reverseTravel ? -1.0 : 1.0);
+  m_leadIn.edgePoint = rotation * edge.ends[straight.reverseTravel ? 1 : 0].point
+      + straight.modelInBase.topRightCorner<3, 1>();
+  const V3d contact = m_leadIn.edgePoint + rotation * section->midpoint;
+  m_leadIn.radialNormal = -m_outwardAxis;
+  m_leadIn.tcp = makeTransform(erInBase, contact - erInBase * shift) * m_parameters.tcpInEr;
+  for (const auto side : {ChamferPhase::LeadIn, ChamferPhase::LeadOut})
+    if (!stagingPose(side)) return QStringLiteral("Straight lead or staging pose exceeds the numerical range.");
+  return {};
+}
+
+std::optional<std::pair<double, double>> ChamferPath::straightSpan(ChamferPhase phase) const
+{
+  const auto& straight = *m_parameters.straight;
+  switch (phase) {
+  case ChamferPhase::LeadIn: return std::pair{-straight.leadInMm, straight.leadInMm};
+  case ChamferPhase::Machining: return std::pair{0.0, m_edgeLength};
+  case ChamferPhase::LeadOut: return std::pair{m_edgeLength, straight.leadOutMm};
+  }
+  return std::nullopt;
+}
+
 QString ChamferPath::initializeLeadFrames()
 {
   const auto leadIn = evaluate(0.0);
@@ -164,6 +294,9 @@ QString ChamferPath::initializeLeadFrames()
 
 V3d ChamferPath::stagingPoint() const
 {
+  if (m_parameters.straight)
+    return m_leadIn.tcp.topRightCorner<3, 1>() - m_parameters.straight->leadInMm * m_travel
+        + m_parameters.stagingDistance * m_outwardAxis;
   // The ellipse center is the intersection of the end plane and cylinder axis.
   return m_parameters.edge.center + m_parameters.stagingDistance * m_outwardAxis;
 }
@@ -176,12 +309,16 @@ std::optional<M4d> ChamferPath::stagingPose(ChamferPhase lead) const
   if (!endpoint) return std::nullopt;
   // Copy the free-end rotation exactly; only the origin changes for the LIN endpoint.
   M4d pose = endpoint->tcp;
-  pose.block<3, 1>(0, 3) = stagingPoint();
+  if (m_parameters.straight) {
+    pose.topRightCorner<3, 1>() += m_parameters.stagingDistance * m_outwardAxis;
+    if (!pose.allFinite()) return std::nullopt;
+  } else pose.block<3, 1>(0, 3) = stagingPoint();
   return pose;
 }
 
 std::optional<ChamferPathSample> ChamferPath::evaluate(double angleRad) const
 {
+  if (m_parameters.straight) return std::nullopt;
   return machiningSample(angleRad, true);
 }
 
@@ -240,6 +377,17 @@ std::optional<ChamferPathSample> ChamferPath::evaluatePhase(ChamferPhase phase, 
 {
   if (!std::isfinite(progress) || progress < 0.0 || progress > 1.0)
     return std::nullopt;
+  if (m_parameters.straight) {
+    const auto span = straightSpan(phase);
+    if (!span) return std::nullopt;
+    const auto [start, length] = *span;
+    const V3d shift = (start + length * progress) * m_travel;
+    auto sample = m_leadIn;
+    sample.edgePoint += shift;
+    sample.tcp.topRightCorner<3, 1>() += shift;
+    if (!sample.tcp.allFinite() || !sample.edgePoint.allFinite()) return std::nullopt;
+    return sample;
+  }
   if (phase == ChamferPhase::Machining)
     return evaluate(2.0 * GeomConst::Pi * progress);
   if (phase != ChamferPhase::LeadIn && phase != ChamferPhase::LeadOut)
@@ -312,6 +460,11 @@ std::optional<ChamferArcDifferential> ChamferPath::phaseArcDifferential(
 {
   if (!std::isfinite(progress) || progress < 0.0 || progress > 1.0)
     return std::nullopt;
+  if (m_parameters.straight) {
+    const auto span = straightSpan(phase);
+    if (!span) return std::nullopt;
+    return ChamferArcDifferential{span->second, 0.0};
+  }
   double angle = 2.0 * GeomConst::Pi * progress;
   double angleFirst = 2.0 * GeomConst::Pi;
   double angleSecond = 0.0;
@@ -338,5 +491,45 @@ std::optional<ChamferArcDifferential> ChamferPath::phaseArcDifferential(
   const double derivative = (first / speed).dot(second);
   if (!std::isfinite(derivative)) return std::nullopt;
   return ChamferArcDifferential{speed, derivative};
+}
+
+std::optional<std::array<double, 3>> ChamferPath::phaseCurvatureBounds() const
+{
+  if (m_parameters.straight) return std::array<double, 3>{};
+  const auto& edge = m_parameters.edge;
+  const V3d& axis = m_outwardAxis;
+  const V3d major = edge.majorRadius * edge.majorAxis;
+  const V3d minor = edge.minorRadius * edge.minorAxis;
+  const auto full = columnStretch(major, minor);
+  const auto projected = columnStretch(major - major.dot(axis) * axis,
+                                        minor - minor.dot(axis) * axis);
+  if (!full || !projected) return std::nullopt;
+  const V3d normal = edge.majorAxis.cross(edge.minorAxis).normalized();
+  const double slope = normal.cross(axis).stableNorm() / std::abs(normal.dot(axis));
+  const double ratio = std::max(1.0, projected->maximum / projected->minimum);
+  const double ratioSquared = ratio * ratio;
+  const double radialAngularSecond = ratio * (ratioSquared - 1.0);
+  const double radialSecond = ratioSquared + radialAngularSecond;
+  const double firstG = slope * ratio;
+  const double secondG = 2.0 * firstG * firstG + slope * radialSecond;
+  const double cotangent = 1.0 / std::tan(m_parameters.chamferAngleDegrees * GeomConst::DegToRad);
+  const double firstAxialFactor = firstG * (2.0 * slope + cotangent) + 2.0 * slope * ratio;
+  const double secondAxialFactor = secondG * (2.0 * slope + cotangent)
+      + 4.0 * firstG * slope * ratio + 2.0 * slope * radialSecond;
+  const double halfSize = 0.5 * m_parameters.chamferSize;
+  const MachiningDerivativeBounds bounds{
+      full->maximum + halfSize * (firstG + ratio + firstAxialFactor),
+      full->maximum + halfSize * (secondG + 2.0 * firstG * ratio + radialSecond + secondAxialFactor),
+      std::hypot(major.dot(axis), minor.dot(axis)) + halfSize * firstAxialFactor,
+      (projected->minimum + halfSize / std::hypot(1.0, slope)) / ratio};
+  if (!positiveFinite(bounds.first) || !positiveFinite(bounds.second)
+      || !std::isfinite(bounds.axialFirst) || bounds.axialFirst < 0.0
+      || !positiveFinite(bounds.transverseFirst)) return std::nullopt;
+
+  const auto leadIn = leadCurvatureBound(bounds, m_parameters.leadIn);
+  const auto leadOut = leadCurvatureBound(bounds, m_parameters.leadOut);
+  const double machining = (bounds.second / bounds.transverseFirst) / bounds.transverseFirst;
+  if (!leadIn || !leadOut || !std::isfinite(machining) || machining < 0.0) return std::nullopt;
+  return std::array<double, 3>{*leadIn, machining, *leadOut};
 }
 

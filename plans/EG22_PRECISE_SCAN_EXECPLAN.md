@@ -18,12 +18,16 @@ A Refine Job stores CAD faces and grid cells in the gauge's native frame {Wc}. A
 - [x] 2026-11-27. Operator reported step 4 passed. M1 and its UI corrections are complete.
 - [x] 2026-11-27. M2 source implemented through final acquisition and execution-session recording. The commissioning gate remains closed.
 - [x] 2026-11-28. Operator accepted M2 offline job preparation.
-- [ ] M2 controller commissioning and physical validation remain pending.
+- [x] 2026-11-28. M2 normal physical execution passed: program 2 completed all 31 G2 touches (100 steps), returned HOME and recorded the acknowledged SCAN_DONE low/high sequence. See the run evidence in Outcomes & Retrospective.
+- [ ] M2 interruption, Resume, failure recovery and SNAPSHOT retry acceptance remain incomplete.
 - [x] 2026-11-28. M3 source implemented. Scan finalization reconstructs actual ball centres, checks the sampled Approach, fits the planes and records the frame and residuals.
 - [x] 2026-11-28. Operator reports M1–M3 passed their available offline checks.
 - [x] 2026-11-28. M4 source implemented. The matching archive opens operator review. Reassign commits and reloads the accepted observations.
-- [ ] M4 functional acceptance, including the dialog, persistence and recovery cases, remains pending.
-- [x] 2026-11-28. Corrected measuring TCP persistence and applied the original result from `lastCalibration` to `primary`. Physical acceptance remains pending.
+- [x] 2026-11-28. Corrected measuring TCP persistence and applied the original result from `lastCalibration` to `primary`; the successful scan used this applied primary.
+- [x] 2026-11-28. M3 physical acquisition and fit completed successfully. The archived plan, touch and observation rows match for all 31 touches, and the archive contains the fitted frame and per-face residuals.
+- [x] 2026-11-28. M4 settings commit is evidenced by `settings/EG22_precise.json` in snapshot `RoboCrap-snapshot-20261128-215155295.zip`: its job ID and all 31 raw centres match the successful session.
+- [ ] M4 complete functional acceptance, including dialog values, Cancel, scene replacement, restart and failure cases, remains incomplete.
+- [ ] EG22 metrological acceptance is deferred until the fixture is made sufficiently rigid; the operator reported elastic deflection during probe contact.
 
 
 ## Surprises & Discoveries
@@ -31,6 +35,10 @@ A Refine Job stores CAD faces and grid cells in the gauge's native frame {Wc}. A
 `docs/hardware_context/HARDWARE_SETUP.md` and `docs/code_context/ARCHITECTURE.md` identify KUKA `$OUT[2]` as wired to PLC input X1.1 and unassigned in the documented installation. RobotIo's X1 mask already includes bit 1; the PLC transmits the whole byte on change and in snapshots. `PlcMessageManager::ioState()` exposes all eight bits as `x1`. The historical `plc.csv` header omits X1.1. `PlcDevice::nextProgramState()` derives Finished when CELL requests another program after execution. A KRL error return can produce the same transition.
 
 Before M4, `SceneCalibration::reloadEndGauge()` removed the old gauge before checking insertion. A failed insertion could therefore remove good geometry. Before M3, Geometry used one radius for plane offsets and the bottom of the physical ball. Those radii coincide for the supplied rough file but can differ after calibration.
+
+2026-11-28. The first controller attempt stopped at an uninitialized KRL `Tail` argument and left `scan_data.txt` open over SMB. The later attempt `2026-11-28_16-56-00_scan_failed` ended with `Scan PLC feedback was lost.` after nine touches. The operator reported that the robot stopped moving but `RSI_MOVECORR()` remained active; the archive ended before the subsequent RSI exchange, so controller-side termination was not established. The later normal run passed after the KRL initialization, recovery and SNAPSHOT retry changes. It contained no PLC timeouts and therefore did not exercise the retry path.
+
+2026-11-28. The operator reported elastic deflection of the mounted EG22 even under light probe contact. Successful acquisition and fitting therefore demonstrate software execution, not absolute measurement accuracy.
 
 
 ## Decision Log
@@ -48,6 +56,8 @@ Before M4, `SceneCalibration::reloadEndGauge()` removed the old gauge before che
 2026-11-28, M3. Use the immutable CSV row's pass and pass_touch to read the sampled full-precision Approach from the held motion. Its joint limits, forward kinematics and tool transform supply the measured TCP. Record signed travel, distance from the search line and orientation deviation for each reconstructed touch.
 
 2026-11-28, M4. Operator acceptance replaces automatic publication. The writer reports the actual folder after committing session.json. The preparation owner retains the fit and its sampled source across run release. Only Reassign may commit. Retain the original rough mounting digests with the precise fixture because older Refine Jobs identify their target by those bytes.
+
+2026-11-28. Accept the completed EG22 run as evidence of nominal software execution. Defer further EG22 physical and metrological acceptance until the mounting is corrected. Retain the archived acquisition and saved observations as regression evidence, not as a certified reference frame. Do not mark the remaining interruption, recovery or publication checks complete.
 
 
 ## Context and Orientation
@@ -155,7 +165,7 @@ Keep `SceneModel` as scene owner, `SceneCalibration` as fixture/settings owner, 
 
 ## Validation and Acceptance
 
-The milestone acceptance paragraphs are future checks. First use disconnected input to check both groups, skipped cells, wrong face/side, job replacement, missing primary and capacity overflow. Check that the toolbar and scene retain their dimensions during sampling, interruptions and errors. For records, compare FK results, both radii and signed residuals with the saved measurements and recompute each face's RMS and maximum from its rows.
+The milestone acceptance paragraphs define the checks; completed evidence and outstanding acceptance are listed in Progress and Outcomes & Retrospective. When repeating disconnected acceptance, use disconnected input to check both groups, skipped cells, wrong face/side, job replacement, missing primary and capacity overflow. Check that the toolbar and scene retain their dimensions during sampling, interruptions and errors. For records, compare FK results, both radii and signed residuals with the saved measurements and recompute each face's RMS and maximum from its rows.
 
 Only under separate controller authorization check the installed assignment and observe start, missed/early termination, interruption/resume and normal HOME completion. Use existing failure evidence where available. For persistence distinguish invalid precise input, archive failure, failed settings commit, and failed scene reload after commit. In the last case restore the scene from the successfully saved file. Calibration archive-only sampling, Reassign, playback, chamfer and test LIN keep their current behavior.
 
@@ -167,7 +177,15 @@ A new sample receives a new ID; a resumed run keeps its ID. A failed/consumed sc
 
 ## Outcomes & Retrospective
 
-M1–M3 passed the available offline checks. M4 has source review only. Functional acceptance, controller commissioning and physical validation remain pending. Physical Scan remains gated.
+Status at 2026-11-28, based on the successful acquisition archive `2026-11-28_17-30-27_scan.zip` (session folder `records/2026-11-28_17-30-27_scan/` on the test PC) and the later project snapshot `RoboCrap-snapshot-20261128-215155295.zip`. The following evidence supersedes the earlier pending-status statements in the historical source-review notes below.
+
+M1 passed offline acceptance. M2 passed the normal physical execution case: `session.json` reports `outcome: ok`, an empty error, G2, 31 touches, 100 steps and 192.951 s. The job ID is `scan_fc4ff022-f30d-480a-bc73-c3e11eea6e80`. The archived `scan_data.txt` SHA-256 matches `inputs.scan_data_sha256` (`f94a8b194e787ffb7141806af36f8dc975783b5bf973436050d371831a268b2a`). `scan_completion.json` has `acknowledged`, `observed_low`, `observed_high_after_low` and `terminated` all true; the terminal PLC state is Finished, program 2, step IDLE, SCAN_DONE and IN_HOME high, APPL_RUN off. The archive reports 23,254 RSI requests, zero dropped, delayed, unreadable or unanswered packets, and no PLC timeout events.
+
+M3 passed the nominal acquisition and fit case. `plan.csv`, `touches.csv` and `observations.csv` each contain 31 ordered rows with matching SEARCH, pass, role, source-face and cell identities. The counts are 16 wide, 9 end and 6 top. Recomputing residual statistics from the saved rows agrees with the recorded result: RMS / maximum absolute residual in mm are wide 0.014676 / 0.030146, end 0.003745 / 0.006389 and top 0.024578 / 0.047244. The applied G2 compensation radius is 1.3536930237492495 mm; the physical radius is 1.5 mm. These figures characterize the acquisition and fit, not the absolute accuracy of the mounted gauge.
+
+M4 has evidence of a successful settings commit: the later snapshot's `settings/EG22_precise.json` identifies the same job and session folder and contains all 31 matching raw ball-centre observations. This does not independently establish the dialog values, Cancel behavior, scene replacement, restart behavior or failure handling.
+
+Remaining acceptance: EG22 physical measurement accuracy is deferred because the operator reported elastic deflection during probe contact. M2 interruption/Resume, actual loss of PLC/RSI and termination of controller-side RSI motion, recovery and isolated SNAPSHOT retry still need functional evidence; the normal run does not exercise those paths. M4's remaining UI, persistence and failure cases are not accepted. The existing source and these acceptance requirements are retained; no code or commissioning setting is changed by this status update.
 
 ### M2 controller evidence and handoff
 
@@ -175,7 +193,7 @@ The official manuals used here are in the adjacent manuals repository under `KUK
 
 RobotSensorInterface 3.3 §§7.1.3–7.1.6 and 7.2.2 describe context creation, relative corrections, the default 4 ms IPO_FAST cycle, RSI_MOVECORR and checked RSI_OFF. The correction reference frame in IPO_FAST comes from the context. System Variables 8.1–8.3 §§3.14, 3.125, 3.134 and 3.177 identify the advance pointer, Boolean outputs, the current TCP setpoint in BASE and the integer sensor channels. The module saves that setpoint for miss recovery. The acquisition records the six actual AIPos angles. KSS 8.2/8.3 CREAD/CWRITE §§6.16.1–6.16.4, 6.16.8 and 6.16.10 document mounting, file handles, close, character reads (EOF message −4) and semicolon-formatted reads with up to eight destinations. This supports the existing pose reader and checking the end of the complete file.
 
-The manuals establish controller capabilities. Installed program 2 and global function visibility, exclusive output 2 and its observed low/high, share access, probe and Stop/Result routing, WORLD corrections, limits, HOME, tool and recovery still require cell evidence. `ScanCommissioned` remains false. There is no operator override.
+The manuals establish controller capabilities. The normal physical run above provides evidence for installed program 2, share access, acquisition, SCAN_DONE low/high and HOME completion under the tested configuration. The operator enabled `ScanCommissioned` before testing; it is `true` in snapshot `RoboCrap-snapshot-20261128-215155295.zip`. There is no operator override. This records the actual source state and the tested nominal case, not authorization for another physical run or acceptance of untested recovery or safety behavior.
 
 For disconnected acceptance after a separately authorized build, select and sample an EG22 path. Scan and Resume stay disabled and the original sampled files and Properties remain available. For later commissioned acceptance, use the M2 acceptance paragraph above. Compare the sampled and executed folders by job ID. An execution adds `touches.csv`, `scan_completion.json`, available `plc.csv`, `rsi.csv` and `rsi_timing.csv`. Verify ordered SEARCH/face/cell assignments, an acknowledged fresh low then high, terminal HOME and Finished. A digest refusal sends no program request. A refused Resume keeps the same interrupted attempt. Verify partial rows and a failed outcome after an early return or PLC disconnection. Check the held export survives abort and restart until confirmed recovery. M2 writes no precise observations.
 

@@ -13,14 +13,18 @@
 #include <optional>
 
 class StdSelect_BRepOwner;
+class TopoDS_Face;
 
 namespace RoboCrap3D {
+
+std::pair<std::optional<DrawingAxis>, QString> localFaceAxis(const TopoDS_Face& face);
 
 // A left click: an application object (0 clears the selection) or the displayed end-effector model.
 struct OccPick
 {
   quint32 objectId = 0;
   bool tool = false;
+  bool edge = false;
 };
 
 class OccViewport final
@@ -45,10 +49,13 @@ public:
   ViewportOperationResult setSelection();
   QPoint pickedGridPoint(QPoint pos) const;
   std::pair<int, QString> pickedPlane(quint32 objectId) const;
+  EdgePick pickedEdge(quint32 target) const;
   ViewportOperationResult setDraftAxis(const std::optional<DrawingAxis>& axis);
   void setExposed(bool exposed);
   void resize();
   std::optional<OccPick> mousePress(const QPoint& pos, Qt::MouseButton button);
+  void clearHover();
+  void setPickModifiers(Qt::KeyboardModifiers modifiers);
   void mouseMove(const QPoint& pos);
   void mouseRelease(Qt::MouseButton button);
   void wheel(const QPoint& pos, int delta);
@@ -69,7 +76,7 @@ private:
   OccSceneAdapter m_application;
   OccInputController m_input;
   Handle(AIS_Shape) m_facePickShape;
-  Handle(StdSelect_BRepOwner) m_selectedFace;
+  Handle(StdSelect_BRepOwner) m_selectedSubshape;
   QTimer m_timer;
   bool m_cameraAdjusted = false;
   bool m_exposed = false;

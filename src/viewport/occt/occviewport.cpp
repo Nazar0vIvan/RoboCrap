@@ -13,6 +13,7 @@
 #include <BRep_Tool.hxx>
 #include <GeomLib_IsPlanarSurface.hxx>
 #include <SelectMgr_Selection.hxx>
+#include <SelectMgr_SelectionManager.hxx>
 #include <SelectMgr_SensitiveEntity.hxx>
 #include <Select3D_SensitiveEntity.hxx>
 #include <StdSelect_BRepOwner.hxx>
@@ -100,16 +101,18 @@ ViewportOperationResult OccViewport::setObjectDiagnostics(quint32 id, const Draw
 
 namespace {
 
-Handle(StdSelect_BRepOwner) faceOwner(const Handle(AIS_Shape)& shape, const TopoDS_Shape& face)
+Handle(StdSelect_BRepOwner) subshapeOwner(const Handle(AIS_Shape)& shape, const TopoDS_Shape& subshape)
 {
-  const auto& selection = shape->Selection(AIS_Shape::SelectionMode(TopAbs_FACE));
+  const auto& selection = shape->Selection(AIS_Shape::SelectionMode(subshape.ShapeType()));
   if (!selection.IsNull())
     for (const auto& entity : selection->Entities()) {
       const auto owner = Handle(StdSelect_BRepOwner)::DownCast(entity->BaseSensitive()->OwnerId());
-      if (!owner.IsNull() && owner->Shape().IsSame(face)) return owner;
+      if (!owner.IsNull() && owner->HasShape() && owner->Shape().IsSame(subshape)) return owner;
     }
   return {};
 }
+
+} // namespace
 
 std::pair<std::optional<DrawingAxis>, QString> localFaceAxis(const TopoDS_Face& face)
 {
@@ -131,6 +134,8 @@ std::pair<std::optional<DrawingAxis>, QString> localFaceAxis(const TopoDS_Face& 
   return {DrawingAxis{V3d{center.X(), center.Y(), center.Z()},
                       V3d{normal.X(), normal.Y(), normal.Z()}, std::clamp(span / 3.0, 3.0, 15.0)}, {}};
 }
+
+namespace {
 
 double fittedGridPitch(double usableMm, int count)
 {
@@ -264,8 +269,8 @@ QPoint OccViewport::pickedGridPoint(QPoint pos) const
 {
   const auto& face = m_document.face;
   const auto* model = m_document.workpieceModel(face.target);
-  if (!m_application.hasFaceOverlay() || m_selectedFace.IsNull() || !model
-      || m_document.models.value(model->path) != face.source) return {};
+  if (!m_application.hasFaceOverlay() || m_selectedSubshape.IsNull() || !model
+      || model->source(m_document.models) != face.source) return {};
   const auto& view = m_viewer.view();
   const auto& camera = view->Camera();
   const int tolerance = m_viewer.context()->PixelTolerance();
@@ -295,9 +300,9 @@ QString DrawingFaceSelection::revisionError() const
   QFile file(path);
   QCryptographicHash revision(QCryptographicHash::Sha256);
   if (!source || !file.open(QIODevice::ReadOnly) || !revision.addData(&file) || file.error() != QFileDevice::NoError)
-    return QStringLiteral("Cannot verify the source BREP revision.");
-  if (revision.result() != source->modelSha256)
-    return QStringLiteral("The source BREP has changed since it was loaded.");
+    return QStringLiteral("Cannot verify the source CAD revision.");
+  if (revision.result() != source->fileSha256)
+    return QStringLiteral("The source CAD file has changed. Reimport it to use its new faces.");
   return {};
 }
 
@@ -307,7 +312,7 @@ std::pair<int, QString> OccViewport::pickedPlane(quint32 objectId) const
   if (!objectId || objectId != face.target)
     return {0, QStringLiteral("Pick a face on the Object workpiece.")};
   const auto* model = m_document.workpieceModel(objectId);
-  const auto load = m_document.models.value(face.path);
+  const auto load = model ? model->source(m_document.models) : nullptr;
   if (!model || model->path != face.path || !load || load != face.source)
     return {0, QStringLiteral("The source model revision has changed.")};
   try {
@@ -342,9 +347,12 @@ ViewportOperationResult OccViewport::displaySelection()
   const DrawingFaceSelection noFace;
   const auto& face = m_document.selectedContacts ? noFace : m_document.face;
   const bool active = face.target && (face.picking || m_document.selected == QList<quint32>{face.target});
-  const auto* model = active ? m_document.workpieceModel(face.target) : nullptr;
-  const auto load = model ? m_document.models.value(model->path) : nullptr;
-  auto parts = m_application.selectedParts(face.picking ? QList<quint32>{face.target} : m_document.selected);
+  const auto& preview = m_document.chamfer;
+  const auto* edge = face.picking ? nullptr : (preview.edge ? preview.edge : m_document.edge).get();
+  const quint32 target = edge ? edge->target : active ? face.target : 0;
+  const auto* model = m_document.workpieceModel(target);
+  const auto load = model ? model->source(m_document.models) : nullptr;
+  auto parts = m_application.selectedParts(edge || face.picking ? QList<quint32>{target} : m_document.selected);
   Handle(AIS_Shape) shape;
   if (load && !load->shapes.isEmpty())
     for (const auto part : parts) {
@@ -356,12 +364,20 @@ ViewportOperationResult OccViewport::displaySelection()
     }
   setFacePickShape(face.picking ? shape : Handle(AIS_Shape){});
   const auto& context = m_viewer.context();
-  if (!m_selectedFace.IsNull()) {
-    if (context->IsSelected(m_selectedFace)) context->AddOrRemoveSelected(m_selectedFace, false);
-    m_selectedFace.Nullify();
+  context->ClearDetected(false);
+  if (!m_selectedSubshape.IsNull()) {
+    if (context->IsSelected(m_selectedSubshape)) context->AddOrRemoveSelected(m_selectedSubshape, false);
+    m_selectedSubshape.Nullify();
   }
   std::optional<DrawingAxis> axis;
-  if (!shape.IsNull() && face.index && !face.picking) {
+  TopoDS_Shape selected;
+  if (!shape.IsNull() && edge) {
+    if (model->workpieceId != edge->workpieceId || model->path != edge->path
+        || QString::fromLatin1(load->modelSha256.toHex()) != edge->revision || model->modelInBase != edge->modelInBase
+        || edge->index < 1 || edge->index > load->edgeFaces.Extent())
+      return {false, QStringLiteral("The selected edge is stale for this workpiece.")};
+    selected = load->edgeFaces.FindKey(edge->index);
+  } else if (!shape.IsNull() && face.index && !face.picking) {
     if (model->path != face.path || load != face.source
         || face.index < 1 || face.index > load->faces.Extent())
       return {false, QStringLiteral("The assigned face is stale for this workpiece.")};
@@ -372,21 +388,32 @@ ViewportOperationResult OccViewport::displaySelection()
     const auto translation = model->modelInBase.topRightCorner<3, 1>();
     axis = DrawingAxis{rotation * indicator->center + translation,
                        rotation * indicator->direction * (face.reversed ? -1.0 : 1.0), indicator->length};
-    const auto owner = faceOwner(shape, local);
-    if (owner.IsNull()) return {false, QStringLiteral("The assigned face is unavailable in the viewport.")};
+    selected = local;
+  }
+  if (!selected.IsNull()) {
+    const auto mode = AIS_Shape::SelectionMode(selected.ShapeType());
+    if (!shape->HasSelection(mode)) context->SelectionManager()->Load(shape, mode);
+    const auto owner = subshapeOwner(shape, selected);
+    if (owner.IsNull()) return {false, edge ? QStringLiteral("The selected edge is unavailable in the viewport.")
+                                            : QStringLiteral("The assigned face is unavailable in the viewport.")};
     m_scene.selectParts({});
-    m_selectedFace = owner;
+    m_selectedSubshape = owner;
     context->AddOrRemoveSelected(owner, false);
   } else {
     if (const auto tool = m_robot.activeToolPart(); tool && m_document.toolSelected && !face.picking)
       parts.push_back(*tool);
     m_scene.selectParts(parts);
   }
-  const bool drawGrid = !shape.IsNull() && load == face.source && model->path == face.path
+  const bool drawGrid = !edge && !shape.IsNull() && load == face.source && model->path == face.path
                         && (axis || face.showAllPoints);
   if (!parts.empty() && m_document.selectedContacts && !m_document.selectedContacts->markers.isEmpty()) {
     const auto* workpiece = m_document.workpieceModel(m_document.selected.front());
     if (workpiece) return m_application.setDraftAxis({}, &*m_document.selectedContacts, workpiece->modelInBase);
+  }
+  if (edge && preview.edge && !shape.IsNull()) {
+    DrawingDiagnostics arrows;
+    arrows.normalLines = preview.travel.arrowLines();
+    return m_application.setDraftAxis(preview.tool, &arrows);
   }
   const auto markers = drawGrid ? face.markers() : DrawingDiagnostics{};
   return m_application.setDraftAxis(axis, &markers, drawGrid ? model->modelInBase : M4d::Identity());
@@ -467,7 +494,22 @@ std::optional<OccPick> OccViewport::mousePress(const QPoint& pos, Qt::MouseButto
   const auto detected = m_viewer.context()->DetectedInteractive();
   if (const auto tool = m_robot.activeToolPart(); tool && m_scene.partHandle(*tool) == detected)
     return OccPick{0, true};
-  return OccPick{m_application.objectIdFor(detected), false}; // Other geometry gives 0.
+  const auto id = m_application.objectIdFor(detected);
+  const auto owner = Handle(StdSelect_BRepOwner)::DownCast(m_viewer.context()->DetectedOwner());
+  const bool edge = m_document.workpieceModel(id) && !owner.IsNull() && owner->HasShape()
+                    && owner->Shape().ShapeType() == TopAbs_EDGE;
+  return OccPick{id, false, edge};
+}
+
+void OccViewport::clearHover()
+{
+  if (m_viewer.context()->ClearDetected(false)) requestRender();
+}
+
+void OccViewport::setPickModifiers(Qt::KeyboardModifiers modifiers)
+{
+  m_scene.setEdgePicking(!modifiers.testFlag(Qt::ControlModifier) && !m_document.pickingWorkpiece
+                         && !m_document.face.target, m_facePickShape);
 }
 
 void OccViewport::mouseMove(const QPoint& pos)

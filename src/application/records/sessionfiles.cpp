@@ -5,6 +5,7 @@
 #include <QHash>
 #include <QJsonDocument>
 #include <QSaveFile>
+#include <QStringList>
 #include <QXmlStreamReader>
 
 #include <algorithm>
@@ -16,7 +17,7 @@ namespace {
 const QByteArray RsiHeader =
     "t_s;ipoc;start;result;touch_index;touch;delay;rist_x_mm;rist_y_mm;rist_z_mm;rist_a_deg;rist_b_deg;rist_c_deg;"
     "a1_deg;a2_deg;a3_deg;a4_deg;a5_deg;a6_deg;stream_index;corr_x_mm;corr_y_mm;corr_z_mm;corr_a_deg;corr_b_deg;"
-    "corr_c_deg;stop;reply_result;xml_base64\n";
+    "corr_c_deg;stop;reply_result;write_ok;reply_phase;progress_mm;restart;detection_phase;xml_base64\n";
 const QByteArray TimingHeader = "ipoc;t_s;entry_us;sleep_us;wake_us;prev_done_us;reply_us;write_us;write_bytes\n";
 const QByteArray PlcHeader =
     "t_s;event;x1_0_aut_ext;x1_2_peri_rdy;x1_3_stopmess;x1_4_pro_act;x1_5_pgno_req;x1_6_appl_run;x1_7_in_home;"
@@ -27,7 +28,7 @@ constexpr const char* RequestColumns[] = {
     "IPOC", "Start", "Result", "TouchIndex", "Touch", "Delay.D",
     "RIst.X", "RIst.Y", "RIst.Z", "RIst.A", "RIst.B", "RIst.C",
     "AIPos.A1", "AIPos.A2", "AIPos.A3", "AIPos.A4", "AIPos.A5", "AIPos.A6"};
-constexpr int ReplyColumnCount = 9; // stream_index, six corrections, stop, reply_result.
+constexpr int ReplyColumnCount = 13; // stream_index through restart.
 
 // PLC terminals of plc.csv: X1.1 is unassigned; Y1.7 is the PLC's copy of the probe input X2.0 to $IN[8];
 // Y1.5, Y1.6 and Y2.1 ... Y2.7 are not part of the robot run.
@@ -80,6 +81,11 @@ QByteArrayList replyColumns(const RsiCaptureRecord& record)
   QByteArrayList columns{QByteArray::number(record.streamIndex)};
   for (double value : record.correction) columns.append(QByteArray::number(value, 'f', 6));
   columns << QByteArray(record.stop ? "1" : "0") << QByteArray::number(record.result);
+  columns << (record.writeOk ? "1" : "0");
+  if (record.replyPhase)
+    columns << searchPhaseName(*record.replyPhase) << QByteArray::number(record.progress, 'g', 17)
+            << (record.restart ? "1" : "0");
+  else columns += QByteArrayList(3);
   return columns;
 }
 
@@ -114,6 +120,7 @@ RsiTables rsiTables(const QVector<RsiCapture>& captures, qint64 startNs)
       QByteArrayList row{time};
       for (const char* key : RequestColumns) row.append(values.value(QString::fromLatin1(key)).toUtf8());
       row += replyColumns(record);
+      row.append(record.detectionPhase ? searchPhaseName(*record.detectionPhase) : "");
       row.append(values.isEmpty() ? xml.toBase64() : QByteArray());
       tables.rsi += row.join(';') + '\n';
       tables.timing += timingRow(record, row.at(1), time);
@@ -175,6 +182,20 @@ QByteArray sessionJson(const QList<QPair<QString, QJsonValue>>& fields)
 
 } // namespace
 
+QString recordFrameRow(const V6d& coordinates)
+{
+  QStringList fields;
+  for (double value : coordinates) fields.append(QString::number(value, 'f', 6));
+  return fields.join(QLatin1Char(';'));
+}
+
+QByteArray recordTouchRow(const ProbeTouchDetection& detection)
+{
+  return QByteArray::number(detection.touch) + ';' + recordFrameRow(detection.joints).toUtf8()
+      + ';' + QByteArray::number(detection.ipoc) + ';' + searchPhaseName(detection.phase)
+      + ';' + QByteArray::number(detection.progress, 'g', 17);
+}
+
 double recordNumber(double value)
 {
   return std::round(value * 1e6) / 1e6;
@@ -191,10 +212,10 @@ RecordWriteResult writeSessionFolder(SessionRecord record)
 {
   const QFileInfo requested(record.folder);
   const QDir parent = requested.dir();
-  if (!parent.mkpath(QStringLiteral("."))) return {{}, QStringLiteral("Cannot create %1.").arg(parent.path()), record.scanJobId};
+  if (!parent.mkpath(QStringLiteral("."))) return {{}, QStringLiteral("Cannot create %1.").arg(parent.path()), record.attempt};
   QString name = requested.fileName();
   for (int copy = 2; !parent.mkdir(name); ++copy) {
-    if (!parent.exists(name)) return {{}, QStringLiteral("Cannot create %1.").arg(parent.filePath(name)), record.scanJobId};
+    if (!parent.exists(name)) return {{}, QStringLiteral("Cannot create %1.").arg(parent.filePath(name)), record.attempt};
     name = requested.fileName() + QStringLiteral("_%1").arg(copy);
   }
   const QDir folder(parent.filePath(name));
@@ -211,7 +232,7 @@ RecordWriteResult writeSessionFolder(SessionRecord record)
     if (file.contents.isEmpty()) continue;
     QSaveFile output(folder.filePath(file.name));
     if (!output.open(QIODevice::WriteOnly) || output.write(file.contents) != file.contents.size() || !output.commit())
-      return {{}, QStringLiteral("cannot write %1: %2").arg(output.fileName(), output.errorString()), record.scanJobId};
+      return {{}, QStringLiteral("cannot write %1: %2").arg(output.fileName(), output.errorString()), record.attempt};
   }
-  return {folder.path(), {}, record.scanJobId};
+  return {folder.path(), {}, record.attempt};
 }

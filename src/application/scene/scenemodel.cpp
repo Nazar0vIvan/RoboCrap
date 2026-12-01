@@ -1,4 +1,7 @@
 #include "scenemodel.h"
+#include "probesettingsio.h"
+#include "sceneendgaugeplacement.h"
+#include <QFileInfo>
 #include "viewport/occcontroller.h"
 
 #include <utility>
@@ -128,38 +131,82 @@ QString intersectionMessage(IntersectionStatus status)
 SceneModel::SceneModel(QObject* parent) : QObject(parent)
 {}
 
+RoboCrap3D::OccController* SceneModel::viewport() const
+{
+  return m_viewport;
+}
+
 void SceneModel::setViewport(RoboCrap3D::OccController* viewport)
 {
   Q_ASSERT(m_objects.isEmpty()); // main attaches the document before imports.
   m_viewport = viewport;
+  connect(viewport, &RoboCrap3D::OccController::stepLoaded, this, &SceneModel::stepLoaded);
+  connect(viewport, &RoboCrap3D::OccController::modelLoadFinished, this, &SceneModel::cadLoadFinished);
   connect(viewport, &RoboCrap3D::OccController::workpieceModelsChanged, this, &SceneModel::refreshRefineSelection);
 }
 
-void SceneModel::showSelection(const QList<quint32>& ids)
+QString SceneModel::installTable()
+{
+  if (m_tableTop) return {};
+  QFile file(QStringLiteral(ROBOCRAP_SETTINGS_DIR "/table.json"));
+  if (!file.open(QIODevice::ReadOnly)) return tr("Cannot read %1: %2").arg(file.fileName(), file.errorString());
+  QJsonParseError parse;
+  const auto document = QJsonDocument::fromJson(file.readAll(), &parse);
+  if (file.error() != QFileDevice::NoError) return tr("Cannot read %1: %2").arg(file.fileName(), file.errorString());
+  if (parse.error != QJsonParseError::NoError) return tr("Invalid JSON in %1: %2").arg(file.fileName(), parse.errorString());
+  const auto root = document.object();
+  const auto center = ProbeSettingsIo::vectorValue(root.value("centerB"));
+  const auto length = ProbeSettingsIo::positiveNumber(root, QStringLiteral("lengthX"));
+  const auto width = ProbeSettingsIo::positiveNumber(root, QStringLiteral("widthY"));
+  if (!center || !length || !width)
+    return tr("%1 requires three finite centerB coordinates and positive finite lengthX and widthY.").arg(file.fileName());
+  const V3d halfSize(*length / 2, *width / 2, 0);
+  const Eigen::AlignedBox3d bounds(*center - halfSize, *center + halfSize);
+  if (!bounds.min().allFinite() || !bounds.max().allFinite()
+      || bounds.min().x() >= bounds.max().x() || bounds.min().y() >= bounds.max().y())
+    return tr("The table bounds in %1 exceed the coordinate range or collapse to zero width.").arg(file.fileName());
+  if (!m_viewport) return tr("Cannot install the table before viewport attachment.");
+  if (!m_nextId) return tr("Scene object IDs are exhausted.");
+  const RoboCrap3D::DrawingPlane plane{*center, V3d::UnitZ(), V3d::UnitX(), *length, *width};
+  const RoboCrap3D::DrawingPart table{plane, {{190, 190, 190}, 0.0, true}};
+  const auto result = m_viewport->insertObject({m_nextId++, {table}});
+  if (!result.accepted) return tr("Cannot install the table from %1: %2").arg(file.fileName(), result.error);
+  m_tableTop = bounds;
+  return {};
+}
+
+void SceneModel::showSelection(const QList<quint32>& ids, std::shared_ptr<const RoboCrap3D::DrawingEdge> edge)
 {
   const auto* object = ids.size() == 1 ? findObject(ids.front()) : nullptr;
   m_selectedRefineJob = object && object->kind() == SceneObject::RefineJob ? object->objectId() : 0;
-  if (!m_selectedRefineJob && m_viewport) m_viewport->setSelectedObjects(ids);
+  if (edge && m_viewport) m_viewport->setSelectedEdge(std::move(edge));
+  else if (!m_selectedRefineJob && m_viewport) m_viewport->setSelectedObjects(ids);
   refreshRefineSelection();
 }
 
-std::pair<quint32, QString> SceneModel::resolveJobWorkpiece(const QJsonObject& job) const
+std::pair<quint32, QString> SceneModel::resolveJobWorkpiece(const QJsonObject& job, bool checkRevision) const
 {
-  const auto direct = m_viewport->resolveRefineTarget(job);
-  if (job.contains("workpieceId")) return direct;
-  const SceneObject* legacy = nullptr;
+  const auto key = job.value("workpieceId").toString();
+  const auto mounting = job.value("mountingId").toString();
+  const auto revision = job.value("modelSha256").toString();
+  quint32 target = 0;
   for (const auto* object : m_objects) {
-    const auto* gauge = object->endGauge();
-    if (!gauge || gauge->modelSha256.isEmpty() || gauge->modelSha256 != job.value("modelSha256").toString()
-        || !gauge->roughMountingDigests.contains(job.value("mountingId").toString())) continue;
-    if (legacy || (direct.first && direct.first != object->objectId())) return {0, tr("Ambiguous legacy workpiece mounting.")};
-    legacy = object;
+    const auto* placement = object->workpiece();
+    if (!placement) continue;
+    if (!key.isEmpty()) {
+      if (placement->workpieceId != key) continue;
+    } else if (placement->modelSha256 != revision || (placement->observationsSha256 != mounting
+               && !placement->roughMountingDigests.contains(mounting))) continue;
+    if (target) return {0, tr("More than one workpiece matches the saved Refine Job.")};
+    target = object->objectId();
   }
-  if (!legacy) return direct;
-  if (const auto error = workpieceRevisionError(legacy->objectId(), legacy->endGauge()->modelSha256); !error.isEmpty()) return {0, error};
-  auto linked = job;
-  linked.insert("workpieceId", legacy->endGauge()->workpieceId);
-  return m_viewport->resolveRefineTarget(linked);
+  if (!target && key.isEmpty() && m_viewport) return m_viewport->resolveRefineTarget(job);
+  if (!target) return {0, tr("Workpiece %1 is missing from the scene.").arg(key)};
+  if (checkRevision && key.isEmpty()) {
+    const auto error = workpieceRevisionError(target, revision);
+    if (!error.isEmpty()) return {0, error};
+  }
+  return {target, {}};
 }
 
 QString SceneModel::previewRefineJob(SceneObject& object)
@@ -167,18 +214,19 @@ QString SceneModel::previewRefineJob(SceneObject& object)
   const auto job = object.refineJob();
   const auto [target, reason] = resolveJobWorkpiece(job);
   object.setRefineTarget(target);
-  auto* workpiece = findObject(target);
-  if (!workpiece || !workpiece->endGauge()) {
+  auto* objectTarget = findObject(target);
+  const auto* workpiece = objectTarget ? objectTarget->workpiece() : nullptr;
+  if (!workpiece) {
     m_viewport->showRefineContacts(job, 0);
     return reason.isEmpty() ? tr("The Refine Job's workpiece is missing from the scene.") : reason;
   }
-  setObjectVisible(workpiece, true);
+  setObjectVisible(objectTarget, true);
   const auto error = m_viewport->showRefineContacts(job, target);
   if (!error.isEmpty() || job.contains("workpieceId")) return error;
 
   auto linked = job;
-  linked.insert("workpieceId", workpiece->endGauge()->workpieceId);
-  linked.insert("mountingId", workpiece->endGauge()->observationsSha256);
+  linked.insert("workpieceId", workpiece->workpieceId);
+  linked.insert("mountingId", workpiece->observationsSha256);
   const auto [confirmed, conflict] = m_viewport->resolveRefineTarget(linked);
   if (confirmed != target) {
     object.setRefineTarget(0);
@@ -247,12 +295,16 @@ void SceneModel::removeObjects(const QList<quint32>& ids)
       }
       removeObjects(refinePathIds(job.value("id").toString()));
     }
-    if (object->endGauge()) removeObjects(refinePathIds({}, id));
+    if (object->kind() == SceneObject::Workpiece) {
+      const auto error = SceneEndGaugePlacement::removeExternal(*object->workpiece());
+      if (!error.isEmpty()) { emit refineJobError(error); continue; }
+    }
+    if (object->workpiece()) removeObjects(refinePathIds({}, id));
     m_objectsById.remove(id);
     m_objects.removeOne(object);
     disconnect(object, nullptr, this, nullptr);
     if (m_viewport) m_viewport->removeObject(id);
-    if (object->endGauge()) refreshRefineSelection();
+    if (object->workpiece()) refreshRefineSelection();
     emit objectRemoved(id);
     object->deleteLater();
     changed = true;
@@ -327,12 +379,12 @@ SceneObject* SceneModel::appendRefineObject(const QJsonObject& job, quint32 targ
   return appendObject(object);
 }
 
-QList<quint32> SceneModel::refinePathIds(const QString& jobId, quint32 target) const
+QList<quint32> SceneModel::refinePathIds(std::optional<QString> jobId, quint32 target) const
 {
   QList<quint32> ids;
   for (const auto* object : m_objects) {
     const auto* path = object->touchPath();
-    if (path && !path->source.uuid.isEmpty() && (jobId.isEmpty() || path->source.uuid == jobId)
+    if (object->isRefineScan() && (!jobId || path->source.uuid == *jobId)
         && (!target || path->source.target == target)) ids.append(object->objectId());
   }
   return ids;
@@ -359,8 +411,11 @@ QVariantMap SceneModel::saveRefineJob(quint32 jobId, quint32 target, const QJson
   job.insert("name", object ? object->name() : tr("Refine Job %1").arg(id.left(8)));
   job.insert("workpieceName", workpiece->name());
   if (object) {
-    // Scene IDs are process-local. Reopening the same mounted object alone is not an edit.
-    if (object->refineTarget() == target) job.insert("workpieceSceneId", previous.value("workpieceSceneId"));
+    // A relocation changes the sampling snapshot, not the native job definition.
+    if (job.value("workpieceId") == previous.value("workpieceId")
+        && job.value("modelSha256") == previous.value("modelSha256")
+        && job.value("planes") == previous.value("planes"))
+      job = previous;
     if (job != previous) {
       if (previous.value("revision").toInt() == std::numeric_limits<int>::max())
         return {{"error", tr("Refine Job revisions are exhausted.")}};
@@ -378,12 +433,12 @@ QVariantMap SceneModel::saveRefineJob(quint32 jobId, quint32 target, const QJson
   return {{"objectId", object->objectId()}};
 }
 
-RoboCrap3D::RefineContacts SceneModel::refineContacts(quint32 jobId, std::optional<double> eg22BallRadius) const
+RoboCrap3D::RefineContacts SceneModel::refineContacts(quint32 jobId, bool checkNativeXyz) const
 {
   const auto* object = findObject(jobId);
   if (!object || object->kind() != SceneObject::RefineJob) return tr("Select a saved Refine Job.");
   if (!m_viewport) return tr("The workpiece CAD is unavailable.");
-  return m_viewport->refineContacts(object->refineJob(), object->refineTarget(), eg22BallRadius);
+  return m_viewport->refineContacts(object->refineJob(), object->refineTarget(), checkNativeXyz);
 }
 
 QString SceneModel::refineScanError(const RefineScanSource& source, const ProbeTouchPlan& plan)
@@ -391,22 +446,21 @@ QString SceneModel::refineScanError(const RefineScanSource& source, const ProbeT
   const auto* owner = findObject(source.job);
   const auto job = owner ? owner->refineJob() : QJsonObject{};
   const auto* target = findObject(source.target);
-  const auto* gauge = target ? target->endGauge() : nullptr;
+  const auto* gauge = target ? target->workpiece() : nullptr;
   const auto& mount = plan.gauge;
   if (!m_viewport || job.value("id").toString() != source.uuid || job.value("revision").toInt() != source.revision
+      || job.value("modelSha256").toString() != source.modelSha256
       || resolveRefineTarget(source.job) != source.target || !gauge || !mount
-      || gauge->workpieceInBase != mount->workpieceInBase || gauge->observationsSha256 != mount->observationsSha256)
+      || gauge->modelSha256 != source.modelSha256 || !(*gauge == *mount))
     return tr("The Refine Job or its mounted workpiece changed. Generate again.");
-  return workpieceRevisionError(source.target, job.value("modelSha256").toString());
+  if (const auto error = workpieceRevisionError(source.target, source.modelSha256); !error.isEmpty()) return error;
+  return savedRefineJobError(source.job);
 }
 
 QString SceneModel::workpieceRevisionError(quint32 target, const QString& expected) const
 {
-  const auto loaded = m_viewport ? m_viewport->workpieceModelRevision(target) : QString{};
-  if (loaded.isEmpty()) return tr("Workpiece CAD is unavailable.");
-  if (loaded != expected)
-    return tr("The workpiece model has changed. Reassign the three faces.");
-  return m_viewport->workpieceRevisionError(target);
+  if (!m_viewport) return tr("Workpiece CAD is unavailable.");
+  return m_viewport->workpieceRevisionError(target, expected, tr("The workpiece model has changed. Reassign the three faces."));
 }
 
 QString SceneModel::savedRefineJobError(quint32 jobId) const
@@ -420,17 +474,37 @@ QString SceneModel::savedRefineJobError(quint32 jobId) const
 
 std::pair<quint32, QString> SceneModel::publishRefineScan(const RefineScanSource& source, ProbeTouchMotion motion)
 {
-  if (const QString error = refineScanError(source, motion.plan()); !error.isEmpty()) return {0, error};
-  const auto* owner = findObject(source.job);
-  const auto oldIds = refinePathIds(source.uuid);
+  const auto* owner = findObject(source.sphereScan() ? source.target : source.job);
+  if (!owner || !source.target) return {0, tr("The scan source was removed.")};
+  const auto oldIds = refinePathIds(source.uuid, source.target);
   const auto* old = findObject(oldIds.value(0));
-  const QString name = old ? old->name() : tr("Scan Path · %1").arg(owner->name());
+  const QString name = old ? old->name() : tr("Scan Path · %1").arg(source.sphereScan() ? QStringLiteral("SPH25") : owner->name());
   auto* path = addCalibrationObject(SceneTouchPath{std::make_shared<const ProbeTouchMotion>(std::move(motion)),
                                                    source}, name);
   if (!path) return {0, tr("Cannot insert the Scan Path into the scene.")};
   if (old && !old->visible()) setObjectVisible(path, false);
   removeObjects(oldIds);
   return {path->objectId(), {}};
+}
+
+bool SceneModel::calibrationObject(SceneObject* object) const
+{
+  if (!object) return false;
+  if (object->kind() == SceneObject::RefineJob) {
+    const auto job = object->refineJob();
+    const QString key = job.value("workpieceId").toString();
+    if (!key.isEmpty()) return key == SceneWorkpiece::GaugeKey || key == SceneSphere::PlacementKey;
+    const auto* target = findObject(resolveJobWorkpiece(job, false).first);
+    if (target) return target->kind() == SceneObject::EndGauge;
+    // File identity only locates an unresolved legacy row in the tree. It never binds a target.
+    return job.value("modelPath").toString() == SceneWorkpiece::endGaugeCadPath();
+  }
+  if (object->kind() == SceneObject::ScanPath) {
+    const auto* target = findObject(object->touchPath()->source.target);
+    return target && (target->kind() == SceneObject::EndGauge || target->kind() == SceneObject::Sphere);
+  }
+  return object->kind() == SceneObject::Sphere || object->kind() == SceneObject::EndGauge
+      || object->kind() == SceneObject::CalibrationPath;
 }
 
 quint32 SceneModel::resolveRefineTarget(quint32 jobId)
@@ -463,6 +537,11 @@ SceneObject* SceneModel::appendObject(SceneObject* object)
       return nullptr;
     }
   }
+  return publishObject(object);
+}
+
+SceneObject* SceneModel::publishObject(SceneObject* object)
+{
   QJSEngine::setObjectOwnership(object, QJSEngine::CppOwnership);
   if (object->geometry()) QJSEngine::setObjectOwnership(object->geometry(), QJSEngine::CppOwnership);
   m_objects.append(object);
@@ -470,7 +549,7 @@ SceneObject* SceneModel::appendObject(SceneObject* object)
   connect(object, &SceneObject::visibleChanged, this, &SceneModel::onObjectVisibilityChanged);
   connect(object, &SceneObject::diagnosticOverlaysChanged, this, &SceneModel::onObjectDiagnosticOverlaysChanged);
   emit objectAdded(object);
-  if (object->endGauge()) refreshRefineSelection();
+  if (object->workpiece()) refreshRefineSelection();
   emit objectsChanged();
   return object;
 }
@@ -501,10 +580,11 @@ SceneObject* SceneModel::addCalibrationObject(SceneObject::Shape shape, const QS
   if (std::holds_alternative<SceneSphere>(shape)) kind = SceneObject::Sphere;
   else if (const auto* path = std::get_if<SceneTouchPath>(&shape)) {
     if (!path->motion) return nullptr;
-    kind = !path->source.uuid.isEmpty() || path->motion->plan().passes.front().purpose == ProbeTouchPurpose::Gauge
+    kind = path->source.target || path->motion->plan().passes.front().purpose == ProbeTouchPurpose::Gauge
         ? SceneObject::ScanPath : SceneObject::CalibrationPath;
-  } else if (std::holds_alternative<SceneEndGauge>(shape)) kind = SceneObject::EndGauge;
-  else return nullptr;
+  } else if (const auto* mount = std::get_if<SceneWorkpiece>(&shape)) {
+    kind = mount->external() ? SceneObject::Workpiece : SceneObject::EndGauge;
+  } else return nullptr;
   auto* object = createObject({name, kind, SceneObject::Unclassified, {}});
   if (!object) return nullptr;
   object->setShape(std::move(shape));
@@ -531,6 +611,90 @@ bool SceneModel::setObjectDiagnosticOverlays(SceneObject* object, bool showPoint
   if (!object || m_objectsById.value(object->objectId()) != object) return false;
   object->setDiagnosticOverlays(showPoints, showNormals);
   return true;
+}
+
+NativeXyzDatums SceneModel::nativeXyzDatums(const QString& path)
+{
+  return m_viewport->nativeXyzDatums(path);
+}
+
+quint64 SceneModel::requestStep(const QString& path)
+{
+  return m_viewport->requestStep(path);
+}
+
+SceneObject* SceneModel::addUnavailableWorkpiece(SceneWorkpiece mount)
+{
+  auto* object = createObject({QFileInfo(mount.modelPath).completeBaseName(), SceneObject::Workpiece, SceneObject::Rough, {}});
+  if (!object) return nullptr;
+  object->setShape(std::move(mount));
+  return publishObject(object);
+}
+
+QString SceneModel::stagePlacement(quint32 target, SceneObject::Shape shape, bool preview)
+{
+  const bool sphere = std::holds_alternative<SceneSphere>(shape);
+  const auto* mount = std::get_if<SceneWorkpiece>(&shape);
+  if (!sphere && !mount) return tr("Invalid placement geometry.");
+  const auto kind = sphere ? SceneObject::Sphere : mount->external() ? SceneObject::Workpiece : SceneObject::EndGauge;
+  if (kind == SceneObject::Workpiece && !mount->imported.source) return tr("The STEP solid is unavailable.");
+  const auto& key = sphere ? SceneSphere::PlacementKey : mount->workpieceId;
+  const auto* current = findObject(target);
+  if (!m_viewport || (target && (!current || current->kind() != kind))) return tr("Placement target is unavailable.");
+  auto& staged = m_staged[key];
+  if (!staged) {
+    const QString name = sphere ? tr("Calibration sphere") : QFileInfo(mount->modelPath).completeBaseName();
+    const SceneObject::Description description{name, kind, SceneObject::Unclassified, {}};
+    staged = current ? new SceneObject(target, description, this) : createObject(description);
+    if (!staged) return tr("Scene object IDs are exhausted.");
+  }
+  staged->setShape(std::move(shape));
+  staged->setVisible(preview || !current || current->visible());
+  if (sphere) {
+    staged->setSphereDisplay(preview || !current || current->showBallCenterSphere(),
+                             preview || !current || current->showCompensatedSphere());
+    if (current) staged->setDiagnosticOverlays(current->showPoints(), current->showNormals());
+  }
+  const auto result = m_viewport->insertObject(*staged->drawing(preview));
+  return result.accepted ? QString{} : tr("Cannot display placement. %1").arg(result.error);
+}
+
+QString SceneModel::restorePlacementDrawing(const QString& key, bool keepDraft)
+{
+  const auto* staged = m_staged.value(key);
+  if (!staged) return {};
+  const auto id = staged->objectId();
+  auto* current = findObject(id);
+  const auto drawing = current ? current->drawing() : std::nullopt;
+  if (drawing) {
+    const auto result = m_viewport->insertObject(*drawing);
+    if (!result.accepted) {
+      const auto error = tr("Cannot restore the accepted placement. %1").arg(result.error);
+      if (current->kind() == SceneObject::Workpiece) {
+        m_viewport->removeObject(id);
+        current->setWorkpieceError(error);
+      }
+      return error;
+    }
+  } else {
+    m_viewport->removeObject(id);
+  }
+  if (!keepDraft) delete m_staged.take(key);
+  return {};
+}
+
+SceneObject* SceneModel::acceptStagedPlacement(const QString& key)
+{
+  auto* staged = m_staged.take(key);
+  Q_ASSERT(staged);
+  if (auto* current = findObject(staged->objectId())) {
+    current->setShape(staged->takeShape());
+    delete staged;
+    emit current->propertiesChanged();
+    if (current->workpiece()) refreshRefineSelection();
+    return current;
+  }
+  return publishObject(staged);
 }
 
 bool SceneModel::setSphereDisplay(SceneObject* object, bool ballCenter, bool compensated)

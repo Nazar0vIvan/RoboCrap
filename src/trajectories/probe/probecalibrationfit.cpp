@@ -1,5 +1,6 @@
 #include "trajectories/probecalibrationfit.h"
 
+#include "geometry/utils.h"
 #include "kinematics/kr10kinematics.h"
 
 #include <Eigen/SVD>
@@ -23,10 +24,11 @@ constexpr double QuantileLevel = 0.95;
 struct FitTouch
 {
   ProbeTouchPurpose purpose = ProbeTouchPurpose::Calibration;
+  ProbeFace face = ProbeFace::Sphere;
   int group = 0;
   double tilt = 0.0; // deg
   double roll = 0.0; // deg
-  V3d flangePosition = V3d::Zero(); // {B}, mm
+  V3d position = V3d::Zero(); // Flange origin, or the reconstructed ball centre for Scan, in BASE mm.
   M3d flangeRotation = M3d::Identity(); // {F} to {B}
 };
 
@@ -43,6 +45,9 @@ struct FitModel
   V3d sphere = V3d::Zero();
   double contactVertical = 0.0;
   double contactHorizontal = 0.0;
+
+  std::variant<ProbeGaugeFit, QString> fitGauge(const QVector<FitTouch>& touches,
+      const ProbeGaugeReference& reference, double sphereRadius) const;
 };
 
 struct SolveResult
@@ -60,7 +65,8 @@ bool horizontal(const FitTouch& touch)
 
 V3d ballCentre(const FitModel& model, const FitTouch& touch)
 {
-  return touch.flangePosition + touch.flangeRotation * model.ball;
+  if (touch.purpose == ProbeTouchPurpose::Scan) return touch.position;
+  return touch.position + touch.flangeRotation * model.ball;
 }
 
 // Method (5.2.1) and (5.3.2): distance of the calculated ball centre from the sphere centre minus
@@ -80,7 +86,7 @@ FitTouchesResult fitTouches(const ProbeTouchMotion& motion, const QVector<ProbeT
     if (step.phase.segment != ProbeSegment::Approach) continue;
     const ProbeTouchPass& pass = plan.passes[step.phase.pass];
     const ProbeTouch& touch = pass.touches[step.phase.touch - 1];
-    touches.append(FitTouch{pass.purpose, pass.group, touch.tilt, touch.roll});
+    touches.append(FitTouch{pass.purpose, pass.face, pass.group, touch.tilt, touch.roll});
   }
   QVector<bool> detected(touches.size(), false);
   // The saved motion owns the model for the solver's lifetime.
@@ -95,7 +101,7 @@ FitTouchesResult fitTouches(const ProbeTouchMotion& motion, const QVector<ProbeT
     const M4d flange = kinematics.solveFK(detection.joints).back();
     if (!flange.allFinite()) return {{}, QStringLiteral("Touch %1 has no finite flange pose.").arg(detection.touch)};
     FitTouch& touch = touches[detection.touch - 1];
-    touch.flangePosition = flange.block<3, 1>(0, 3);
+    touch.position = flange.block<3, 1>(0, 3);
     touch.flangeRotation = flange.block<3, 3>(0, 0);
     detected[detection.touch - 1] = true;
   }
@@ -112,6 +118,52 @@ QVector<FitTouch> selectTouches(const QVector<FitTouch>& touches, ProbeTouchPurp
   for (const FitTouch& touch : touches)
     if (touch.purpose == purpose) selected.append(touch);
   return selected;
+}
+
+std::variant<ProbeGaugeFit, QString> FitModel::fitGauge(const QVector<FitTouch>& touches,
+    const ProbeGaugeReference& reference, double sphereRadius) const
+{
+  if (!positiveFinite(reference.length) || reference.source.trimmed().isEmpty())
+    return QStringLiteral("The sampled EG22 length must be positive and finite and have a reference source.");
+  std::array<std::array<QVector<V3d>, 2>, 2> points;
+  for (const auto& touch : touches) {
+    if ((touch.group != 1 && touch.group != 2) || (touch.face != ProbeFace::A && touch.face != ProbeFace::B))
+      return QStringLiteral("An EG22 touch has an invalid group or face.");
+    points[touch.group - 1][touch.face == ProbeFace::A ? 0 : 1].append(ballCentre(*this, touch));
+  }
+
+  constexpr int TouchesPerFace = 8;
+  ProbeGaugeFit gauge{reference, {}};
+  for (int group : {2, 1}) {
+    const auto& [faceA, faceB] = points[group - 1];
+    if (faceA.size() != TouchesPerFace || faceB.size() != TouchesPerFace)
+      return QStringLiteral("EG22 G%1 needs eight detections per face; A has %2 and B has %3.")
+          .arg(group).arg(faceA.size()).arg(faceB.size());
+    const auto a = centerPoints(faceA);
+    const auto b = centerPoints(faceB);
+    if (!a || !b) return QStringLiteral("EG22 G%1 has non-finite face coordinates.").arg(group);
+    Eigen::MatrixXd centered(2 * TouchesPerFace, 3);
+    centered << a->centered, b->centered;
+    const Eigen::JacobiSVD<Eigen::MatrixXd, Eigen::ComputeFullV> svd(centered);
+    if (svd.info() != Eigen::Success) return QStringLiteral("EG22 G%1 plane fit failed.").arg(group);
+    const auto& singular = svd.singularValues();
+    if (!singular.allFinite() || singular[1] <= RankTolerance * singular[0])
+      return QStringLiteral("EG22 G%1 touches do not determine two parallel planes.").arg(group);
+
+    const double distance = std::abs((a->centroid - b->centroid).dot(svd.matrixV().col(2)));
+    const double scatter = singular[2] / std::sqrt(centered.rows() - 4) * std::sqrt(2.0 / TouchesPerFace);
+    const double gaugeRadius = (distance - reference.length) / 2;
+    const double sphereEffectiveRadius = (group == 2 ? contactHorizontal : contactVertical) - sphereRadius;
+    const double measuredLength = distance - 2 * sphereEffectiveRadius;
+    const double error = measuredLength - reference.length;
+    if (!positiveFinite(gaugeRadius))
+      return QStringLiteral("EG22 G%1 produced a non-finite or non-positive gauge radius.").arg(group);
+    if (!std::isfinite(error) || !std::isfinite(scatter))
+      return QStringLiteral("EG22 G%1 produced a non-finite length error or plane distance scatter.").arg(group);
+    gauge.groups.append({group, faceA.size(), faceB.size(), distance, scatter, gaugeRadius,
+                         sphereEffectiveRadius, measuredLength, error, std::abs(error) > 3 * scatter});
+  }
+  return gauge;
 }
 
 // Gauss-Newton over the given touches. Calibration estimates all eight parameters of method (5.2.2);
@@ -146,7 +198,7 @@ SolveResult solve(const QVector<FitTouch>& touches, FitModel model, ProbeTouchPu
     if (svd.info() != Eigen::Success) return {{}, 0.0, QStringLiteral("The %1 fit failed.").arg(stage)};
     const Eigen::VectorXd& singularValues = svd.singularValues();
     const double smallest = singularValues[columns - 1];
-    if (!(smallest >= RankTolerance * singularValues[0]))
+    if (!(smallest > 0.0 && smallest >= RankTolerance * singularValues[0]))
       return {{}, smallest, QStringLiteral("The %1 parameters are not identifiable from these touches.").arg(stage)};
     const Eigen::VectorXd step = svd.solve(-residuals);
     if (calibration) {
@@ -232,8 +284,38 @@ QVector<ProbeResidualSet> residualSets(const QVector<FitTouch>& calibration, con
 
 } // namespace
 
+std::variant<ProbeSphereScanFit, QString> fitProbeSphereScan(const ProbeTouchPlan& plan,
+    const QVector<ProbeScanObservation>& rows, const std::array<double, 2>& contactDistances)
+{
+  if (!plan.sphereScan() || rows.size() != plan.touchCount(ProbeTouchPurpose::Scan))
+    return QStringLiteral("The sphere fit requires both complete sampled sphere passes.");
+  for (double distance : contactDistances)
+    if (!std::isfinite(distance) || distance <= plan.sphere->sphereRadius)
+      return QStringLiteral("Invalid sampled SPH25 contact distance.");
+  QVector<FitTouch> touches;
+  for (const auto& pass : plan.passes) {
+    for (int i = 0; i < pass.touches.size(); ++i) {
+      const auto& row = rows[touches.size()];
+      if (!row.error.isEmpty()) return row.error;
+      if (!row.centre || !row.centre->allFinite() || row.detection.touch != touches.size() + 1
+          || row.search.pass != pass.group - 1 || row.search.passTouch != i + 1)
+        return QStringLiteral("Missing or mismatched sphere observation at touch %1.").arg(touches.size() + 1);
+      touches.append(FitTouch{ProbeTouchPurpose::Scan, pass.face, pass.group, 0, 0, *row.centre});
+    }
+  }
+  const FitModel start{V3d::Zero(), plan.sphere->sphereCentre, contactDistances[0], contactDistances[1]};
+  const auto check = solve(touches, start, ProbeTouchPurpose::Verification);
+  if (!check.model) return check.error;
+  ProbeSphereScanFit fit;
+  fit.centre = check.model->sphere;
+  for (const auto& touch : touches) fit.residuals.append(residual(*check.model, touch));
+  fit.quantile95 = quantile95(touches, *check.model);
+  return fit;
+}
+
 ProbeCalibrationFitResult fitProbeCalibration(const ProbeTouchMotion& motion,
-                                              const QVector<ProbeTouchDetection>& detections)
+                                              const QVector<ProbeTouchDetection>& detections,
+                                              const ProbeGaugeReference& reference)
 {
   if (!motion.plan().sphere) return {{}, QStringLiteral("The calibration fit requires the sphere fixture.")};
   const FitTouchesResult touches = fitTouches(motion, detections);
@@ -252,7 +334,11 @@ ProbeCalibrationFitResult fitProbeCalibration(const ProbeTouchMotion& motion,
   const SolveResult check = solve(verification, *estimate.model, ProbeTouchPurpose::Verification);
   if (!check.model) return {{}, check.error};
 
+  auto gauge = estimate.model->fitGauge(selectTouches(*touches.touches, ProbeTouchPurpose::Gauge),
+                                        reference, parameters.sphereRadius);
+  if (const auto* error = std::get_if<QString>(&gauge)) return {{}, *error};
   ProbeCalibrationFit fit;
+  fit.gauge = std::get<ProbeGaugeFit>(std::move(gauge));
   fit.ballCentre = estimate.model->ball;
   fit.sphereCentre = estimate.model->sphere;
   fit.contactVertical = estimate.model->contactVertical;

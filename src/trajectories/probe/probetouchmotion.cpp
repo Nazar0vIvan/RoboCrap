@@ -3,6 +3,7 @@
 #include "../motion/motionbuilder.h"
 
 #include <algorithm>
+#include <cmath>
 #include <limits>
 #include <utility>
 
@@ -25,6 +26,43 @@ bool touchSegment(ProbeSegment segment)
   return segment == ProbeSegment::Approach || segment == ProbeSegment::Retract;
 }
 
+// Only the nominal prefix of the full Search belongs to playback.
+class SearchPath final : public TimedPath
+{
+public:
+  SearchPath(const ProbeTouch& touch, const ProbeSearchProfile& search, const QString& label)
+    : m_touch(touch), m_search(search), m_label(label) {}
+
+  PathSchedule schedule() const override
+  {
+    PathSchedule result;
+    const auto& law = m_search.timing;
+    const double end = law.cruiseTime(law.length - m_touch.overtravel);
+    const int rampCycles = static_cast<int>(std::round(law.ramp / RsiCyclePeriod));
+    if (rampCycles >= MaximumScheduledPoints) return {{}, {}, QStringLiteral("Search ramp exceeds preview capacity.")};
+    for (int cycle = 1; cycle <= rampCycles; ++cycle) result.times.append(cycle * RsiCyclePeriod);
+    if (result.times.isEmpty() || end > result.times.back()) result.times.append(end);
+    result.phases.append({result.times.size(), m_label});
+    return result;
+  }
+
+  std::optional<PathTarget> target(qsizetype, double seconds) const override
+  {
+    const auto& law = m_search.timing;
+    const double gap = law.length - m_touch.overtravel;
+    if (seconds >= law.cruiseTime(gap)) return PathTarget{m_touch.contact, 1.0};
+    const double distance = law.length * law.progress(seconds);
+    M4d pose = m_touch.start;
+    pose.topRightCorner<3, 1>() += distance * m_search.inward;
+    return PathTarget{pose, distance / gap};
+  }
+
+private:
+  const ProbeTouch& m_touch;
+  const ProbeSearchProfile& m_search;
+  const QString& m_label;
+};
+
 // Builds the timed points of one touch plan; borrows the plan and the worker-owned robot setup.
 class TouchMotionBuilder
 {
@@ -34,7 +72,6 @@ public:
 
   BuildResult build()
   {
-    m_clearances = {std::numeric_limits<double>::infinity(), std::numeric_limits<double>::infinity()};
     for (const auto& step : probeMotionSteps(m_plan)) {
       const qsizetype first = m_motion.points().size() - 1;
       QString error = append(step);
@@ -62,18 +99,20 @@ private:
       return m_motion.appendPtp(*solved.solution, label);
     }
     const auto& timing = m_robot.timing;
-    // Only the Approach measures: constant search feed without ramps, interpolated joint-linearly in
-    // playback. Retract and the other LIN/CIRC moves use the transfer limits.
-    const bool searching = step.kind == ProbeRsiStepKind::Search;
-    const LinearLimits limits = searching ? LinearLimits{m_plan.searchFeed(), 0.0}
-                                          : LinearLimits{timing.transferFeed, timing.transferAcceleration};
+    if (step.kind == ProbeRsiStepKind::Search) {
+      const auto& touch = m_plan.passes[step.phase.pass].touches[step.phase.touch - 1];
+      const auto search = probeSearchProfile(touch, m_plan.searchFeed());
+      if (const auto* error = std::get_if<QString>(&search)) return *error;
+      return m_motion.appendPath(SearchPath(touch, std::get<ProbeSearchProfile>(search), label),
+                                 MotionInterpolation::JointLinear);
+    }
+    const LinearLimits limits{timing.transferFeed, timing.transferAcceleration};
     auto profile = linearProfile(m_motion.points().back().tcp, step.target, limits);
     // Transfers are CIRC arcs on the start shell around the sphere centre.
     if (profile && step.kind == ProbeRsiStepKind::Circ)
       profile = circularProfile(*profile, m_plan.sphere->sphereCentre);
     if (!profile) return QStringLiteral("Invalid or degenerate LIN or CIRC profile.");
-    return m_motion.appendPath(LinearPath(*profile, label),
-                               searching ? MotionInterpolation::JointLinear : MotionInterpolation::Spline);
+    return m_motion.appendPath(LinearPath(*profile, label), MotionInterpolation::Spline);
   }
 
   // PTP traverses a straight line in joint coordinates. Over one stored interval, using joint
@@ -105,31 +144,15 @@ private:
   {
     const auto& pass = phase.pass < 0 ? m_plan.passes.back() : m_plan.passes[phase.pass];
     const bool scan = pass.purpose == ProbeTouchPurpose::Scan;
-    if (!m_plan.sphere || (!scan && pass.face != ProbeFace::Sphere)) return {};
-    const auto& parameters = *m_plan.sphere;
+    if (!scan && pass.face != ProbeFace::Sphere) return {};
     const auto& points = m_motion.points();
-    const double contact = parameters.contactDistance();
-    const double required = ProbeApproachGap - ClearanceTolerance;
     for (qsizetype i = first + (scan ? 0 : 1); i < points.size(); ++i) {
       const auto& point = points[i];
-      const V3d ball = point.tcp.block<3, 1>(0, 3);
-      if (scan && m_plan.tableTop) {
-        const double gap = m_plan.tableTop->exteriorDistance(ball) - parameters.ballRadius;
-        if (gap < required)
-          return QStringLiteral("ball clearance to the table top %1 mm is below %2 mm at %3 s.")
-              .arg(gap, 0, 'f', 4).arg(required).arg(point.time);
-      }
-      const double strut = parameters.strutClearance(ball);
-      if (strut < required)
-        return QStringLiteral("strut clearance %1 mm is below %2 mm at %3 s.")
-            .arg(strut, 0, 'f', 4).arg(required, 0, 'f', 4).arg(point.time, 0, 'g', 12);
-      m_clearances.strut = std::min(m_clearances.strut, strut);
-      if (!scan && touchSegment(phase.segment)) continue;
-      const double gap = (ball - parameters.sphereCentre).norm() - contact;
-      if (gap < required)
-        return QStringLiteral("ball clearance to the sphere %1 mm is below %2 mm at %3 s.")
-            .arg(gap, 0, 'f', 4).arg(required, 0, 'f', 4).arg(point.time, 0, 'g', 12);
-      m_clearances.transfer = std::min(m_clearances.transfer, gap);
+      const auto checked = phase.clearanceAt(m_plan, point.tcp.topRightCorner<3, 1>());
+      if (const auto* error = std::get_if<QString>(&checked)) return *error + QStringLiteral(" at %1 s").arg(point.time);
+      const auto& gaps = std::get<ProbeClearances>(checked);
+      m_clearances.strut = std::min(m_clearances.strut, gaps.strut);
+      m_clearances.transfer = std::min(m_clearances.transfer, gaps.transfer);
     }
     return {};
   }
@@ -141,6 +164,43 @@ private:
 };
 
 } // namespace
+
+std::variant<ProbeClearances, QString> ProbeMotionPhase::clearanceAt(const ProbeTouchPlan& plan, const V3d& ball) const
+{
+  const auto& owner = pass < 0 ? plan.passes.back() : plan.passes[pass];
+  const bool scan = owner.purpose == ProbeTouchPurpose::Scan;
+  ProbeClearances gaps;
+  const double required = ProbeApproachGap - ClearanceTolerance;
+  if (scan && plan.tableTop) {
+    const double gap = plan.tableTop->exteriorDistance(ball) - plan.scanBallRadius;
+    if (!(gap >= required)) return QStringLiteral("Ball clearance to table top %1 mm is below %2 mm.").arg(gap).arg(required);
+  }
+  if (!plan.sphere || (!scan && owner.face != ProbeFace::Sphere)) return gaps;
+  gaps.strut = plan.sphere->strutClearance(ball);
+  if (!(gaps.strut >= required)) return QStringLiteral("Strut clearance %1 mm is below %2 mm.").arg(gaps.strut).arg(required);
+  if (owner.face == ProbeFace::Sphere && touchSegment(segment)) return gaps;
+  gaps.transfer = (ball - plan.sphere->sphereCentre).norm() - plan.sphere->contactDistance();
+  if (!(gaps.transfer >= required)) return QStringLiteral("Sphere clearance %1 mm is below %2 mm.").arg(gaps.transfer).arg(required);
+  return gaps;
+}
+
+std::variant<ProbeSearchProfile, QString> probeSearchProfile(const ProbeTouch& touch, double feed)
+{
+  const V3d delta = (touch.start - touch.contact).topRightCorner<3, 1>();
+  const double gap = delta.norm();
+  ProbeSearchProfile profile{-touch.normal, gap + touch.overtravel, feed, {}};
+  const auto timing = profile.fromRest(0.0);
+  if (!timing || !rigid(touch.start) || !rigid(touch.contact)
+      || (touch.start - touch.contact).topLeftCorner<3, 3>().cwiseAbs().maxCoeff() > Kr10RotEps
+      || !(gap > 0.0 && touch.overtravel >= 0.0 && std::abs(touch.normal.norm() - 1.0) < 1e-9)
+      || !((delta - gap * touch.normal).norm() <= Kr10PosEps)
+      || timing->cruise <= 0.0 || 0.5 * timing->peak * timing->ramp > std::min(gap, touch.overtravel)
+      || timing->phase(static_cast<int>(std::ceil(timing->cruiseTime(gap) / RsiCyclePeriod))) != SearchPhase::Cruise)
+    return QStringLiteral("Cannot prepare a full-feed contact at %1 mm/s with gap %2 mm and overtravel %3 mm.")
+        .arg(feed).arg(gap).arg(touch.overtravel);
+  profile.timing = *timing;
+  return profile;
+}
 
 QVector<ProbeMotionStep> probeMotionSteps(const ProbeTouchPlan& plan)
 {
@@ -154,7 +214,7 @@ QVector<ProbeMotionStep> probeMotionSteps(const ProbeTouchPlan& plan)
       if (index > 0)
         steps.append(ProbeMotionStep{{index - 1, 0, ProbeSegment::Retreat}, ProbeRsiStepKind::Lin,
                                      plan.passes[index - 1].exit});
-      const auto toEntry = index > 0 && pass.purpose == ProbeTouchPurpose::Scan
+      const auto toEntry = index > 0 && pass.face == ProbeFace::Refine
           ? ProbeRsiStepKind::Lin : ProbeRsiStepKind::Ptp;
       steps.append(ProbeMotionStep{{index, 0, ProbeSegment::ToEntry}, toEntry, pass.entry});
       steps.append(ProbeMotionStep{{index, 0, ProbeSegment::Descend}, ProbeRsiStepKind::Lin, first});
@@ -180,10 +240,10 @@ QString ProbeMotionPhase::text(const ProbeTouchPlan& plan) const
   static const std::array<const char*, 7> names{"to entry", "descend", "transfer", "approach", "retract",
                                                 "retreat", "return HOME"};
   const QString name = QString::fromLatin1(names[static_cast<std::size_t>(segment)]);
-  if (pass < 0 && (plan.passes.isEmpty() || plan.passes.back().purpose != ProbeTouchPurpose::Scan))
+  if (pass < 0 && (plan.passes.isEmpty() || plan.passes.back().face != ProbeFace::Refine))
     return QStringLiteral("Exit: ") + name;
   const ProbeTouchPass& owner = pass < 0 ? plan.passes.back() : plan.passes[pass];
-  if (owner.purpose == ProbeTouchPurpose::Scan) {
+  if (owner.face == ProbeFace::Refine) {
     const bool leaving = segment == ProbeSegment::Retreat || segment == ProbeSegment::ReturnHome;
     const auto cell = touch > 0 ? owner.touches[touch - 1].cell : (leaving ? owner.touches.back() : owner.touches.front()).cell;
     return QStringLiteral("%1 (%2,%3): %4").arg(owner.label()).arg(cell.x()).arg(cell.y()).arg(name);
@@ -203,6 +263,41 @@ std::variant<M4d, QString> ProbeTouchMotion::measuredTcp(const V6d& joints) cons
   const M4d tcp = Kr10Kinematics(setup.model).solveFK(joints).back() * setup.flangeToTcp;
   if (!tcp.allFinite()) return QStringLiteral("Measured TCP pose is not finite.");
   return tcp;
+}
+
+QVector<ProbeScanObservation> ProbeTouchMotion::acquireScan(const QVector<SampledProbeSearch>& searches,
+                                                          const QVector<ProbeTouchDetection>& detections) const
+{
+  QVector<ProbeScanObservation> rows;
+  rows.reserve(detections.size());
+  for (const auto& detection : detections) {
+    auto& row = rows.emplaceBack();
+    row.detection = detection;
+    const auto pose = measuredTcp(detection.joints);
+    if (const auto* tcp = std::get_if<M4d>(&pose)) row.centre = tcp->topRightCorner<3, 1>();
+    const auto search = searches.value(static_cast<qsizetype>(detection.touch) - 1);
+    if (search.step < 1 || search.step > m_timed.phases().size() || search.pass < 0
+        || search.pass >= m_plan.passes.size() || search.passTouch < 1
+        || search.passTouch > m_plan.passes[search.pass].touches.size()) {
+      row.error = QStringLiteral("No sampled Approach for touch %1.").arg(detection.touch);
+      continue;
+    }
+    row.search = search;
+    if (const auto* error = std::get_if<QString>(&pose)) {
+      row.error = QStringLiteral("Touch %1: %2").arg(detection.touch).arg(*error);
+      continue;
+    }
+    const auto& tcp = std::get<M4d>(pose);
+    const auto& touch = m_plan.passes[search.pass].touches[search.passTouch - 1];
+    const V3d delta = *row.centre - touch.start.topRightCorner<3, 1>();
+    row.axialMm = -touch.normal.dot(delta);
+    row.lateralMm = (delta + row.axialMm * touch.normal).norm();
+    const M3d relative = touch.start.topLeftCorner<3, 3>().transpose() * tcp.topLeftCorner<3, 3>();
+    row.angularDeg = Eigen::AngleAxisd(relative).angle() * GeomConst::RadToDeg;
+    if (!std::isfinite(row.axialMm) || !std::isfinite(row.lateralMm) || !std::isfinite(row.angularDeg))
+      row.error = QStringLiteral("Non-finite measured pose deviation at touch %1.").arg(detection.touch);
+  }
+  return rows;
 }
 
 ProbeTouchMotionResult ProbeTouchMotion::create(const ProbeTouchPlan& plan, const ChamferRobotSetup& robot)

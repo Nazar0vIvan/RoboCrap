@@ -4,12 +4,10 @@ import QtQuick.Layouts
 
 import Components 1.0
 import Styles 1.0
+import robocrap_qml_module 1.0 as App
 
 QxPanel {
   id: root
-
-  enum Mode { Measuring, Machining }
-  enum Submode { Rough, Precise, Calibration }
 
   required property int mode
   required property int submode
@@ -76,15 +74,15 @@ QxPanel {
     ModeButton {
       text: qsTr("Measuring")
       icon.source: "qrc:/icons/measuring.svg"
-      checked: root.mode === WorkflowPanel.Measuring
-      onClicked: root.modeRequested(WorkflowPanel.Measuring)
+      checked: root.mode === App.WorkspaceController.Measuring
+      onClicked: root.modeRequested(App.WorkspaceController.Measuring)
     }
 
     ModeButton {
       text: qsTr("Machining")
       icon.source: "qrc:/icons/machining.svg"
-      checked: root.mode === WorkflowPanel.Machining
-      onClicked: root.modeRequested(WorkflowPanel.Machining)
+      checked: root.mode === App.WorkspaceController.Machining
+      onClicked: root.modeRequested(App.WorkspaceController.Machining)
     }
   }
 
@@ -100,28 +98,21 @@ QxPanel {
 
     RowLayout {
       Layout.fillWidth: true
-      enabled: root.mode === WorkflowPanel.Measuring
+      enabled: root.mode === App.WorkspaceController.Measuring
       spacing: Metrics.sp8
 
       ModeButton {
         text: qsTr("Calibration")
         icon.source: "qrc:/icons/calibration.svg"
-        checked: root.submode === WorkflowPanel.Calibration
-        onClicked: root.submodeRequested(WorkflowPanel.Calibration)
+        checked: root.submode === App.WorkspaceController.Calibration
+        onClicked: root.submodeRequested(App.WorkspaceController.Calibration)
       }
 
       ModeButton {
-        text: qsTr("Rough")
+        text: qsTr("Geometry")
         icon.source: "qrc:/icons/rough.svg"
-        checked: root.submode === WorkflowPanel.Rough
-        onClicked: root.submodeRequested(WorkflowPanel.Rough)
-      }
-
-      ModeButton {
-        text: qsTr("Precise")
-        icon.source: "qrc:/icons/precise.svg"
-        checked: root.submode === WorkflowPanel.Precise
-        onClicked: root.submodeRequested(WorkflowPanel.Precise)
+        checked: root.submode === App.WorkspaceController.Geometry
+        onClicked: root.submodeRequested(App.WorkspaceController.Geometry)
       }
     }
 
@@ -132,7 +123,7 @@ QxPanel {
       font: Fonts.caption
       wrapMode: Text.WordWrap
       // Keep this row in the layout in both modes to prevent vertical movement.
-      opacity: root.mode === WorkflowPanel.Machining ? 1 : 0
+      opacity: root.mode === App.WorkspaceController.Machining ? 1 : 0
     }
   }
 }
