@@ -411,6 +411,7 @@ ApplicationWindow {
                                  || App.MachiningPreparation.preparing || statusBar.sceneLoading
     readonly property App.statusMessage status: {
       const preparation = App.MachiningPreparation
+      if (preparation.machiningStatus) return {text: preparation.machiningStatus}
       if (preparation.calibrationRunning) {
         if (preparation.scanRunning && preparation.error) return {text: preparation.error, kind: App.Status.Error}
         const detected = preparation.calibrationDetected
@@ -577,8 +578,16 @@ ApplicationWindow {
     calibrationStartAvailable: !root.locateModel && App.MachiningPreparation.canStartCalibration
                                && !!statusBar.rsi && statusBar.rsi.isConnected
     onCalibrationStartRequested: App.MachiningPreparation.startCalibration()
+    machiningStartAvailable: !root.locateModel && !root.chamferEditorOpen && !App.MachiningPreparation.machiningStartReason
     scanAvailable: !root.locateModel && App.MachiningPreparation.canStartScan
     onScanRequested: App.MachiningPreparation.startScan()
+    onMachiningRequested: {
+      const preparation = App.MachiningPreparation
+      if (preparation.canRecoverMachining) preparation.recoverMachining()
+      else if (preparation.machiningRunning) preparation.stopMachining()
+      else if (preparation.machiningArchiveFailed) preparation.retryMachiningArchive()
+      else preparation.startMachining()
+    }
     calibrationResumeAvailable: root.measuring
                                 && App.MachiningPreparation.canResumeCalibration
                                 && !!statusBar.rsi && statusBar.rsi.isConnected

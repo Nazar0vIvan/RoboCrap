@@ -1,0 +1,126 @@
+&ACCESS RV
+&PARAM EDITMASK = *
+&PARAM TEMPLATE = C:\KRC\Roboter\Template\vorgabe
+DEF RSI_Chamfer( )
+DECL BOOL Completed
+
+$OUT[2]=FALSE
+;FOLD INI;%{PE}
+  ;FOLD BASISTECH INI
+    GLOBAL INTERRUPT DECL 3 WHEN $STOPMESS==TRUE DO IR_STOPM ( )
+    INTERRUPT ON 3
+    BAS (#INITMOV,0 )
+  ;ENDFOLD (BASISTECH INI)
+  ;FOLD USER INI
+    ;Make your modifications here
+
+  ;ENDFOLD (USER INI)
+;ENDFOLD (INI)
+
+$ADVANCE=0
+IF RSI_RESET()<>RSIOK THEN
+   RETURN
+ENDIF
+$SEN_PINT[1]=0
+$SEN_PINT[2]=0
+$SEN_PINT[3]=0
+$SEN_PINT[4]=3
+IF NOT READ_JOB() THEN
+   RETURN
+ENDIF
+
+;FOLD PTP HOME (INIT_PTP_VEL)
+$BWDSTART = FALSE
+PDAT_ACT=PDEFAULT
+FDAT_ACT=FHOME
+BAS (#PTP_PARAMS,20 )
+INIT_PTP_VEL ( )
+$H_POS=XHOME
+PTP  XHOME
+;ENDFOLD
+
+   $BASE=$NULLFRAME
+   $TOOL=ToolFrame
+   $IPO_MODE=#BASE
+   $ORI_TYPE=#VAR
+   $VEL.CP=TransferVelocity
+   $ACC.CP=TransferAcceleration
+   IF RSI_CREATE("RSI_Motion.rsi")<>RSIOK THEN
+      RETURN
+   ENDIF
+
+   PTP PsIn
+   LIN LeadStart
+
+   IF ($SEN_PINT[4]<>3) OR ($SEN_PINT[3]<>0) THEN
+      RETURN
+   ENDIF
+   IF RSI_ON(#RELATIVE)<>RSIOK THEN
+      RETURN
+   ENDIF
+   $SEN_PINT[1]=1
+   RSI_MOVECORR()
+   Completed=($SEN_PINT[2]==1) AND ($SEN_PINT[4]==3) AND ($SEN_PINT[3]==0)
+   $SEN_PINT[1]=0
+   IF (RSI_OFF()<>RSIOK) OR (NOT Completed) THEN
+      RETURN
+   ENDIF
+
+   LIN PsOut
+;FOLD PTP HOME (INIT_PTP_VEL)
+$BWDSTART = FALSE
+PDAT_ACT=PDEFAULT
+FDAT_ACT=FHOME
+BAS (#PTP_PARAMS,20 )
+INIT_PTP_VEL ( )
+$H_POS=XHOME
+PTP  XHOME
+;ENDFOLD
+WAIT SEC 0
+$OUT[2]=TRUE
+END
+
+DEFFCT BOOL READ_JOB()
+   DECL STATE_T State
+   DECL MODUS_T Mode
+   DECL INT File
+   DECL INT Version
+   DECL BOOL Ok
+
+   Mode=#SYNC
+   File=0
+   Version=0
+   IF NOT REMOUNT_SHARE() THEN
+      RETURN FALSE
+   ENDIF
+   CWRITE($FCT_CALL,State,Mode,"krl_fopen","/RoboCrapJobs/shared_data.txt","r",File)
+   IF State.RET1<>#DATA_OK THEN
+      RETURN FALSE
+   ENDIF
+   CWRITE($FCT_CALL,State,Mode,"krl_fscanf",File,"%d",Version)
+   Ok=(State.RET1==#DATA_OK) AND (State.HITS==1) AND ((Version==2) OR (Version==3))
+   IF Ok THEN
+      PsIn=READ_POS(File,Ok)
+      LeadStart=READ_POS(File,Ok)
+      LeadEnd=READ_POS(File,Ok)
+      IF Version==3 THEN
+         PsOut=READ_POS(File,Ok)
+      ELSE
+         PsOut=PsIn
+         PsOut.A=LeadEnd.A
+         PsOut.B=LeadEnd.B
+         PsOut.C=LeadEnd.C
+         PsOut.S=-1
+         PsOut.T=-1
+         CWRITE($FCT_CALL,State,Mode,"krl_fscanf",File,"%d;%d",PsOut.S,PsOut.T)
+         Ok=Ok AND (State.RET1==#DATA_OK) AND (State.HITS==2) AND (PsOut.S>=0) AND (PsOut.S<=7) AND (PsOut.T>=0) AND (PsOut.T<=63)
+      ENDIF
+      ToolFrame=READ_FRAME(File,Ok)
+      CWRITE($FCT_CALL,State,Mode,"krl_fscanf",File,"%f",TransferVelocity)
+      Ok=Ok AND (State.RET1==#DATA_OK) AND (State.HITS==1) AND (TransferVelocity>0.0) AND (TransferVelocity<=$VEL_MA.CP)
+      CWRITE($FCT_CALL,State,Mode,"krl_fscanf",File,"%f",TransferAcceleration)
+      Ok=Ok AND (State.RET1==#DATA_OK) AND (State.HITS==1) AND (TransferAcceleration>0.0) AND (TransferAcceleration<=$ACC_MA.CP)
+   ENDIF
+   CWRITE($FCT_CALL,State,Mode,"krl_fclose",File)
+   RETURN Ok AND (State.RET1==#DATA_OK)
+ENDFCT

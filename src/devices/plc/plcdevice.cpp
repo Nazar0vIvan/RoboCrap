@@ -166,15 +166,47 @@ void PlcDevice::runRobotProgram(const QVariantMap& args)
     return;
   }
 
+  if (args.value("program").toInt() == 3) {
+    if (args.value("executionId").toUuid().isNull() || args.value("jobId").toString().isEmpty() || !m_executionId.isNull()) {
+      publishProgramReply(request.data.toMap(), false);
+      return;
+    }
+    m_executionId = args.value("executionId").toUuid();
+    m_jobId = args.value("jobId").toString();
+  }
   recordIo(QString("run %1").arg(request.data.toMap().value("attr").toUInt()));
   writeMessage(request.data.toMap());
 }
 
-void PlcDevice::resumeRobot()
+void PlcDevice::flushRecords(const QString& jobId, const QUuid& executionId)
+{
+  m_drain = {jobId, executionId};
+  sendNext();
+}
+
+void PlcDevice::commandSpindle(const QVariantMap& args)
+{
+  if (m_executionId.isNull() || args.value("executionId").toUuid() != m_executionId
+      || args.value("jobId").toString() != m_jobId) return;
+  const bool on = args.value("on").toBool();
+  if (args.value("verify").toBool()) {
+    recordIo(QStringLiteral("spin-up elapsed, checking spindle ON"));
+    writeMessage({{"cmd", PlcMessageManager::SNAPSHOT}, {"owner", 3}, {"on", true}, {"verify", true},
+                  {"executionId", m_executionId}, {"jobId", m_jobId}});
+    return;
+  }
+  recordIo(on ? QStringLiteral("spindle ON requested") : QStringLiteral("spindle OFF requested"));
+  writeMessage({{"cmd", PlcMessageManager::WRITE_IO}, {"module", 2}, {"andMask", 254}, {"orMask", int(on)},
+                {"on", on}, {"executionId", m_executionId}, {"jobId", m_jobId},
+                {"plcCommandStamp", args.value("plcCommandStamp")}});
+}
+
+void PlcDevice::resumeRobot(const QVariantMap& args)
 {
   recordIo(QStringLiteral("resume"));
   writeMessage({
-    {"cmd", PlcMessageManager::SET_VAR}, {"var", PlcMessageManager::ROBOT_RESUME}, {"attr", 0}
+    {"cmd", PlcMessageManager::SET_VAR}, {"var", PlcMessageManager::ROBOT_RESUME}, {"attr", 0},
+    {"plcCommandStamp", args.value("plcCommandStamp")}
   });
 }
 
@@ -183,6 +215,29 @@ void PlcDevice::sendNext()
   // The PLC's receive buffer holds one frame, so the next request waits for the pending reply.
   while (m_pend.isEmpty() && !m_queue.isEmpty()) {
     const QVariantMap msg = m_queue.dequeue();
+    const uint var = msg.value("var").toUInt();
+    if (var == PlcMessageManager::ROBOT_RESUME) {
+      const int selected = m_logged.value("selectedProgram").toInt();
+      if ((selected != 1 && selected != 2) || m_logged.value("motionState").toInt() != PlcMessageManager::ResumeQualified) {
+        publishProgramReply(msg, false);
+        continue;
+      }
+    }
+    const bool spindleWrite = msg.value("cmd").toUInt() == PlcMessageManager::WRITE_IO
+        && ((msg.value("andMask").toUInt() & 1u) == 0 || (msg.value("orMask").toUInt() & 1u));
+    if (msg.contains("on") && (m_executionId.isNull() || msg.value("executionId").toUuid() != m_executionId
+        || m_logged.value("motionState").toInt() != PlcMessageManager::Owned || m_logged.value("selectedProgram").toInt() != 3)) {
+      publishProgramReply(msg, false);
+      continue;
+    }
+    if (spindleWrite || var == PlcMessageManager::RUN_PROG || var == PlcMessageManager::ROBOT_RESUME) {
+      const qint64 stamp = msg.value("plcCommandStamp").toLongLong();
+      if (!stamp || stamp != m_logged.value("plcCommandStamp").toLongLong()) {
+        publishProgramReply(msg, false);
+        recordIo(QStringLiteral("stale PLC motion command refused"));
+        continue;
+      }
+    }
     const auto tid = static_cast<quint8>(m_nextTid + 1);
     const PlcMessageManager::ParseResult built = m_mgr.buildReq(msg, tid);
 
@@ -214,6 +269,31 @@ void PlcDevice::sendNext()
     m_pend.insert(tid, msg);
     m_replyTimer->start();
   }
+  if (!m_drain.second.isNull() && m_pend.isEmpty() && m_queue.isEmpty()) {
+    emit captureDrained(m_drain.first, m_drain.second, recordClockNs());
+    m_drain = {};
+  }
+}
+
+void PlcDevice::inhibitRobot()
+{
+  m_serviceTick = 0;
+  m_logged.remove("plcCommandStamp");
+  m_queue.clear();
+  m_executionId = QUuid{};
+  recordIo(QStringLiteral("execution inhibit requested"));
+  writeMessage({{"cmd", PlcMessageManager::SET_VAR}, {"var", PlcMessageManager::ROBOT_ABORT}, {"attr", 0}});
+}
+
+void PlcDevice::serviceRobot(const QVariantMap& args)
+{
+  if (!m_serviceTick || args.value("tick").toLongLong() != m_serviceTick) return;
+  const qint64 age = recordClockNs() - m_serviceTick;
+  m_serviceTick = 0;
+  if (age > ReplyTimeoutMs * 1000000LL || !m_pend.isEmpty() || !m_queue.isEmpty()) return;
+  const int program = args.value("program").toInt();
+  const int owner = program == m_logged.value("selectedProgram").toInt() ? program : 0;
+  writeMessage({{"cmd", PlcMessageManager::SNAPSHOT}, {"owner", owner}});
 }
 
 void PlcDevice::onReplyTimeout()
@@ -222,25 +302,37 @@ void PlcDevice::onReplyTimeout()
       << QString("PLC reply timeout for transaction %1").arg(static_cast<uint>(m_nextTid));
   recordIo(QString("reply timeout %1").arg(static_cast<uint>(m_nextTid)));
   const auto request = m_pend.take(m_nextTid);
+  publishProgramReply(request, {});
   if (request.value("cmd").toUInt() == PlcMessageManager::SNAPSHOT) snapshotFailed();
-  else publishProgramReply(request, {});
   sendNext();
 }
 
 void PlcDevice::snapshotFailed()
 {
+  m_logged.remove("plcCommandStamp");
   emit stateReady({{"plcIoCurrent", false}});
   if (m_snapshotRetry) {
     disconnectDevice();
     return;
   }
   m_snapshotRetry = true;
-  m_queue.prepend(QVariantMap{{"cmd", PlcMessageManager::SNAPSHOT}});
+  const QVariantMap retry{{"cmd", PlcMessageManager::SNAPSHOT}};
+  if (!m_queue.isEmpty() && m_queue.head().value("var").toUInt() == PlcMessageManager::ROBOT_ABORT)
+    m_queue.enqueue(retry);
+  else m_queue.prepend(retry);
 }
 
 void PlcDevice::onHeartbeat()
 {
-  if (m_queue.isEmpty() && m_pend.isEmpty()) writeMessage({{"cmd", PlcMessageManager::SNAPSHOT}});
+  if (!m_queue.isEmpty() || !m_pend.isEmpty()) return;
+  const int state = m_logged.value("motionState").toInt();
+  if (state == PlcMessageManager::Owned || state == PlcMessageManager::ResumeQualified
+      || m_logged.value("y2").toList().value(0).toBool()) {
+    m_serviceTick = recordClockNs();
+    emit stateReady({{"plcServiceTick", m_serviceTick}});
+  } else {
+    writeMessage({{"cmd", PlcMessageManager::SNAPSHOT}});
+  }
 }
 
 void PlcDevice::onConnected()
@@ -256,20 +348,41 @@ void PlcDevice::recordIo(const QString& event)
 {
   emit ioRecorded(PlcIoRecord{recordClockNs(), event, bitMask(m_logged.value("x1")), bitMask(m_logged.value("y1")),
                               bitMask(m_logged.value("y2")), m_logged.value("robotStep").toInt(),
-                              m_logged.value("robotProgram").toInt(), m_logged.value("robotResult").toInt()});
+                              m_logged.value("robotProgram").toInt(), m_logged.value("robotResult").toInt(),
+                              m_logged.value("selectedProgram").toInt(), m_logged.value("completion").toInt(),
+                              m_logged.value("motionState").toInt(), m_logged.value("qualifiedPrograms").toInt()});
 }
 
 // An invalid value denotes a transmitted command without a matched reply.
 void PlcDevice::publishProgramReply(const QVariantMap& request, const QVariant& accepted)
 {
+  if (request.contains("on")) {
+    if ((!accepted.toBool() || !request.value("on").toBool()) && request.value("executionId").toUuid() == m_executionId)
+      m_executionId = QUuid{}; // No subsequent ON can use this execution after OFF or an uncertain transaction.
+    recordIo(QStringLiteral("spindle %1 %2").arg(request.value("on").toBool() ? "ON" : "OFF",
+                                                  accepted.toBool() ? "confirmed" : "unconfirmed"));
+    emit stateReady({{"spindleReply", accepted}, {"spindleOn", request.value("on")}, {"verify", request.value("verify")},
+                     {"executionId", request.value("executionId")}, {"jobId", request.value("jobId")}});
+    return;
+  }
   if (request.value("cmd").toUInt() != PlcMessageManager::SET_VAR) return;
   const uint var = request.value("var").toUInt();
-  if (var == PlcMessageManager::RUN_PROG && request.value("attr").toInt() == 2)
-    emit stateReady({{"scanStartReply", accepted}});
-  else if (var == PlcMessageManager::RUN_PROG && request.value("attr").toInt() == 1)
-    emit stateReady({{"calibrationStartReply", accepted}});
-  else if (var == PlcMessageManager::ROBOT_RESUME)
+  if (var == PlcMessageManager::RUN_PROG) {
+    const int program = request.value("attr").toInt();
+    recordIo(QStringLiteral("program %1 Start %2").arg(program).arg(!accepted.isValid() ? "unknown" : accepted.toBool() ? "accepted" : "refused"));
+    if (program == 3 && !accepted.toBool() && request.value("executionId").toUuid() == m_executionId) m_executionId = QUuid{};
+    QVariantHash reply{{"startProgram", program}, {"programStartReply", accepted}, {"executionId", request.value("executionId")},
+                       {"jobId", request.value("jobId")}};
+    if (program == 1) reply.insert("calibrationStartReply", accepted);
+    if (program == 2) reply.insert("scanStartReply", accepted);
+    emit stateReady(reply);
+  } else if (var == PlcMessageManager::ROBOT_RESUME)
     emit stateReady({{"resumeReply", accepted}});
+  else if (var == PlcMessageManager::ROBOT_ABORT) {
+    recordIo(accepted.toBool() ? QStringLiteral("execution inhibit accepted") : QStringLiteral("execution inhibit unconfirmed"));
+    emit stateReady({{"inhibitReply", accepted}});
+    if (!accepted.toBool() && m_sock->state() == QAbstractSocket::ConnectedState) disconnectDevice();
+  }
 }
 
 bool PlcDevice::matchResponse(const QVariantMap& data)
@@ -296,7 +409,25 @@ bool PlcDevice::matchResponse(const QVariantMap& data)
     }
   }
   const bool accepted = data.value("type").toUInt() == PlcMessageManager::RESP_OK;
-  publishProgramReply(request, accepted);
+  if (accepted) publishData(data);
+  if (request.contains("on")) {
+    const bool on = request.value("on").toBool();
+    const bool owned = !m_executionId.isNull() && request.value("executionId").toUuid() == m_executionId;
+    if (cmd == PlcMessageManager::WRITE_IO && accepted && owned && data.value("state").toList().value(0).toBool() == on) {
+      auto confirmation = request;
+      confirmation["cmd"] = PlcMessageManager::SNAPSHOT;
+      confirmation["owner"] = 3;
+      m_queue.prepend(confirmation);
+    } else {
+      const auto x1 = data.value("x1").toList();
+      const bool confirmed = owned && accepted && cmd == PlcMessageManager::SNAPSHOT
+          && data.value("selectedProgram").toInt() == 3 && data.value("motionState").toInt() == PlcMessageManager::Owned
+          && data.value("y1").toList().value(5).toBool() && data.value("y2").toList().value(0).toBool() == on
+          && x1.value(X1AutExt).toBool() && x1.value(X1ApplRun).toBool() && x1.value(X1ProAct).toBool()
+          && !x1.value(X1PgnoReq).toBool() && x1.value(2).toBool() && !x1.value(3).toBool();
+      publishProgramReply(request, confirmed);
+    }
+  } else publishProgramReply(request, accepted);
   m_pend.remove(tid);
   m_replyTimer->stop();
   if (cmd == PlcMessageManager::SNAPSHOT && !accepted) snapshotFailed();
@@ -347,7 +478,7 @@ void PlcDevice::processIncoming(const QByteArray& bytes)
       continue;
     }
 
-    publishData(data);
+    if (!data.contains("tid")) publishData(data);
   }
 
   sendNext();
@@ -364,11 +495,17 @@ void PlcDevice::onStateChanged(QAbstractSocket::SocketState state)
   m_heartbeat->stop();
   m_programState = ProgramState::Unknown;
   m_snapshotRetry = false;
+  if (!m_logged.isEmpty()) recordIo(QStringLiteral("PLC disconnected"));
   m_logged.clear();
+  m_executionId = QUuid{};
+  m_serviceTick = 0;
+
+  sendNext(); // Drain any closing record after retiring this connection's pending commands.
 
   // Clear the persistent PLC state seen by QML.
   emit stateReady({
     {"plcIoCurrent", false},
+    {"plcCommandStamp", 0},
     {"x1", QVariantList(8, false)},
     {"y1", QVariantList(8, false)},
     {"x2", QVariantList(8, false)},
@@ -376,6 +513,7 @@ void PlcDevice::onStateChanged(QAbstractSocket::SocketState state)
     {"robotStep", 0},
     {"robotProgram", 0},
     {"robotResult", 0},
+    {"selectedProgram", 0}, {"completion", 0}, {"motionState", PlcMessageManager::Locked}, {"qualifiedPrograms", 0},
     {"robotProgramState", static_cast<int>(ProgramState::Unknown)}
   });
 }
@@ -415,14 +553,25 @@ void PlcDevice::publishData(const QVariantMap& data)
 void PlcDevice::publishIo(const QVariantMap& data)
 {
   m_snapshotRetry = false;
+  if (m_logged.value("motionState").toInt() == PlcMessageManager::Owned && data.value("motionState").toInt() != PlcMessageManager::Owned)
+    m_executionId = QUuid{};
   // The IO change frame and the SNAPSHOT reply carry the same IO bytes and start-sequence state.
   QVariantHash values{{"plcIoCurrent", true}};
-  for (const char* key : {"x1", "y1", "x2", "y2", "robotStep", "robotProgram", "robotResult"})
+  if (!m_logged.contains("plcCommandStamp") || m_logged.value("motionState") != data.value("motionState")
+      || m_logged.value("selectedProgram") != data.value("selectedProgram") || m_logged.value("x1") != data.value("x1")) {
+    // Monotonic microseconds are exactly representable in the dashboard's JavaScript number.
+    m_serviceTick = 0;
+    m_logged.insert("plcCommandStamp", recordClockNs() / 1000);
+  }
+  values.insert("plcCommandStamp", m_logged.value("plcCommandStamp"));
+  for (const char* key : {"x1", "y1", "x2", "y2", "robotStep", "robotProgram", "robotResult",
+                          "selectedProgram", "completion", "motionState", "qualifiedPrograms"})
     values.insert(key, data.value(key));
 
   // The heartbeat SNAPSHOT repeats unchanged values every 2 s; the records keep only changes.
   bool changed = false;
-  for (const char* key : {"x1", "y1", "y2", "robotStep", "robotProgram", "robotResult"}) {
+  for (const char* key : {"x1", "y1", "y2", "robotStep", "robotProgram", "robotResult",
+                          "selectedProgram", "completion", "motionState", "qualifiedPrograms"}) {
     if (values.value(key) == m_logged.value(key)) continue;
     m_logged.insert(key, values.value(key));
     changed = true;

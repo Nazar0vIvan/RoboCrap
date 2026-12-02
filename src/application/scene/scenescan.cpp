@@ -153,6 +153,10 @@ QString SceneScan::pathError(const RefineScanSource& source, const ProbeTouchPla
 {
   if (source.sphereScan()) return m_calibration->spherePlacementError(source.spherePlacement, source.target);
   if (const auto error = m_calibration->placement().recordError(source.target); !error.isEmpty()) return error;
+  if (plan.gauge && plan.gauge->external()) {
+    const auto primary = m_calibration->scanProbeInputs().value("primary").toObject();
+    if (const auto error = m_calibration->savedPrimaryError(primary); !error.isEmpty()) return error;
+  }
   return m_scene->refineScanError(source, plan);
 }
 
@@ -177,6 +181,20 @@ std::variant<ProbeSamplingSource, QString> SceneScan::samplingSource(quint32 pat
     const auto* mount = m_calibration->placement().mount(path.source.target);
     const auto contacts = m_scene->refineContacts(path.source.job, true);
     if (const auto* error = std::get_if<QString>(&contacts)) return *error;
+    const auto& planes = std::get<0>(contacts);
+    const auto& passes = path.motion->plan().passes;
+    if (passes.size() != qsizetype(planes.size())) return tr("The three saved Scan passes changed. Generate again.");
+    for (size_t i = 0; i < planes.size(); ++i) {
+      const auto& plane = planes[i];
+      const auto& pass = passes[i];
+      if (pass.sourceFace != plane.faceIndex || pass.role != plane.role || pass.touches.size() != plane.points.size())
+        return tr("The %1 face or included grid changed. Generate again.").arg(plane.role);
+      for (qsizetype j = 0; j < plane.points.size(); ++j) {
+        const auto& point = plane.points[j];
+        if (pass.touches[j].cell != point.index || pass.touches[j].localMaterialPoint != point.position)
+          return tr("The %1 contact at (%2,%3) changed. Generate again.").arg(plane.role).arg(point.index.x()).arg(point.index.y());
+      }
+    }
     if (!m_scanCad.addPath(mount->modelPath))
       return tr("Cannot monitor the workpiece CAD revision at %1.").arg(mount->modelPath);
   }

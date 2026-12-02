@@ -69,6 +69,7 @@ private:
   void robotSetupChanged();
   void refreshCompatibility();
   void updateSourceWatches();
+  QString placementError(quint32 target) const;
   QString straightSourceError(const RoboCrap3D::DrawingEdge& edge, const QJsonObject& placement) const;
   QString calculationError() const;
   void onObjectAdded(SceneObject* object);

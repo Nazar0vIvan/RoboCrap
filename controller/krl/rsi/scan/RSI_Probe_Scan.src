@@ -20,12 +20,13 @@ $OUT[2]=FALSE
 ;ENDFOLD (INI)
 
 $ADVANCE=0
-$SEN_PINT[1]=0
-$SEN_PINT[2]=0
-$SEN_PINT[3]=0
 IF RSI_RESET()<>RSIOK THEN
    RETURN
 ENDIF
+$SEN_PINT[1]=0
+$SEN_PINT[2]=0
+$SEN_PINT[3]=0
+$SEN_PINT[4]=2
 IF NOT READ_JOB() THEN
    RETURN
 ENDIF
@@ -49,7 +50,7 @@ $ACC.CP=TransferAcceleration
 FOR Step=1 TO 6
    $ACC_AXIS[Step]=20
 ENDFOR
-IF RSI_CREATE("RSI_Probe_Calibration.rsi")<>RSIOK THEN
+IF RSI_CREATE("RSI_Motion.rsi")<>RSIOK THEN
    RETURN
 ENDIF
 
@@ -66,7 +67,7 @@ FOR Step=1 TO StepCount-1
       IF $IN[8] THEN
          RETURN
       ENDIF
-      SearchResult=PROBE_SEARCH(StepTouch[Step])
+      SearchResult=PROBE_SEARCH(StepTouch[Step],2)
       IF SearchResult<>1 THEN
          IF SearchResult==0 THEN
             LIN SearchStart

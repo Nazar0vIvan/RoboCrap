@@ -13,8 +13,7 @@
 class DeviceRunner;
 class SessionRecorder;
 
-// Machining sampling archives the selected path independently of the held controller job.
-// Combined Calibration archives first and can prepare a measured job on a connected RSI device.
+// External machining and measured Calibration may promote a successful sample to a live job.
 class SceneMachiningPreparation final : public QObject
 {
   Q_OBJECT
@@ -31,6 +30,11 @@ class SceneMachiningPreparation final : public QObject
   Q_PROPERTY(bool calibrationPrepared READ calibrationPrepared NOTIFY preparedChanged FINAL)
   Q_PROPERTY(QString summary READ summary NOTIFY preparedChanged FINAL)
   Q_PROPERTY(StatusMessage chamferSample READ chamferSample NOTIFY availabilityChanged FINAL)
+  Q_PROPERTY(QString machiningStatus READ machiningStatus NOTIFY availabilityChanged FINAL)
+  Q_PROPERTY(bool machiningRunning READ machiningRunning NOTIFY availabilityChanged FINAL)
+  Q_PROPERTY(bool canRecoverMachining READ canRecoverMachining NOTIFY availabilityChanged FINAL)
+  Q_PROPERTY(bool machiningArchiveFailed READ machiningArchiveFailed NOTIFY availabilityChanged FINAL)
+  Q_PROPERTY(QString machiningStartReason READ machiningStartReason NOTIFY availabilityChanged FINAL)
   Q_PROPERTY(quint32 sampledScanId READ sampledScanId NOTIFY preparedChanged FINAL)
   Q_PROPERTY(QString scanStartReason READ scanStartReason NOTIFY availabilityChanged FINAL)
   Q_PROPERTY(StatusMessage scanStartStatus READ scanStartStatus NOTIFY availabilityChanged FINAL)
@@ -66,6 +70,15 @@ public:
   QString error() const { return m_error; }
   QString summary() const { return m_summary; }
   StatusMessage chamferSample() const { return m_chamferSample; }
+  QString machiningStartReason() const;
+  QString machiningStatus() const { return m_run.machiningStatus(); }
+  bool machiningRunning() const { return m_run.canStopMachining(); }
+  bool canRecoverMachining() const { return m_run.canRecoverMachining(); }
+  bool machiningArchiveFailed() const { return !m_failedArchives.isEmpty(); }
+  Q_INVOKABLE void stopMachining() { if (machiningRunning()) m_run.fail(tr("Operator stopped machining.")); }
+  Q_INVOKABLE void recoverMachining() { m_run.recoverMachining(); }
+  Q_INVOKABLE void retryMachiningArchive();
+  Q_INVOKABLE void startMachining();
   Q_INVOKABLE void prepare();
   // Samples the generated calibration path for RSI_Probe_Calibration.
   Q_INVOKABLE void prepareCalibration();
@@ -113,10 +126,11 @@ signals:
   void preparingChanged();
   void preparedChanged();
   void errorChanged();
-  // Install numbered Search profiles or stream zero with the job ID. Empty values clear the job.
-  void correctionsReady(const QVector<QVector<V6d>>& streams, const QString& diagnosticId,
+  void retireCorrections();
+  // Install numbered Search profiles or stream zero with the job ID.
+  void correctionsReady(const QVector<QVector<V6d>>& streams, const ProbeAttempt& job,
                         const QVector<ProbeSearchProfile>& profiles = {});
-  void scanPermission(const QString& jobId, const QUuid& attempt, bool paused);
+  void motionPermission(const ProbeAttempt& attempt, bool paused);
   void scanResultChanged();
   void calibrationRunChanged();
   void calibrationArchiveErrorChanged();
@@ -131,6 +145,7 @@ private:
     QJsonObject inputs; // Includes the sampled motion's full-precision sphere_radius_mm.
     QString archiveError;
   };
+  QList<ProbeAttempt> m_failedArchives;
   void onCalibrationArchiveWritten(const RecordWriteResult& result);
   struct SampledJob
   {
@@ -146,6 +161,7 @@ private:
   {
     quint32 pathId;
     SceneMachiningData data;
+    bool promote;
     SamplingResult sample(const QString& pathName) const;
   };
 
@@ -158,10 +174,15 @@ private:
   StatusMessage physicalRouteStatus() const;
   QString sourceError() const;
   StatusMessage chamferPathStatus(bool verifySource) const;
+  void dispatchMachining();
+  QString installedChamferReason() const;
+  QString chamferJobError() const;
   StatusMessage replacementStatus() const;
   StatusMessage busyStatus() const;
   StatusMessage scanSamplingStatus() const;
   void onSourceChanged();
+  void onControllerChanged();
+  void invalidatePrepared(const QString& reason);
   bool beginPreparation(const QString& unavailable);
   void prepareScan(quint32 pathId);
   void startSampling();
@@ -177,6 +198,7 @@ private:
   SceneCalibration* m_calibration;
   SceneScan& m_scan;
   QTimer m_timer;
+  QTimer m_installDeadline;
   std::future<SamplingResult> m_future;
   std::optional<ProbeSamplingSource> m_source;
   std::optional<ChamferSource> m_archive;

@@ -21,6 +21,7 @@ Maintain this living ExecPlan under repository-root `PLANS.md` and `AGENTS.md`. 
 - [ ] M3 acceptance still open for the preset without EG22, measured-data fitting and numerical comparison, archive review, Reassign, isolated settings restart and physical acquisition.
 - [x] 2026-11-30. M4 source implementation and static comparison against the archived EG22 and supplied SPH25 exports. Program 2 reads and executes both CIRC poses and checks the two complete spherical passes before its initial HOME. Controller compilation and commissioning remain pending.
 - [x] 2026-12-01. M5 normal measured EG22 G2 route accepted at 1 mm/s, 24 ordered touches, 79 commands and fresh program 2 completion at HOME.
+- [x] 2026-12-02. M2/M5 BlankHoles source review under Chamfer AUT EXT M4 verified the measured Rough instance against its archived STEP byte and topology digests. Both physical commands require mounting and route qualification. Fresh disconnected sampling and physical acquisition/Reassign remain open.
 - [ ] M5 BlankHoles and standalone SPH25 commissioning, interruption/Resume, failure and recovery remain pending by target and observed case.
 
 ## Surprises & Discoveries

@@ -209,36 +209,33 @@ src/application/main.cpp; for QML registration also Build and modules.
 - PLC: keep one request in flight with the reply timeout and the idle SNAPSHOT heartbeat (below the
   PLC socket keep-alive), and send nothing at connect. The PC builds and decodes only WRITE_IO,
   SET_VAR and SNAPSHOT requests; writeMessage is private. The IO change frame and the SNAPSHOT reply both
-  carry the start-sequence step/program/result; `VAR_TYPE` and the step/result codes equal the PLC
+  use protocol v3 and carry the start-sequence step/program/result, original program, completion latch, motion state and qualification mask; `VAR_TYPE` and the step/result codes equal the PLC
   DUTs. A PLC protocol or check change updates `docs/plc_project_snapshot/ISPSoft project.md`, and
-  SceneMachiningPreparation's plcReady and canResumeCalibration repeat the PLC's FB_RunSetVar Run and
+  ProbeRun's plcReady and canResume repeat the PLC's FB_RunSetVar Run and
   Resume checks; change both sides together. The PLC panel never drives module 1 outputs and starts no
   program. Start Scan admits the commissioned program 2 route. Start Calibration requires the prepared measured combined program 1 job.
+  Start, Resume and spindle ON carry the GUI's PLC state stamp through queued dispatch. Inhibit retires the queue. An active program renews PLC supervision through owner-tagged SNAPSHOTs. Program 3 qualifies on mask 0x10. Tagged spindle writes affect only Y2.0. Each transition requires a matched WRITE_IO reply and a later owned SNAPSHOT with the requested output. An untagged retry restores visibility. Only a new qualified Start admits motion after supervised recovery from a local trip.
   The PC clears the latched robotProgramState to Unknown when AUT EXT, APPL_RUN and PRO_ACT are all off.
   A SNAPSHOT timeout or matched error marks PLC I/O stale and queues one immediate SNAPSHOT with a new
   transaction ID and the same 1 s reply timeout. A valid I/O change frame or matched SNAPSHOT success
   restores freshness and resets the retry allowance. A second failure without intervening valid I/O
-  disconnects the PLC. Both Start actions and Resume require current I/O. SET_VAR commands are never retried.
-- RSI: valid `scan_` and `calibration_` profile tables enter Prepared on installation.
+  disconnects the PLC. All Start actions and probe Resume require current I/O. SET_VAR commands are never retried.
+- RSI: the typed sampled job selects the operation. Calibration and Scan profile tables and Chamfer stream zero enter Prepared on installation. Program 3 requires its matching execution and commissioned route. Test LIN uses the standalone legacy packet contract.
   A malformed payload clears the installed ID and enters Revoked. A Start-high request in Prepared
-  or Revoked receives zero corrections, Stop 1 and Result 0. Only permission for the installed ID on a
+  or Revoked receives zero corrections and Result 0. Stop is 1 unless a machining Result may already be held. In that case inhibit motion and wait for a fresh zero echo before the failure Stop. Only permission for the installed ID on a
   bound socket can admit a prepared table. Bind this permission to the recorder's execution UUID.
   Combined calibration preparation grants no permission.
   With permission, `RsiDevice` evaluates `profiles[TouchIndex - 1]` from the first Start = 1
   request after Idle; a Start = 1 request with another TouchIndex while not Idle first ends the run
-  as Start = 0 does (consecutive searches may send no Start = 0 packet). `decodeRequest` reads a
-  missing TouchIndex or `not linked:<n>` (an unconnected ETHERNET input) as 0, a decimal integer as
-  the index and any other text as an invalid packet; `Touch` is on only for "1" and `AIPos` gives the
-  angles, neither invalidates a packet. Once per search (reset by every Start = 0 packet and by a new
-  table) the oldest pending packet with Start 1, Touch 1, angles and TouchIndex > 0 is emitted as
+  as Start = 0 does (consecutive searches may send no Start = 0 packet). Shared live packets require one numeric Operation equal to the installed and PLC-admitted job, a positive index for a probe or zero for Chamfer, and one binary Touch. Invalid fields during an admitted Search revoke permission. Only a numbered Search with Start high, Touch high and six finite actual axes emits
   `touchDetected(diagnosticId, attempt, detection)` after the send attempt and capture bookkeeping.
   For numbered jobs snapshot the detecting request's IPOC, joints, touch-local progress and preceding
   commanded interval before processing any later request. Only a full cruise interval on consecutive
   IPOCs with a known preceding write qualifies. Preserve unqualified observations on failure. `RsiDevice` stores
   accepted-peer requests under the installed table, including unanswered ones, up to each buffer's
-  limits. `captureReady` passes a capture to the recorder. Chamfer Sampling only writes a sampled record in either socket state.
+  limits. `captureReady` passes a capture to the recorder. An installed Chamfer table stays in Prepared until the PLC acknowledges the running program and the matching attempt receives motion permission.
   Test LIN and numbered probe jobs retain their table and capture lifetimes. Protocol details are in
-  `controller/krl/rsi/chamfer/RSI_Chamfer_Hole_CONTRACT.md` ("PC behavior") and
+  `controller/krl/rsi/chamfer/RSI_Chamfer_CONTRACT.md` ("PC behavior") and
   `controller/krl/rsi/calibration/RSI_Probe_Calibration_CONTRACT.md`.
 
 ## Geometry and scene
@@ -345,7 +342,7 @@ producer/consumer; for OCCT adapters or robot presentation also Viewport and CAD
   A placement-only change preserves Refine Job definitions on the same CAD and removes dependent paths.
 - External STEP instances use independent UUID keys in the same placement store. An unavailable saved
   revision retains its selectable row and observations for explicit reimport. A new CAD revision requires
-  face reassociation. Geometry uses the same planar Scan Path, acquisition and Reassign operations as EG22.
+  face reassociation. The saved STEP model revision includes the raw file digest, OCCT import convention and native topology. Compare live bytes against the import's raw file digest. Geometry uses the same planar Scan Path, acquisition and Reassign operations as EG22.
   Reassign compares the sampled instance's accepted record under the placement-store lock. Locate
   opens the retained rough input after a precise placement. Calibration hides external solids with the other geometry.
 - WorkspaceController owns either the whole-object IDs or a native CAD-edge binding. An edge binds its
@@ -357,7 +354,7 @@ producer/consumer; for OCCT adapters or robot presentation also Viewport and CAD
   Machining receives the edge binding alongside the ordinary input ID. Saved straight paths pin the binding,
   native end and face data, placement record, measured ER and manual TCP with the numerical motion.
   The two native face indices in increasing order define the unflipped tool-axis sign. A saved straight
-  motion requires its original instance, file digest, imported topology revision, accepted placement
+  motion requires its original instance, file digest, imported topology revision, accepted measured Precise placement
   record and BASE transform. Regeneration after a placement change copies the binding with the current
   accepted transform and resolves the original native index on the verified solid. A changed CAD file
   or topology requires a fresh edge selection.
@@ -508,7 +505,7 @@ Apply Geometry and scene to numerical changes.
   sphere exit to the first gauge entry in Dry Run. Calibration RSI Sampling automatically saves the combined plan in the configured records directory
   for synthetic and measured placements. The sampled inputs retain the measuring setup, accepted SPH25 placement
   and EG22 pose, placement revision, observation digest and CAD revision. Replacing either fixture or the measuring TCP invalidates the combined path.
-- RSI: before edits read controller/krl/rsi/chamfer/RSI_Chamfer_Hole_CONTRACT.md (frames, signals, PC
+- RSI: before edits read controller/krl/rsi/chamfer/RSI_Chamfer_CONTRACT.md (frames, signals, PC
   behavior, offset reconstruction, diagnostics, shared_data.txt and the KRL reader) and, for
   calibration, controller/krl/rsi/calibration/RSI_Probe_Calibration_CONTRACT.md (job file, search
   streams, KRL flow, record files), then chamferrsistream, probersistream, scenemachiningpreparation
@@ -519,20 +516,19 @@ Apply Geometry and scene to numerical changes.
     map), never from interpolated stored poses. The chord bound relies on every saved central Generate
     interval being ≥ 4 ms. Keep composed TCP feedback separate from FK residual checking.
   - ChamferMotion::create rejects transfer speed above $VEL_MA.CP and acceleration above
-    cartesianAcceleration; KRL does not repeat these checks and the controller enforces its live
-    limits when KRL assigns $VEL.CP/$ACC.CP before PTP PsIn.
+    cartesianAcceleration. The Chamfer reader checks both positive values against the live KRL limits before the first HOME.
   - Chamfer Sampling pins the selected path ID, saved motion, CAD binding and accepted placement record.
     At admission and before archive publication check selection, motion identity, tool/model revision and preview readiness.
     For straight paths compare the bound instance, topology, current CAD file digest and accepted placement, including the on-disk record.
     Retain the first source error during Sampling even if the operator restores the selection. A saved hole supplies its own ellipse and cylinder.
     Archive the analytical plan, exact v3 job bytes and their SHA-256. Classify each of the four rounded targets using its saved joints.
     Generate captures the full ER-in-flange and TCP-in-ER transforms for both geometries. The archive writer reads that pair from the motion.
-    The live owner, files, correction table, recorder and Scan watches follow their own lifecycle.
+    Internal and disconnected samples retain the idle live job. External promotion requires continuous eligibility from admission and current idle PLC/RSI feedback. After archive success recheck the selected source and ownership, retire the old table on ControlIO, remove obsolete files, atomically write the archived bytes, arm the record and queue its checked stream. A lost connection, invalid source or missing installation confirmation retires the idle job. An active attempt retains its files and recorder through release.
   - Deliver the live job ID and its corrections together through the queued main.cpp connection.
-    Test LIN supplies one stream at index 0. Calibration and Scan supply one validated profile per touch.
+    External Chamfer and Test LIN each supply one stream at index 0. Calibration and Scan supply one validated profile per touch.
     Empty containers and an empty ID clear the installed job.
-  - At most one live table and its job file are held. Preparing test LIN, Calibration or Scan first removes obsolete
-    shared_data.txt and probe job files and sends an empty table after the previous controller job is released. A removed,
+  - At most one live table and its job file are held. Preparing test LIN, Calibration or Scan first clears the released table
+    and removes obsolete shared_data.txt and probe job files. A removed,
     incompatible or regenerated source path drops its table and file. A job file that cannot be removed
     is shown as the preparation error and stops that Sampling or test LIN request before sampling or
     installing a stream. Startup, invalidation and shutdown report cleanup failures. Each sampling
@@ -558,6 +554,7 @@ Apply Geometry and scene to numerical changes.
     regenerated paths on the measured built-in EG22 with the commissioned CAD digest and three G2 planar Scan passes
     at a search feed of 1 mm/s. Each path must match its current Refine Job UUID and revision. The historical job
     UUID, revision, touch count and command count describe the commissioning run only.
+    For external Scan, check the on-disk primary and compare the regenerated native contacts with the saved motion at Sampling, including cell order and exclusions. BlankHoles Start and Resume require its bound STEP and native revision, current EG22 G2 compensation, and a qualified measured mounting and tool. Check native face regions, BASE travel through overtravel and face transfers, and HOME joint ranges against that qualification. An absent qualification or out-of-range route keeps physical admission closed. Resume also requires evidence for that mounting.
     Installing a scan table grants no correction permission. ControlIO requires the admitted job ID and
     acknowledged program 2. Passive STOP freezes commanded progress and remaining settle entries.
     Acknowledged Resume restarts the remaining distance from zero speed on the same touch and execution. Abort or invalidation revokes permission
@@ -567,8 +564,7 @@ Apply Geometry and scene to numerical changes.
     capture closure with no pending Start/Resume, connected idle RSI, step IDLE, APPL_RUN off and program state
     neither Running nor Interrupted. Outside AUT EXT, PRO_ACT must also be off. Both Sampling actions use the
     same controller availability checks in either mode. Start Scan additionally requires plcReady().
-    Both numbered jobs write their sampled ID to scan_in_progress. Startup retains ownership for existing Scan markers
-    and Calibration markers until idle recovery. See the scan module contract
+    The owner writes operation, sampled job ID and execution UUID to scan_in_progress. Startup recognizes older job-ID-only probe markers. Only identified probes use automatic idle recovery and passive Resume. An identified Chamfer requires explicit release with fresh idle feedback, Y2.0 off and CELL requesting a program at HOME. An unknown marker retains ownership. See the scan module contract
     for recovery and the completion levels at X1.1.
     At capture closure, resolve each detected touch through the installed job's in-memory SEARCH
     table. The sampler uses the same command, pass and local touch numbers for plan.csv. Reconstruct
@@ -609,7 +605,7 @@ Apply Geometry and scene to numerical changes.
     uses prepareTestLin, which drops any held stream and job file like a new request and queues 25000
     increments of +0.004 mm WORLD X plus 50 zeros with a `test_lin_` ID through the same link; a later
     probe or test LIN request, startup or shutdown drops it.
-  - ProbeRun owns the selected program 1 or 2 attempt and retains the sampled motion through final capture.
+  - ProbeRun owns one selected program, sampled job and execution UUID. Programs 1 and 2 retain the sampled probe motion through final capture. Program 3 uses the same marker, recorder, and PLC handover with spindle OFF and a completed RSI exchange. Program 3 cannot enter Resume or dispatch probe measurements.
     Start requires step IDLE, X1.0 and X1.7 on and X1.6 off. DeviceRunner::dataUpdated delivers the
     matched PLC reply and fresh I/O. After observing the requested program's non-idle start sequence,
     grant correction permission only with the reply accepted, APPL_RUN on, PGNO_REQ off and execution
@@ -617,7 +613,7 @@ Apply Geometry and scene to numerical changes.
     The recorder receives first-contact joint angles in order. Missing, restarted, skipped or non-finite
     detections fail acquisition. Program 1 terminal success requires a subsequent fresh frame with no
     pending command, running phase, Finished, PRO_ACT and PGNO_REQ on, APPL_RUN off, step IDLE and IN_HOME.
-    Only program 2 uses X1.1. Record the terminal PLC evidence before recovery can change it.
+    Both probe programs require the PLC's fresh X1.1 low/high latch for the original selected program, X1.1 high and PLC handover to ready. Resume preserves that identity and evidence. A failed session retains ownership while the PLC inhibit is latched. Record the terminal PLC evidence before recovery can change it.
     A failed start, disconnect, invalidation or leaving AUT EXT revokes permission and requests final capture.
     A failed attempt holds its job until capture closure and the same idle recovery conditions as Scan.
     Every released job requires fresh Sampling. resumeCalibration sends PLC
@@ -769,7 +765,7 @@ registration, module names or resources.
   playback runs without an error, or while Dry Run plays or pauses with the chamfer editor open;
   otherwise the calibration error or the reason Generate is unavailable. The open chamfer editor reports its
   Generate errors, path incompatibility or invalid fields in this label. With the editor closed, Machining shows
-  the Chamfer archive folder, job ID and sample summary or a sampling error.
+  the Chamfer archive folder, job ID and archive or installation status. Start Machining availability reads the cached path status, installed operation/ID and current PLC readiness. Installation confirmation and Start check the current source and live file digest. The same toolbar slot handles functional stop, explicit release and archive retry.
   A live preparation diagnostic remains visible. The fixed, elided label exposes its full text on hover.
   When connected, the label also shows the controller state. WorkspaceController signals an effective measuring workspace change before switching the displayed tool.
 - Keep selected input, captured Generate source and active playback separate; UI drafts, focus, panel

@@ -17,19 +17,6 @@
 // Session record folders (docs/code context/RECORDS_FORMAT.md): the values one folder needs and
 // the worker operation that writes it.
 
-enum class SessionKind { Calibration, Chamfer, TestLin, Scan };
-
-struct ProbeAttempt
-{
-  SessionKind kind = SessionKind::Calibration;
-  QString jobId;
-  QUuid executionId;
-  bool operator==(const ProbeAttempt& other) const
-  {
-    return executionId == other.executionId && kind == other.kind && jobId == other.jobId;
-  }
-};
-
 struct RecordFile
 {
   QString name;
@@ -59,6 +46,7 @@ struct SessionRecord
 };
 
 inline const QByteArray TouchColumns = "touch;a1_deg;a2_deg;a3_deg;a4_deg;a5_deg;a6_deg;ipoc;detection_phase;progress_mm";
+QString saveJobFile(const QString& path, const QByteArray& contents);
 QString recordFrameRow(const V6d& coordinates);
 QByteArray recordTouchRow(const ProbeTouchDetection& detection);
 

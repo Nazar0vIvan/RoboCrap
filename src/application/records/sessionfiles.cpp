@@ -17,11 +17,12 @@ namespace {
 const QByteArray RsiHeader =
     "t_s;ipoc;start;result;touch_index;touch;delay;rist_x_mm;rist_y_mm;rist_z_mm;rist_a_deg;rist_b_deg;rist_c_deg;"
     "a1_deg;a2_deg;a3_deg;a4_deg;a5_deg;a6_deg;stream_index;corr_x_mm;corr_y_mm;corr_z_mm;corr_a_deg;corr_b_deg;"
-    "corr_c_deg;stop;reply_result;write_ok;reply_phase;progress_mm;restart;detection_phase;xml_base64\n";
+    "corr_c_deg;stop;reply_result;write_ok;reply_phase;progress_mm;restart;detection_phase;xml_base64;operation;machining_phase;phase_deadline_s\n";
 const QByteArray TimingHeader = "ipoc;t_s;entry_us;sleep_us;wake_us;prev_done_us;reply_us;write_us;write_bytes\n";
 const QByteArray PlcHeader =
     "t_s;event;x1_0_aut_ext;x1_2_peri_rdy;x1_3_stopmess;x1_4_pro_act;x1_5_pgno_req;x1_6_appl_run;x1_7_in_home;"
-    "y1_0_ext_start;y1_1_drives_on;y1_2_conf_mess;y1_3_pgno0;y1_4_pgno1;y1_7_probe;y2_0_spindle;step;program;result\n";
+    "y1_0_ext_start;y1_1_drives_on;y1_2_conf_mess;y1_3_pgno0;y1_4_pgno1;y1_7_probe;y2_0_spindle;step;program;result;"
+    "x1_1_completion;y1_5_permission;selected_program;completion;motion_state;qualified_programs\n";
 
 // Request columns ipoc ... a6_deg of rsi.csv: element text or Element.Attribute of the request XML.
 constexpr const char* RequestColumns[] = {
@@ -30,8 +31,7 @@ constexpr const char* RequestColumns[] = {
     "AIPos.A1", "AIPos.A2", "AIPos.A3", "AIPos.A4", "AIPos.A5", "AIPos.A6"};
 constexpr int ReplyColumnCount = 13; // stream_index through restart.
 
-// PLC terminals of plc.csv: X1.1 is unassigned; Y1.7 is the PLC's copy of the probe input X2.0 to $IN[8];
-// Y1.5, Y1.6 and Y2.1 ... Y2.7 are not part of the robot run.
+// Preserve the original column order; M2 evidence follows result.
 constexpr int X1Bits[] = {0, 2, 3, 4, 5, 6, 7};
 constexpr int Y1Bits[] = {0, 1, 2, 3, 4, 7};
 // PLC E_RSTEP and E_RRESULT codes.
@@ -122,6 +122,9 @@ RsiTables rsiTables(const QVector<RsiCapture>& captures, qint64 startNs)
       row += replyColumns(record);
       row.append(record.detectionPhase ? searchPhaseName(*record.detectionPhase) : "");
       row.append(values.isEmpty() ? xml.toBase64() : QByteArray());
+      row.append(values.value(QStringLiteral("Operation")).toUtf8());
+      row.append(record.machiningPhase ? record.machiningPhase : "");
+      row.append(record.deadlineNs >= 0 ? seconds(record.deadlineNs, startNs) : QByteArray{});
       tables.rsi += row.join(';') + '\n';
       tables.timing += timingRow(record, row.at(1), time);
       const int delay = values.value(QStringLiteral("Delay.D")).toInt();
@@ -157,7 +160,9 @@ QByteArray plcCsv(const QVector<PlcIoRecord>& rows, qint64 startNs)
     for (const int bit : X1Bits) cells.append(bitCell(row.x1, bit));
     for (const int bit : Y1Bits) cells.append(bitCell(row.y1, bit));
     cells << bitCell(row.y2, 0) << codeName(row.step, StepNames) << QByteArray::number(row.program)
-          << codeName(row.result, ResultNames);
+          << codeName(row.result, ResultNames) << bitCell(row.x1, 1) << bitCell(row.y1, 5)
+          << QByteArray::number(row.selected) << QByteArray::number(row.completion) << QByteArray::number(row.motionState)
+          << QByteArray::number(row.qualifiedPrograms);
     contents += cells.join(';') + '\n';
   }
   return contents;
@@ -206,6 +211,16 @@ QJsonArray recordArray(const double* values, qsizetype count)
   QJsonArray array;
   for (qsizetype index = 0; index < count; ++index) array.append(recordNumber(values[index]));
   return array;
+}
+
+QString saveJobFile(const QString& path, const QByteArray& contents)
+{
+  const QString folder = QFileInfo(path).path();
+  if (!QDir().mkpath(folder)) return QObject::tr("Cannot create %1.").arg(folder);
+  QSaveFile file(path);
+  if (!file.open(QIODevice::WriteOnly) || file.write(contents) != contents.size() || !file.commit())
+    return QObject::tr("Cannot save %1: %2").arg(path, file.errorString());
+  return {};
 }
 
 RecordWriteResult writeSessionFolder(SessionRecord record)

@@ -70,6 +70,9 @@ public:
   };
   Q_ENUM(VAR_TYPE)
 
+  // RobotIo motion ownership in the matched version-2 PLC project.
+  enum MotionState { Locked, Ready, Owned, ResumeQualified, Tripped };
+
   enum CHG_TYPE : quint8 { // D
     IOs        = 0xD0  // IO bytes and the start-sequence step/program/result
   };
@@ -84,7 +87,7 @@ public:
 
   struct Header {
     quint16 magic = 0xAA55;
-    quint8  ver = 0x01;
+    quint8  ver = VER;
     quint8  type;
     quint8  tid;
     quint8  len;
@@ -118,12 +121,11 @@ private:
   static bool isValidVar(quint8 var);
 
   static QVariantList byteToBits(quint8 value);
-  // The 7 state bytes of the SNAPSHOT reply and the IOs change frame: x1, y1, x2, y2 bits,
-  // robotStep, robotProgram, robotResult.
+  // The common state bytes of SNAPSHOT and IOs.
   static QVariantMap ioState(const QByteArray& bytes);
 
   static constexpr quint16 MAGIC = 0xAA55;
-  static constexpr quint8  VER   = 0x01;
+  static constexpr quint8  VER   = 0x03;
   static constexpr int HEADER_SIZE = 6; // bytes actually written
 
 };

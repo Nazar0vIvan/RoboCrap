@@ -151,11 +151,19 @@ QString SceneMachining::edgeName() const
   return tr("%1 · Edge %2").arg(object ? object->name() : m_edge->workpieceId).arg(m_edge->index);
 }
 
+QString SceneMachining::placementError(quint32 target) const
+{
+  const auto* mount = m_placement ? m_placement->mount(target) : nullptr;
+  if (!mount) return tr("The source workpiece was removed.");
+  if (!mount->refined || mount->source != QStringLiteral("measured"))
+    return tr("Machining requires a measured Precise placement for this workpiece.");
+  return m_placement->recordError(target);
+}
+
 QString SceneMachining::admitStraightEdge()
 {
-  const auto* mount = m_placement ? m_placement->mount(m_edge->target) : nullptr;
-  if (!mount) return tr("The source workpiece was removed.");
-  if (const auto error = m_placement->recordError(m_edge->target); !error.isEmpty()) return error;
+  if (const auto error = placementError(m_edge->target); !error.isEmpty()) return error;
+  const auto* mount = m_placement->mount(m_edge->target);
   auto* viewport = m_scene->viewport();
   if (!viewport) return tr("Workpiece CAD is unavailable.");
   auto binding = m_edge;
@@ -444,9 +452,8 @@ void SceneMachining::updateSourceWatches()
 
 QString SceneMachining::straightSourceError(const RoboCrap3D::DrawingEdge& edge, const QJsonObject& placement) const
 {
-  const auto* mount = m_placement ? m_placement->mount(edge.target) : nullptr;
-  if (!mount) return tr("The source workpiece was removed.");
-  if (const auto error = m_placement->recordError(edge.target); !error.isEmpty()) return error;
+  if (const auto error = placementError(edge.target); !error.isEmpty()) return error;
+  const auto* mount = m_placement->mount(edge.target);
   if (!m_scene->viewport()) return tr("Workpiece CAD is unavailable.");
   if (const auto error = m_scene->viewport()->chamferBindingError(edge); !error.isEmpty()) return error;
   if (mount->workpieceInBase != edge.modelInBase || (!placement.isEmpty() && mount->placementRecord != placement))
@@ -473,8 +480,8 @@ QString SceneMachining::compatibilityError(const SceneMachiningData& data) const
 {
   if (data.robotSetupRevision != m_revision) return tr("Robot model or TCP changed. Regenerate this trajectory.");
   if (!m_playback->robotAvailable()) return tr("Robot preview is not ready.");
-  if (!data.motion->parameters().straight) return {};
-  if (!data.cadEdge || data.placementRecord.isEmpty()) return tr("The saved straight path has no accepted CAD binding or placement.");
+  if (!data.cadEdge && data.placementRecord.isEmpty() && !data.motion->parameters().straight) return {};
+  if (!data.cadEdge || data.placementRecord.isEmpty()) return tr("The saved path has no complete CAD binding and placement.");
   return straightSourceError(*data.cadEdge, data.placementRecord);
 }
 

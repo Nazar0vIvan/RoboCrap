@@ -8,6 +8,7 @@ DECL INT Last
 DECL INT SearchResult
 DECL E6POS SearchStart
 
+$OUT[2]=FALSE
 ;FOLD INI;%{PE}
   ;FOLD BASISTECH INI
     GLOBAL INTERRUPT DECL 3 WHEN $STOPMESS==TRUE DO IR_STOPM ( )
@@ -21,12 +22,13 @@ DECL E6POS SearchStart
 ;ENDFOLD (INI)
 
 $ADVANCE=0
-$SEN_PINT[1]=0
-$SEN_PINT[2]=0
-$SEN_PINT[3]=0
 IF RSI_RESET()<>RSIOK THEN
    RETURN
 ENDIF
+$SEN_PINT[1]=0
+$SEN_PINT[2]=0
+$SEN_PINT[3]=0
+$SEN_PINT[4]=1
 
 ; PTP HOME at the operating-mode velocity of INIT_PTP_VEL, which also serves every later PTP
 ; (no inline form: its Vel would overwrite that velocity).
@@ -50,7 +52,7 @@ PTP  XHOME
    FOR Step=1 TO 6
       $ACC_AXIS[Step]=20
    ENDFOR
-   IF RSI_CREATE("RSI_Probe_Calibration.rsi")<>RSIOK THEN
+   IF RSI_CREATE("RSI_Motion.rsi")<>RSIOK THEN
       RETURN
    ENDIF
 
@@ -71,7 +73,7 @@ PTP  XHOME
          IF $IN[8] THEN
             RETURN
          ENDIF
-         SearchResult=PROBE_SEARCH(StepTouch[Step])
+         SearchResult=PROBE_SEARCH(StepTouch[Step],1)
          IF SearchResult<>1 THEN
             IF SearchResult==0 THEN
                LIN SearchStart
@@ -85,29 +87,46 @@ PTP  XHOME
    IF StepKind[Last]==4 THEN
       LIN SearchStart
    ENDIF
+   IF (Last==StepCount) AND (StepKind[Last]==5) THEN
+      WAIT SEC 0
+      $OUT[2]=TRUE
+   ENDIF
 END
 
-GLOBAL DEFFCT INT PROBE_SEARCH(Touch:IN)
-   DECL INT Touch
-   DECL BOOL Touched
+GLOBAL DEFFCT INT PROBE_SEARCH(Touch:IN,Operation:IN)
+   DECL INT Touch, Operation
+   DECL INT Outcome
 
+   IF ((Operation<>1) AND (Operation<>2)) OR ($SEN_PINT[4]<>Operation) OR (Touch<1) THEN
+      RETURN -1
+   ENDIF
+   $SEN_PINT[2]=0
    $SEN_PINT[3]=Touch
    IF RSI_ON(#RELATIVE)<>RSIOK THEN
       RETURN -1
    ENDIF
 
    WAIT SEC 0.012
-   $SEN_PINT[1]=1
-   RSI_MOVECORR()
-   Touched=$IN[8]
-   $SEN_PINT[1]=0
+   Outcome=-1
+   IF (NOT $IN[8]) AND ($SEN_PINT[4]==Operation) AND ($SEN_PINT[3]==Touch) THEN
+      $SEN_PINT[1]=1
+      RSI_MOVECORR()
+      IF $IN[8] THEN
+         Outcome=1
+      ELSE
+         IF $SEN_PINT[2]==1 THEN
+            Outcome=0
+         ENDIF
+      ENDIF
+      $SEN_PINT[1]=0
+   ENDIF
    IF RSI_OFF()<>RSIOK THEN
       RETURN -1
    ENDIF
-   IF Touched THEN
-      RETURN 1
+   IF ($SEN_PINT[4]<>Operation) OR ($SEN_PINT[3]<>Touch) THEN
+      RETURN -1
    ENDIF
-   RETURN 0
+   RETURN Outcome
 ENDFCT
 
 DEFFCT BOOL READ_JOB()
@@ -132,14 +151,14 @@ DEFFCT BOOL READ_JOB()
       RETURN FALSE
    ENDIF
    CWRITE($FCT_CALL,State,Mode,"krl_fscanf",File,"%d",Version)
-   Ok=(State.RET1==#DATA_OK) AND (Version==1)
+   Ok=(State.RET1==#DATA_OK) AND (State.HITS==1) AND (Version==1)
    ToolFrame=READ_FRAME(File,Ok)
    CWRITE($FCT_CALL,State,Mode,"krl_fscanf",File,"%f",TransferVelocity)
-   Ok=Ok AND (State.RET1==#DATA_OK)
+   Ok=Ok AND (State.RET1==#DATA_OK) AND (State.HITS==1)
    CWRITE($FCT_CALL,State,Mode,"krl_fscanf",File,"%f",TransferAcceleration)
-   Ok=Ok AND (State.RET1==#DATA_OK)
+   Ok=Ok AND (State.RET1==#DATA_OK) AND (State.HITS==1)
    CWRITE($FCT_CALL,State,Mode,"krl_fscanf",File,"%d",StepCount)
-   Ok=Ok AND (State.RET1==#DATA_OK) AND (StepCount>=1) AND (StepCount<=600)
+   Ok=Ok AND (State.RET1==#DATA_OK) AND (State.HITS==1) AND (StepCount>=1) AND (StepCount<=600)
    Step=1
    NextTouch=1
    WHILE Ok AND (Step<=StepCount)
@@ -147,7 +166,7 @@ DEFFCT BOOL READ_JOB()
       StepKind[Step]=0
       StepTouch[Step]=-1
       CWRITE($FCT_CALL,State,Mode,"krl_fscanf",File,"%d;%d",StepKind[Step],StepTouch[Step])
-      Ok=(State.RET1==#DATA_OK) AND (StepKind[Step]>=1) AND (StepKind[Step]<=5)
+      Ok=(State.RET1==#DATA_OK) AND (State.HITS==2) AND (StepKind[Step]>=1) AND (StepKind[Step]<=5)
       IF Step==StepCount THEN
          Ok=Ok AND (StepKind[Step]==5)
       ELSE

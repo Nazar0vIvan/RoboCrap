@@ -6,6 +6,7 @@
 #include <QByteArray>
 #include <QHash>
 #include <QQueue>
+#include <QUuid>
 #include <QVariantList>
 
 class QTcpSocket;
@@ -22,6 +23,10 @@ struct PlcIoRecord
   int step = 0; // PLC E_RSTEP code.
   int program = 0;
   int result = 0; // PLC E_RRESULT code.
+  int selected = 0;
+  int completion = 0;
+  int motionState = 0;
+  int qualifiedPrograms = 0;
 };
 
 class PlcDevice : public AbstractDevice
@@ -36,9 +41,16 @@ public:
   Q_INVOKABLE void disconnectDevice();
   Q_INVOKABLE void setOutput(const QVariantMap& args);
   Q_INVOKABLE void runRobotProgram(const QVariantMap& args);
-  Q_INVOKABLE void resumeRobot();
+  Q_INVOKABLE void commandSpindle(const QVariantMap& args);
+  Q_INVOKABLE void resumeRobot(const QVariantMap& args);
+  Q_INVOKABLE void inhibitRobot();
+  Q_INVOKABLE void serviceRobot(const QVariantMap& args);
+
+public slots:
+  void flushRecords(const QString& jobId, const QUuid& executionId);
 
 signals:
+  void captureDrained(const QString& jobId, const QUuid& executionId, qint64 endNs);
   // Every logged change and event, for the session records; no file is written here.
   void ioRecorded(const PlcIoRecord& record);
 
@@ -78,6 +90,9 @@ private:
   QTimer* m_heartbeat = nullptr;
   // Last logged x1/y1/y2 bits and robot step/program/result: every record shows the full state.
   QVariantMap m_logged;
+  QUuid m_executionId;
+  QString m_jobId;
+  QPair<QString, QUuid> m_drain;
 
   std::optional<SocketEndpoints> m_endpoints; // With a peer port; never cleared after the first valid set.
 
@@ -86,5 +101,6 @@ private:
   QHash<quint8, QVariantMap> m_pend;
   quint8 m_nextTid = 1;
   bool m_snapshotRetry = false;
+  qint64 m_serviceTick = 0; // One GUI response to this connection's latest heartbeat.
   ProgramState m_programState = ProgramState::Unknown;
 };

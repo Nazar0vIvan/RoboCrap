@@ -16,6 +16,7 @@
       <ELEMENT TAG="Result" TYPE="LONG" INDX="2" />
       <ELEMENT TAG="TouchIndex" TYPE="LONG" INDX="3" />
       <ELEMENT TAG="Touch" TYPE="BOOL" INDX="4" />
+      <ELEMENT TAG="Operation" TYPE="LONG" INDX="5" />
     </ELEMENTS>
   </SEND>
   <RECEIVE>

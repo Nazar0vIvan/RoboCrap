@@ -61,6 +61,7 @@ int main(int argc, char* argv[])
   qRegisterMetaType<V6d>("V6d");
   qRegisterMetaType<QVector<ProbeSearchProfile>>("QVector<ProbeSearchProfile>");
   qRegisterMetaType<ProbeTouchDetection>("ProbeTouchDetection");
+  qRegisterMetaType<ProbeAttempt>("ProbeAttempt");
   qRegisterMetaType<RsiCapture>("RsiCapture");
   qRegisterMetaType<PlcIoRecord>("PlcIoRecord");
 
@@ -100,19 +101,26 @@ int main(int argc, char* argv[])
                    Qt::QueuedConnection);
   QObject::connect(rsiDev, &RsiDevice::tableRetired, &recorder, &SessionRecorder::onTableRetired, Qt::QueuedConnection);
   QObject::connect(plcDev, &PlcDevice::ioRecorded, &recorder, &SessionRecorder::addPlcRecord, Qt::QueuedConnection);
+  QObject::connect(&recorder, &SessionRecorder::plcCaptureRequested, plcDev, &PlcDevice::flushRecords, Qt::QueuedConnection);
+  QObject::connect(plcDev, &PlcDevice::captureDrained, &recorder, &SessionRecorder::plcCaptureDrained, Qt::QueuedConnection);
   QObject::connect(&recorder, &SessionRecorder::captureRequested, rsiDev, &RsiDevice::flushCapture,
                    Qt::QueuedConnection);
 
   SceneMachiningPreparation preparation(&scene, &machining, &calibration);
   SceneMachiningPreparationQml::s_inst = &preparation;
   preparation.attachRecorder(&recorder);
+  // The outgoing table must be retired on ControlIO before publishing another KRL file.
+  QObject::connect(&preparation, &SceneMachiningPreparation::retireCorrections,
+                   rsiDev, &RsiDevice::clearCorrections, Qt::BlockingQueuedConnection);
   // Implicitly shared corrections and their log identifier cross to ControlIO together.
   QObject::connect(&preparation, &SceneMachiningPreparation::correctionsReady,
                    rsiDev, &RsiDevice::setCorrections, Qt::QueuedConnection);
   // PLC feedback owns run admission; ControlIO applies permission changes before returning.
   preparation.attachPlc(hub.device(QStringLiteral("plc")), hub.device(QStringLiteral("rsi")));
-  QObject::connect(&preparation, &SceneMachiningPreparation::scanPermission,
-                   rsiDev, &RsiDevice::permitScan, Qt::BlockingQueuedConnection);
+  QObject::connect(&recorder, &SessionRecorder::machiningCaptureRequested,
+                   rsiDev, &RsiDevice::armMachiningCapture, Qt::QueuedConnection);
+  QObject::connect(&preparation, &SceneMachiningPreparation::motionPermission,
+                   rsiDev, &RsiDevice::permitMotion, Qt::BlockingQueuedConnection);
   // Touches and the final capture share a GUI receiver, also during the recorder's shutdown drain.
   QObject::connect(rsiDev, &RsiDevice::touchDetected, &recorder, &SessionRecorder::probeTouch, Qt::QueuedConnection);
   QObject::connect(rsiDev, &RsiDevice::scanSearchFailed, &recorder, &SessionRecorder::scanSearchFailed, Qt::QueuedConnection);

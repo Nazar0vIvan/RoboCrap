@@ -2,7 +2,7 @@
 
 Hardware, design notes the code does not show, and open questions for new sessions. Paths are repository-relative; named functions and
 files are authoritative. Not repeated here: binding constraints ([AGENT_CONTRACTS.md](AGENT_CONTRACTS.md)),
-controller/PC protocols ([RSI_Chamfer_Hole_CONTRACT.md](../../controller/krl/rsi/chamfer/RSI_Chamfer_Hole_CONTRACT.md),
+controller/PC protocols ([RSI_Chamfer_CONTRACT.md](../../controller/krl/rsi/chamfer/RSI_Chamfer_CONTRACT.md),
 [RSI_Probe_Calibration_CONTRACT.md](../../controller/krl/rsi/calibration/RSI_Probe_Calibration_CONTRACT.md),
 [RSI_Probe_Check_CONTRACT.md](../../controller/krl/rsi/probe_check/RSI_Probe_Check_CONTRACT.md)) and operator
 procedures ([HARDWARE_SETUP.md](../hardware_context/HARDWARE_SETUP.md)). Unverified items are in §7; this document
@@ -159,7 +159,7 @@ AGENT_CONTRACTS.md. `old_imp/` is not built; `python/` holds analysis scripts.
   the PLC socket below its 10 s keep-alive; no request is sent at connect (the PLC never answered
   it) because the PLC sends an IO change frame on every new connection. The framing is defined by
   the PLC program (snapshot `docs/plc_project_snapshot/ISPSoft project.md`).
-- `RsiDevice` behavior: RSI_Chamfer_Hole_CONTRACT.md "PC behavior".
+- `RsiDevice` behavior: RSI_Chamfer_CONTRACT.md "PC behavior".
 - OCCT viewport: rendering is coalesced by a 0 ms single-shot `QTimer` on the GUI thread, except
   robot installation (`OccViewport::setRobot`), drawn immediately so the robot shows before
   `ready`. No render thread, no `QOpenGLContext`.
@@ -178,6 +178,8 @@ AGENT_CONTRACTS.md. `old_imp/` is not built; `python/` holds analysis scripts.
 | FTS save (`std::async`) | JSON write of a copied buffer | `FtsDevice` |
 | CAD (`QThread` subclasses) | Robot job (seven links, two tools) and `DrawingModel` jobs; reads serialized by a static mutex | `OccController` |
 
+- ProbeRun owns the selected operation, sampled job ID and recorder execution UUID on the GUI thread. Typed table installation queues to ControlIO. PLC selection, permission and the matched Start reply control the separate permission signal. ControlIO stamps ordinary and final capture chunks with the acquisition UUID. Test LIN retains its standalone capture lifecycle.
+- For program 3, ControlIO owns the 4 ms cursor, spindle wait phases and Result/Stop exchange. GeneralIO owns the tagged WRITE_IO and confirmation SNAPSHOT. The GUI correlates both with the active execution. SessionRecorder waits for a drain from each producer before publishing the terminal record.
 - On the GUI thread, SessionRecorder retains the completed probe acquisition for archive retry.
   SceneScan or SceneMachiningPreparation holds the corresponding fit. The writer returns the kind,
   job ID and execution UUID with its folder or error. The GUI requests the final ControlIO capture with the
@@ -190,9 +192,9 @@ AGENT_CONTRACTS.md. `old_imp/` is not built; `python/` holds analysis scripts.
 - A `SceneObject` is a `SceneModel` child; removal emits `objectRemoved`, then `deleteLater`.
 - Workers and the GUI share immutable `ChamferMotion`, `ProbeTouchMotion`, their aliased `TimedMotion` and
   `CadLoadResult` through `shared_ptr<const ...>`. The queued RSI installation carries the job ID with
-  stream-zero data for Test LIN or numbered Search profiles for probe jobs.
+  stream-zero data for Test LIN and External Chamfer or numbered Search profiles for probe jobs.
   A pending Chamfer archive owns its selected path ID and motion separately from an idle live job.
-  Its completion or rejection releases only the archive request. Shutdown joins and drops a pending result before live cleanup.
+  Only External promotion replaces the idle job after archive success. The GUI waits for retirement on ControlIO before changing live files. Shutdown joins and drops a pending result before live cleanup.
   ControlIO owns the attempt-bound Search cursor and commits movement or settle entries after successful
   writes. The recorder receives the first contact with its original IPOC and commanded interval
   before final capture closes acquisition.

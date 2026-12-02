@@ -17,8 +17,10 @@ ToolBar {
   property string samplingReason: ""
   property bool preparationAvailable: false
   property bool preparing: false
+  property bool machiningStartAvailable: false
   property bool scanAvailable: false
   signal scanRequested()
+  signal machiningRequested()
   property bool calibrationStartAvailable: false
   property bool calibrationResumeAvailable: false
   property bool playbackAvailable: false
@@ -70,6 +72,7 @@ ToolBar {
     property string unavailableReason: ""
     property bool available: false
     HoverHandler { id: hover }
+    readonly property bool hovered: hover.hovered
     ToolTip.visible: hover.hovered && !tool.available && tool.unavailableReason.length > 0
     ToolTip.text: tool.unavailableReason
     property bool preserveIconColors: false
@@ -367,11 +370,22 @@ ToolBar {
         }
 
         Tool {
-          text: root.measuring ? qsTr("Start Scan") : qsTr("Start Machining")
+          readonly property var preparation: App.MachiningPreparation
+          text: root.measuring ? qsTr("Start Scan")
+                               : preparation.canRecoverMachining ? qsTr("Release job")
+                               : preparation.machiningRunning ? qsTr("Stop machining")
+                               : preparation.machiningArchiveFailed ? qsTr("Retry archive") : qsTr("Start Machining")
+          reservedText: qsTr("Start Machining")
+          FontMetrics { id: executionFont; font: Fonts.caption }
+          implicitWidth: Math.max(100, executionFont.advanceWidth(qsTr("Start Machining")),
+                                  executionFont.advanceWidth(qsTr("Stop machining")), executionFont.advanceWidth(qsTr("Retry archive")),
+                                  executionFont.advanceWidth(qsTr("Release job")), executionFont.advanceWidth(qsTr("Start Scan"))) + 2 * Metrics.sp8
           iconSource: root.measuring ? "qrc:/icons/scan.svg" : "qrc:/icons/run.svg"
-          available: root.measuring && root.scanAvailable
-          unavailableReason: root.measuring ? App.MachiningPreparation.scanStartReason : ""
-          onTriggered: root.scanRequested()
+          available: root.measuring ? root.scanAvailable : preparation.canRecoverMachining || preparation.machiningRunning
+                     || preparation.machiningArchiveFailed || root.machiningStartAvailable
+          unavailableReason: root.measuring ? App.MachiningPreparation.scanStartReason
+                                            : hovered ? App.MachiningPreparation.machiningStartReason : ""
+          onTriggered: root.measuring ? root.scanRequested() : root.machiningRequested()
           preserveIconColors: true
         }
 

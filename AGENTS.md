@@ -136,7 +136,7 @@
 
 ## Scope and workflow
 
-- Machining covers generation and Dry Run of hole and straight external CAD-edge chamfers, archive-only nominal RSI Sampling for both geometries, and the v3 job export with independent PsIn/PsOut and v2 reader compatibility. Physical Chamfer execution belongs to stage 9 in AUT EXT. Tool calibration and force correction remain outside stages 7 and 8.
+- Workpiece-bound machining requires a current measured Precise placement. RSI Sampling archives both geometries. Internal holes stay offline. Eligible External straight edges can publish the archived v3 job with independent PsIn/PsOut and install one prepared stream. Preserve v2 reader compatibility. Physical Start belongs to stage 9 M6 in AUT EXT. Tool calibration and force correction remain outside stages 7 and 8.
 - Before behavior/API changes, read affected files/callers. For changed QML components/uses,
   inspect definitions and custom base types: properties, signals, default content and sizing.
 - Stay within the task; preserve unrelated edits/formatting. Reuse suitable project/Qt helpers;

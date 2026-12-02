@@ -2,10 +2,10 @@
 
 RoboCrap is a Windows desktop application for preparing and visually checking robotic edge
 machining with a KUKA KR 10 R1420 on a KR C4 controller (KSS 8.3, RobotSensorInterface (RSI) 3.3).
-Machining prepares hole chamfers and straight external CAD-edge chamfers for Dry Run and offline RSI Sampling.
+Machining prepares hole chamfers and straight external CAD-edge chamfers for Dry Run and RSI Sampling.
 Hardware and design notes are in [ARCHITECTURE.md](ARCHITECTURE.md), and
 the controller/PC protocol is in
-[RSI_Chamfer_Hole_CONTRACT.md](../../controller/krl/rsi/chamfer/RSI_Chamfer_Hole_CONTRACT.md).
+[RSI_Chamfer_CONTRACT.md](../../controller/krl/rsi/chamfer/RSI_Chamfer_CONTRACT.md).
 
 Terms used below: TCP is the tool center point. PTP is a synchronized joint motion to a target;
 LIN is a straight Cartesian motion; CIRC is a circular-arc Cartesian motion. PsIn and PsOut are
@@ -89,7 +89,7 @@ the entry and exit staging poses. For a hole, both origins lie at the same point
    Each lead has an axial clearance (mm) and an angular span (degrees of the ellipse parameter).
 
    For an external chamfer, pick a convex straight edge between two perpendicular planar faces on the mounted
-   workpiece and open *Generate Path*. In *External chamfer*, set one setback (mm) for both faces of the
+   workpiece with a measured Precise placement and open *Generate Path*. In *External chamfer*, set one setback (mm) for both faces of the
    fixed 45° bevel, each lead span (mm) and the outward staging clearance (mm). The two switches reverse
    travel and flip the tool axis independently. Generate checks both face strips and the bevel along the full edge.
 
@@ -113,8 +113,8 @@ the entry and exit staging poses. For a hole, both origins lie at the same point
    Select a compatible generated machining path with Dry Run stopped. With the RSI socket disconnected
    or connected and idle, *RSI Sampling* checks the central motion at 4 ms and accounts for 50 settling cycles.
    The status bar reports the archive folder. It contains `plan.csv`, the v3 `shared_data.txt` with
-   complete PsIn and PsOut poses, and `session.json` with the saved inputs and job digest. Sampling
-   only archives the Chamfer job. The repository KRL reader also accepts historical v2 hole jobs.
+   complete PsIn and PsOut poses, and `session.json` with the saved inputs and job digest. Internal jobs and disconnected samples end here.
+   With connected idle PLC and RSI feedback throughout an eligible External sample, the application publishes the archived bytes and reports the RSI table confirmation. Start Machining requires a matching commissioned workpiece and route, positive spin-up setting, qualified program 3 at HOME and spindle command off. The supplied qualification settings keep Start disabled. During an attempt the same slot offers Stop machining. After failure inspect the edge and use Release job once the cell returns to idle at HOME. Retry archive writes the captured attempt again. The KRL reader also accepts historical v2 hole jobs.
    See the [record format](RECORDS_FORMAT.md).
 
 ## Scope and status

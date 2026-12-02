@@ -1,4 +1,4 @@
-# RSI_Chamfer_Hole nominal run: controller/PC contract
+# RSI_Chamfer nominal run: controller/PC contract
 
 The application archives nominal hole and straight-edge jobs. The repository reader accepts job versions 2 and 3. The T1 exchange below describes historical operation.
 The KRL sequence is HOME, PTP PsIn, LIN LeadStart, lead-in / machining / lead-out
@@ -6,9 +6,9 @@ under RSI, LIN PsOut and HOME. Only completed RSI permits return. Force correcti
 
 The repository stores the SRC/DAT in `controller/krl/rsi/chamfer/`, the Ethernet configuration
 in `controller/rsi_config/` and the shared KRL helpers in `controller/krl/lib/`.
-- `RSI_Chamfer_Hole.src` and `RSI_Chamfer_Hole.dat`: the KRL program (module `RSI_Chamfer_Hole`)
+- `RSI_Chamfer.src` and `RSI_Chamfer.dat`: the KRL program (module `RSI_Chamfer`)
   with its local `READ_JOB()` file reader.
-- `RSI_Chamfer_Hole.rsi`, `RSI_Chamfer_Hole.rsi.xml` and `RSI_Chamfer_Hole.rsi.diagram`: the RSI Visual context, loaded by `RSI_CREATE("RSI_Chamfer_Hole.rsi")`. Copy these from the RSI Visual export; do not hand-edit them.
+- The M3 caller creates `RSI_Motion.rsi` with Operation 3 and TouchIndex 0. The historical Chamfer export supplies reference wiring. The [shared context instructions](../RSIVisual/RSI_Motion.md) specify the replacement and its offline export.
 - `RSI_EthernetConfig.xml`: the Ethernet configuration.
 - `REMOUNT_SHARE.src`, `READ_POS.src` and `READ_FRAME.src`:
   shared KRL helpers, installed as separate SRC files on the controller. The first routine of
@@ -33,7 +33,7 @@ ABC are Z-Y-X Euler angles in degrees. POSCORR1 uses RefCorrSys = World. Each re
 A/B/C offset defines a rotation in WORLD axes at the TCP. Compose its rotation matrix
 before the preceding TCP rotation matrix; do not add the offset to absolute TCP Euler angles.
 
-## Signals
+## Historical T1 signals
 
 ETHERNET1 exchanges these signals with the PC at 172.31.1.47:5555 (sensor type
 ImFree). The KR C4 RSI interface is 172.31.1.147/24 on the KLI, cabled directly to the PC's
@@ -70,7 +70,15 @@ runs in `#IPO_FAST` and `RSI_MOVECORR()` stops with `#RSIBRAKE`. There is no con
 `RSI_ON`/`RSI_OFF` act on all created containers, so any other RSI program on this controller
 must also start with `RSI_RESET()`.
 
-## PC behavior
+## Program 3 in AUT EXT
+
+CELL acknowledges binary PGNO 2 and calls `RSI_Chamfer`. The program clears normal completion at entry, checks the complete job before HOME, applies `INIT_PTP_VEL` after BAS for each HOME, and sets completion only after exact final HOME and `WAIT SEC 0`. The PC keeps Y2.0 off through the approach. Program 3 requires the installed External job, measured Precise placement, qualified PLC bit 4 and `settings/chamfer_execution.json` matching the workpiece ID, plan and shared-file digests. A positive commissioned `spin_up_s` belongs to that setup. The supplied settings leave qualification closed.
+
+At LeadStart, Start high with Operation 3, TouchIndex 0 and Result 0 requests spindle ON. Each tagged write needs its applied output reply and a subsequent owned PLC snapshot. Spin-up expiry requests another snapshot of ON before the first increment. During either transition the table index stays fixed. Complete UDP writes consume the archived increments and all settling zeros once. At the end, confirmed OFF precedes Result 1, a later Result 1 echo precedes Stop, and Start falling closes the exchange. A 3 s transition deadline and 1 s echo/exit deadline bound the waits. Missing or late cycles fail the attempt. After success may have reached the graph, failure inhibits motion and requires a fresh zero echo before a failure Stop. Program 3 has no Resume. An output image records the command to the H100. Installed spindle response, braking, loss and retreat require commissioning.
+
+## Historical stream-zero PC behavior
+
+M3 excludes Chamfer from the standalone Test LIN sender. An eligible External sample installs a typed Chamfer table in Prepared. The following handshake describes the archived T1 exchange.
 
 The controller sends one `<Rob>` packet per 4 ms cycle. The PC echoes the IPOC of the newest
 valid request read in each receive callback. A reply can miss the controller's deadline.
@@ -86,15 +94,14 @@ used zero while the PC had already advanced to the next correction.
 - **Then:** zero corrections with Result 1 and Stop 1, until Start returns to 0.
 - **Start = 1 without a stream:** zero corrections with Stop 1 and Result 0. RSI_MOVECORR ends, and KRL performs no return motion.
 
-Chamfer Sampling checks the nominal increments and discards the table after creating the record.
-The Sampling action sends zero table updates in either socket state. The live sender and its recorder retain their owners.
+Chamfer Sampling retains the checked nominal increments for eligible External promotion. Internal and disconnected samples leave the idle sender and its recorder in place.
 For an independently installed test LIN table, the first accepted Start = 1 request sends increments[0].
 Subsequent requests send successive increments. While empty, Start = 1 sends Stop 1 and Result 0.
 Before clearing/installing, the device discards requests already buffered in its socket without
 replying or advancing either stream; outgoing accepted-peer rows remain in the outgoing capture.
 It resets the learned UDP source port, learning it again from a
 subsequent valid request. Configured addresses and the bound socket remain available.
-These queued live updates reset the PC sender. The current Chamfer action only creates a local archive.
+A prepared Chamfer table without motion permission answers Start-high with zero correction, Stop 1 and Result 0.
 
 Offsets are written with six fixed decimal places. Initialize reconstruction from the
 six-decimal exported LeadStart XYZABC. Subtract the preceding reconstructed position from
@@ -138,7 +145,7 @@ Example request and reply (values illustrative):
 
 ## shared_data.txt
 
-Chamfer Sampling writes this file only in the archive. The KRL reader uses its own share. Before file access, `REMOUNT_SHARE()`
+Chamfer Sampling writes this file in the archive. Eligible External promotion atomically writes the same bytes to `C:/RoboCrapJobs/shared_data.txt` before queuing the checked stream at index zero. The KRL reader uses its own share. Before file access, `REMOUNT_SHARE()`
 closes all KRL files from both the robot and submit interpreters (`krl_fclose_all`, `-99`),
 removes `/RoboCrapJobs` and reconnects it to `//192.168.2.100/RoboCrapJobs` (KR C4 Windows
 interface 192.168.2.200) using the
@@ -174,17 +181,17 @@ READ_POS reads six REAL and two INT components into a POS initialized with S/T =
 #DATA_OK and S in 0-7 / T in 0-63 are required, so a truncated row fails. READ_FRAME
 reads ToolFrame's six components. In v3 READ_POS reads all eight fields for each target, including PsOut.
 In v2 PsOut copies PsIn XYZ, takes ABC from LeadEnd and reads its own S/T pair from row 5.
-Both CP rows require #DATA_OK.
+Both CP rows require #DATA_OK, one conversion, and a positive value within the corresponding live controller limit.
 All four motion targets are POS in DAT. The file is closed before READ_JOB returns,
 including after a wrong version; a failed `krl_fclose` also fails the job, and the next
-run's REMOUNT_SHARE closes any file left open. Every input failure returns after HOME and
+run's REMOUNT_SHARE closes any file left open. Every input failure returns before the initial HOME and
 before `RSI_CREATE`. `$VEL.CP`/`$ACC.CP` are assigned before PTP PsIn, so a controller
 limit violation also stops before PsIn. A matching app export, SRC/DAT and FILE_UTILS
 helpers are required together. S/T selects the configuration for PTP; LIN ignores these
 fields. No live configuration comparison before RSI_ON is required.
 
 Live-owner cleanup retires an obsolete shared job file at startup, live replacement, invalidation or shutdown,
-subject to the existing probe-run ownership and recovery rules. A pending Chamfer archive never requests that cleanup.
+subject to attempt ownership and recovery. Archive-only requests preserve the idle live job. Missing table confirmation or loss of idle device feedback revokes an idle External job and requires fresh Sampling.
 
 The operator confirmed on 2026-11-21 that the approach matched the preview and the robot retreated
 through PsOut and returned to HOME. The RSI capture covers only the streamed part of that run.

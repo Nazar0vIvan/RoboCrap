@@ -19,13 +19,14 @@ class SessionRecorder final : public QObject
 
 public:
   SessionRecorder();
+  bool acquisitionDrained(const QUuid& executionId) const { return executionId == m_plcDrain && executionId == m_rsiDrain; }
   // The job of the stream table just installed.
   void arm(const SessionJob& job);
   RecordWriteResult saveSampledPlan(const SessionJob& job) const;
   // The table was dropped; an open calibration session keeps its own copy of the job.
   void disarm();
-  // Opens an explicit probe session for the armed calibration or scan job.
-  void openCalibration();
+  // Claims the armed physical job and assigns its execution identity once.
+  std::optional<ProbeAttempt> openAttempt();
   const SessionJob* armedJob() const { return m_job ? &*m_job : nullptr; }
   QJsonObject sessionInputs() const { return m_session ? m_session->job.inputs : QJsonObject{}; }
   void failProbe(const QString& error);
@@ -35,17 +36,20 @@ public:
   void retryProbeArchive(const ProbeAttempt& attempt);
   void discardProbeArchive(const ProbeAttempt& attempt);
   // Ends the calibration session; it is written when RsiDevice has returned its remaining requests.
-  void closeCalibration(const QString& error);
+  void closeAttempt(const QString& error);
   // After DeviceHub::stopAll: takes the devices' last signals, writes a closing session, waits for every write.
   void shutdown();
 
 public slots:
   void addRsiCapture(const RsiCapture& capture);
   void onTableRetired(const QString& jobId, qint64 endNs);
+  void plcCaptureDrained(const QString& jobId, const QUuid& executionId, qint64 endNs);
   void addPlcRecord(const PlcIoRecord& record);
 
 signals:
   // RsiDevice::flushCapture: the remaining requests of the closing calibration session.
+  void machiningCaptureRequested(const ProbeAttempt& attempt);
+  void plcCaptureRequested(const QString& jobId, const QUuid& executionId);
   void captureRequested(const QString& jobId, const QUuid& executionId);
   void probeClosing(const QString& jobId, const QString& error);
   void probeClosed(const QString& jobId);
@@ -76,7 +80,7 @@ private:
   SessionRecord recordFor(const OpenSession& session, const QString& outcome) const;
   void writeSession(const OpenSession& session);
   // Writes the calibration session; note (a missing capture) is added to its error.
-  void writeCalibration(const QString& note);
+  void writeAttempt(const QString& note);
   void onTimer();
   // Prints the errors of finished writes, of all writes when wait is true, and drops them.
   void reportWrites(bool wait);
@@ -86,6 +90,8 @@ private:
   std::optional<OpenSession> m_session;
   QVector<PlcIoRecord> m_plcRows; // Keep the PLC state preceding the oldest outstanding capture.
   std::vector<std::future<RecordWriteResult>> m_writes;
-  std::optional<SessionRecord> m_probeArchive;
+  QHash<QUuid, SessionRecord> m_archives;
+  QUuid m_rsiDrain;
+  QUuid m_plcDrain;
   QTimer m_timer; // Capture wait of a closing session and finished writes.
 };

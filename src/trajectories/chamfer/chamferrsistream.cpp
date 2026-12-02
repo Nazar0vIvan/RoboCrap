@@ -4,7 +4,7 @@
 #include "../motion/tcpsolver.h"
 #include "geometry/utils.h"
 
-#include <QDateTime>
+#include <QUuid>
 #include <QStringList>
 
 #include <algorithm>
@@ -62,7 +62,7 @@ public:
     m_seed = kinematics.configuration(startJoints, kinematics.solveFK(startJoints));
     m_stream.duration = duration;
     m_stream.increments.reserve(count + RsiSettleCycles);
-    m_stream.diagnosticId = QDateTime::currentDateTimeUtc().toString(QStringLiteral("yyyyMMdd_HHmmss_zzz"));
+    m_stream.diagnosticId = QStringLiteral("chamfer_") + QUuid::createUuid().toString(QUuid::WithoutBraces);
     m_stream.plan = "time_s;target_x_mm;target_y_mm;target_z_mm;target_a_deg;target_b_deg;target_c_deg;"
                     "a1_deg;a2_deg;a3_deg;a4_deg;a5_deg;a6_deg;increment_x_mm;increment_y_mm;increment_z_mm;"
                     "increment_a_deg;increment_b_deg;increment_c_deg\n";

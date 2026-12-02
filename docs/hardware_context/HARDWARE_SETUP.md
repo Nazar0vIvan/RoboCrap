@@ -93,7 +93,7 @@ Automatic External connects the KR C4 to the Delta PLC through `$IN[1..5]` and `
 the user on the smartPAD, Configuration > Inputs/outputs > Automatic External, 2026-11-13; wiring in
 [ARCHITECTURE.md](../code%20context/ARCHITECTURE.md) §1; design and procedure in
 `plans/PLC_AUT_EXT_PROGRAM_START_EXECPLAN.md`). `$IN[1025]` is always TRUE and `$IN[1026]` always
-FALSE; outputs above 16 are not mapped to the EL2809. The wiring connects `$OUT[2]` to PLC X1.1. The last documented configuration had this output free. The scan source reserves it for completion. Confirm exclusive assignment and observed levels on the installed cell before physical use.
+FALSE; outputs above 16 are not mapped to the EL2809. The wiring connects `$OUT[2]` to PLC X1.1. The last documented configuration had this output free. Calibration, Scan and Chamfer reserve it for normal completion after final HOME. Confirm exclusive assignment and observed levels on the installed cell before physical use.
 Outputs 138 (`$PR_MODE`) and 139 (`$SS_MODE`) are taken by other machine-data signals; assigning them
 again causes KSS00251 "Signal allocation conflict". `$CHCK_MOVENA` is FALSE (`$OPTION.DAT`), so
 `$MOVE_ENABLE` on `$IN[1025]` does not block external start. The smartPAD screens with these values
@@ -121,7 +121,7 @@ updates that file and this table together.
 | | | | `$IN_HOME1` … `$IN_HOME5` | FALSE |
 
 In the repository's `controller/krl/autext/cell.src`, CASE 0 calls `RSI_Probe_Calibration` (PC program 1).
-CASE 1 calls `RSI_Probe_Scan` (PC program 2). Programs 3 and 4 remain placeholders. The installed
+CASE 1 calls `RSI_Probe_Scan` (PC program 2). CASE 2 calls `RSI_Chamfer` (PC program 3). Program 4 remains a placeholder. The installed
 program-2 selection, share access and RSI Visual routing require commissioning. Velocities are programmed, not reduced by the override:
 
 - CELL sets the program override `$OV_PRO` to 100 % before every program number (only reached in
@@ -139,6 +139,8 @@ program-2 selection, share access and RSI Visual routing require commissioning. 
 - A motion keeps the velocity planned by the advance run, so after an operating-mode change an
   interrupted program is restarted from CELL, not resumed: the PLC refuses RESUME
   (`ResumeBlocked`), and RoboCrap ends its calibration run as soon as AUT EXT is left.
+
+The separate M2 source proposes PLC Y1.5 through EL1809 channel 6 to KUKA `$IN[6]` for `$MOVE_ENABLE`. The table above records the last inspected mapping. Cold start latches the functional inhibit. Keep `WatchdogLimit` and `QualifiedPrograms` zero until the corresponding authorized qualification. Verify allocation, supply, polarity, actual KSS assignment, T1 BCO/manual recovery and CELL waiting behavior. Measure the longest PLC task scan, PC heartbeat/retry and request delays, output and controller response, and stopping distance against the route's allowed stopping time. Qualify loss of the PC with TCP still open, movement outside RSI and spindle command removal without a PC packet. Record installed settings and timings on the cell. The independent cell safety circuits remain required.
 
 Starting CELL requires its BCO run to HOME in T1 before switching to Automatic External (KSS 8.3 SI
 §8.11); CELL's INIT fold also clears a stale APPL_RUN (`$OUT[7]`) during that BCO run. A new job

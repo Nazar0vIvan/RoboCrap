@@ -23,6 +23,9 @@ constexpr qsizetype CaptureRecords = 262144; // About 17 min of continuous RSI.
 constexpr qsizetype CaptureXmlBytes = 128 * 1024 * 1024;
 constexpr qint64 CaptureSilenceNs = 1'000'000'000; // A capture ends after this long without a request.
 constexpr int CaptureCheckMs = 250;
+constexpr qint64 SpindleCommandNs = 3'000'000'000LL; // WRITE_IO and its subsequent SNAPSHOT.
+constexpr qint64 EchoTimeoutNs = 1'000'000'000;
+constexpr qint64 RequestSilenceNs = 20'000'000;
 
 bool validInitialProfile(const ProbeSearchProfile& profile)
 {
@@ -55,9 +58,8 @@ std::optional<V6d> decodeAxes(const QXmlStreamAttributes& attributes)
 }
 
 // Requires exactly one IPOC, Start (0/1) and Result (LONG) in a well-formed <Rob> document.
-// An optional single TouchIndex is a decimal index or, from an unconnected input, "not linked:<n>" (0).
-// Touch is on only for "1", so contexts without the probe input stay valid; AIPos gives the angles.
-std::optional<RsiDevice::Request> decodeRequest(const QByteArray& datagram)
+// Only the standalone Probe Check uses the legacy unconnected Ethernet inputs.
+std::optional<RsiDevice::Request> decodeRequest(const QByteArray& datagram, SessionKind kind)
 {
   QXmlStreamReader xml(datagram);
   if (!xml.readNextStartElement() || xml.name() != QLatin1String("Rob")) return std::nullopt;
@@ -65,7 +67,12 @@ std::optional<RsiDevice::Request> decodeRequest(const QByteArray& datagram)
   bool hasIpoc = false;
   bool hasStart = false;
   bool hasResult = false;
+  const bool legacy = kind == SessionKind::TestLin;
   bool hasTouchIndex = false;
+  bool hasTouch = false;
+  bool hasOperation = false;
+  bool hasDelay = false;
+  bool valid = true;
   while (xml.readNextStartElement()) {
     if (xml.name() == QLatin1String("IPOC")) {
       const QString text = xml.readElementText().trimmed();
@@ -85,13 +92,25 @@ std::optional<RsiDevice::Request> decodeRequest(const QByteArray& datagram)
       hasResult = true;
     } else if (xml.name() == QLatin1String("TouchIndex")) {
       const QString text = xml.readElementText().trimmed();
-      bool ok = text.startsWith(QLatin1String("not linked:"));
-      if (!ok && isDigits(text)) request.touchIndex = text.toLongLong(&ok);
-      if (hasTouchIndex || !ok) return std::nullopt;
+      bool ok = legacy && text == QLatin1String("not linked:3");
+      if (!legacy && isDigits(text)) request.touchIndex = text.toLongLong(&ok);
+      valid = valid && !hasTouchIndex && ok;
       hasTouchIndex = true;
     } else if (xml.name() == QLatin1String("Touch")) {
-      request.touch = xml.readElementText().trimmed() == QLatin1String("1");
+      const QString text = xml.readElementText().trimmed();
+      request.touch = text == QLatin1String("1");
+      valid = valid && !hasTouch && (legacy ? text == QLatin1String("not linked:4") : request.touch || text == QLatin1String("0"));
+      hasTouch = true;
+    } else if (xml.name() == QLatin1String("Operation")) {
+      const QString text = xml.readElementText().trimmed();
+      bool ok = false;
+      const int operation = text.toInt(&ok);
+      valid = valid && !hasOperation && (legacy ? text == QLatin1String("not linked:5")
+                                                : ok && operation == static_cast<int>(kind));
+      hasOperation = true;
     } else if (xml.name() == QLatin1String("Delay")) {
+      if (kind == SessionKind::Chamfer && hasDelay) valid = false;
+      hasDelay = true;
       request.delayed = xml.attributes().value(QStringLiteral("D")) != QLatin1String("0");
       xml.skipCurrentElement();
     } else if (xml.name() == QLatin1String("AIPos")) {
@@ -104,6 +123,8 @@ std::optional<RsiDevice::Request> decodeRequest(const QByteArray& datagram)
   // Reading only through </Rob> misses truncated documents and trailing garbage.
   while (!xml.atEnd()) xml.readNext();
   if (xml.hasError() || !hasIpoc || !hasStart || !hasResult) return std::nullopt;
+  const bool indexMatches = kind == SessionKind::Chamfer ? request.touchIndex == 0 : request.touchIndex > 0;
+  request.validSignals = valid && (kind != SessionKind::Chamfer || hasDelay) && (legacy || (hasOperation && hasTouch && hasTouchIndex && indexMatches));
   return request;
 }
 
@@ -199,7 +220,7 @@ void RsiDevice::disconnectDevice()
   qInfo().noquote() << "[OK]" << objectName() + ":" << "Socket disconnected";
 }
 
-void RsiDevice::setCorrections(const QVector<QVector<V6d>>& streams, const QString& diagnosticId,
+void RsiDevice::setCorrections(const QVector<QVector<V6d>>& streams, const ProbeAttempt& job,
                                const QVector<ProbeSearchProfile>& profiles)
 {
   // Capture buffered requests under the outgoing job ID.
@@ -208,22 +229,25 @@ void RsiDevice::setCorrections(const QVector<QVector<V6d>>& streams, const QStri
     if (acceptsSender(datagram)) storeRequest(datagram.data(), recordClockNs());
   }
   emitCapture();
-  emit tableRetired(m_capture.diagnosticId, recordClockNs());
-  const bool numberedProbe = diagnosticId.startsWith(QStringLiteral("scan_")) || diagnosticId.startsWith(QStringLiteral("calibration_"));
+  emit tableRetired(m_attempt.jobId, recordClockNs());
+  const auto& diagnosticId = job.jobId;
   const bool streamZero = streams.size() == 1 && !streams.constFirst().isEmpty();
-  const bool valid = numberedProbe
+  const bool valid = job.numbered() && !diagnosticId.isEmpty()
       ? streams.isEmpty() && !profiles.isEmpty() && std::all_of(profiles.cbegin(), profiles.cend(), validInitialProfile)
       : profiles.isEmpty() && (diagnosticId.isEmpty() ? streams.isEmpty() : streamZero);
-  m_scanAccess = numberedProbe ? ScanAccess::Prepared : ScanAccess::OtherJob;
+  m_scanAccess = job.kind == SessionKind::TestLin ? ScanAccess::LegacyTest : ScanAccess::Prepared;
+  m_chamferPhase = MachiningRunPhase::Approach;
+  m_lastRequestNs = -1;
+  m_phaseDeadlineNs = -1;
+  m_clearResultIpoc.reset();
   m_scanSearch = 0;
   m_scanStartHigh = false;
   m_streams = valid ? streams : QVector<QVector<V6d>>{};
   m_profiles = valid ? profiles : QVector<ProbeSearchProfile>{};
-  m_attempt = QUuid{};
+  m_attempt = {job.kind, valid ? diagnosticId : QString{}, {}};
   m_cursor = {};
   m_previousReplyIpoc.reset();
   m_highestSearchIpoc.reset();
-  m_capture.diagnosticId = valid ? diagnosticId : QString{};
   m_activeStream = 0;
   m_index = 0;
   m_reportedTouch = 0;
@@ -245,16 +269,33 @@ void RsiDevice::revoke()
   m_previousReplyIpoc.reset();
 }
 
-void RsiDevice::permitScan(const QString& diagnosticId, const QUuid& attempt, bool paused)
+void RsiDevice::armMachiningCapture(const ProbeAttempt& attempt)
 {
-  if (m_scanAccess == ScanAccess::OtherJob || m_scanAccess == ScanAccess::Revoked) return;
-  if (diagnosticId != m_capture.diagnosticId || attempt.isNull() || (!m_attempt.isNull() && attempt != m_attempt)
+  const bool accepted = m_sock && m_sock->state() == QAbstractSocket::BoundState && m_scanAccess == ScanAccess::Prepared
+      && m_attempt.kind == SessionKind::Chamfer && attempt.kind == m_attempt.kind && attempt.jobId == m_attempt.jobId
+      && !attempt.executionId.isNull() && m_attempt.executionId.isNull();
+  if (accepted) {
+    if (m_sock->hasPendingDatagrams()) onReadyRead();
+    m_attempt = attempt;
+  }
+  emit stateReady({{"machiningCaptureArmed", accepted}, {"jobId", attempt.jobId}, {"executionId", attempt.executionId}});
+}
+
+void RsiDevice::permitMotion(const ProbeAttempt& attempt, bool paused)
+{
+  if (m_scanAccess == ScanAccess::LegacyTest || m_scanAccess == ScanAccess::Revoked) return;
+  if (!m_attempt.executionId.isNull() && attempt.executionId != m_attempt.executionId) return;
+  const bool invalidChamfer = m_attempt.kind == SessionKind::Chamfer && (paused || !(attempt.spinUpSeconds > 0.0)
+      || !std::isfinite(attempt.spinUpSeconds) || attempt.spinUpSeconds > 86400.0);
+  if (invalidChamfer || (m_attempt.kind == SessionKind::Chamfer && m_attempt.executionId.isNull())
+      || attempt.kind != m_attempt.kind || attempt.jobId.isEmpty() || attempt.jobId != m_attempt.jobId || attempt.executionId.isNull()
       || !m_sock || m_sock->state() != QAbstractSocket::BoundState) {
     revoke();
     return;
   }
   const auto access = paused ? ScanAccess::Paused : ScanAccess::Running;
   if (access == m_scanAccess) return;
+  if (m_scanAccess == ScanAccess::Prepared && m_sock->hasPendingDatagrams()) onReadyRead();
   if (m_scanAccess == ScanAccess::Paused && m_state == RunState::Streaming && m_scanStartHigh)
     m_cursor.restart = true;
   m_previousReplyIpoc.reset(); // Buffered packets cannot establish which side of STOP they came from.
@@ -287,66 +328,88 @@ void RsiDevice::onReadyRead()
     const QNetworkDatagram datagram = m_sock->receiveDatagram();
     if (!acceptsSender(datagram)) continue;
     const qsizetype record = storeRequest(datagram.data(), recordClockNs());
+    const bool queued = newest.has_value();
     const auto preceding = std::exchange(m_previousReplyIpoc, std::nullopt);
-    const auto request = decodeRequest(datagram.data());
+    const auto request = decodeRequest(datagram.data(), m_attempt.kind);
     newestIsLast = request.has_value();
+    if ((!request || !request->validSignals) && (m_scanAccess == ScanAccess::Running || m_scanAccess == ScanAccess::Paused)) {
+      failure = "malformed request or operation/index mismatch";
+      revoke();
+    }
     if (!request) continue;
     replyPort = datagram.senderPort();
-    if (m_scanAccess == ScanAccess::OtherJob || m_scanAccess == ScanAccess::Running) m_pp = replyPort;
     newest = request;
     newestRecord = record;
-    if (m_scanAccess != ScanAccess::OtherJob) {
-      if (m_scanAccess == ScanAccess::Prepared) continue;
-      stale = m_highestSearchIpoc && request->ipoc <= *m_highestSearchIpoc;
-      if (!stale) m_highestSearchIpoc = request->ipoc;
-      if (m_scanAccess == ScanAccess::Revoked) continue;
-      if (stale) {
-        failedTouch = request->touchIndex;
-        failure = "duplicate or older IPOC";
-      } else {
-        if (m_scanAccess == ScanAccess::Paused) {
-          if (!request->start) m_scanStartHigh = false;
-          // A queued contact in the interrupted SEARCH still belongs to this attempt.
-          if (!m_scanStartHigh || request->touchIndex != m_scanSearch) continue;
-        }
-        if (request->start) {
-          const bool newSearch = !m_scanStartHigh || request->touchIndex != m_scanSearch;
-          if ((newSearch && (request->touchIndex != m_scanSearch + 1 || m_reportedTouch != m_scanSearch))
-              || request->touchIndex < 1 || request->touchIndex > m_profiles.size() || (request->touch && !request->joints)) {
-            failedTouch = request->touchIndex;
-            failure = request->touch && !request->joints ? "missing or invalid AIPos" : "unexpected Search number or Start edge";
-            revoke();
-            continue;
-          }
-          m_scanSearch = request->touchIndex;
-        }
-        m_scanStartHigh = request->start;
+    if (!request->validSignals) continue;
+    if (m_scanAccess == ScanAccess::LegacyTest || m_scanAccess == ScanAccess::Running) m_pp = replyPort;
+    if (m_scanAccess == ScanAccess::LegacyTest || m_scanAccess == ScanAccess::Prepared) continue;
+    const auto previousIpoc = m_highestSearchIpoc;
+    stale = m_highestSearchIpoc && request->ipoc <= *m_highestSearchIpoc;
+    if (!stale) m_highestSearchIpoc = request->ipoc;
+    if (m_scanAccess == ScanAccess::Revoked) continue;
+    if (m_attempt.kind == SessionKind::Chamfer) {
+      const bool exchanging = m_chamferPhase != MachiningRunPhase::Approach || request->start;
+      if (stale || (exchanging && (request->delayed || queued || record < 0
+          || (previousIpoc && request->ipoc - *previousIpoc != 4)
+          || (m_lastRequestNs >= 0 && entryNs - m_lastRequestNs > RequestSilenceNs)))) {
+        failure = "missing, late, duplicate or unrecorded machining request";
+        revoke();
       }
-    } else if (!request->start) m_reportedTouch = 0; // KRL sends Start = 0 before every search.
+      m_lastRequestNs = entryNs;
+      continue;
+    }
+    if (stale) {
+      failedTouch = request->touchIndex;
+      failure = "duplicate or older IPOC";
+    } else {
+      if (m_scanAccess == ScanAccess::Paused) {
+        if (!request->start) m_scanStartHigh = false;
+        // A queued contact in the interrupted SEARCH still belongs to this attempt.
+        if (!m_scanStartHigh || request->touchIndex != m_scanSearch) continue;
+      }
+      if (request->start) {
+        const bool newSearch = !m_scanStartHigh || request->touchIndex != m_scanSearch;
+        if ((newSearch && (request->touchIndex != m_scanSearch + 1 || m_reportedTouch != m_scanSearch))
+            || request->touchIndex < 1 || request->touchIndex > m_profiles.size() || (request->touch && !request->joints)) {
+          failedTouch = request->touchIndex;
+          failure = request->touch && !request->joints ? "missing or invalid AIPos" : "unexpected Search number or Start edge";
+          revoke();
+          continue;
+        }
+        m_scanSearch = request->touchIndex;
+      }
+      m_scanStartHigh = request->start;
+    }
     const bool eligible = !stale || (m_scanStartHigh && request->touchIndex == m_scanSearch);
-    if (eligible && (m_scanAccess != ScanAccess::OtherJob || detections.empty()) && reportsTouch(*request)) {
+    if (eligible && reportsTouch(*request)) {
       const bool same = request->touchIndex == m_activeStream && m_state != RunState::Idle;
       const bool consecutive = same && preceding && request->ipoc > *preceding && request->ipoc - *preceding == 4;
       const auto phase = consecutive && !stale && !request->delayed ? m_cursor.last.phase : SearchPhase::Unknown;
       detections.append({static_cast<int>(request->touchIndex), *request->joints, request->ipoc,
                          phase, same ? m_cursor.last.distance : 0.0});
-      if (m_scanAccess != ScanAccess::OtherJob) {
-        m_reportedTouch = request->touchIndex;
-        if (record >= 0) m_capture.records[record].detectionPhase = phase;
-        if (phase != SearchPhase::Cruise) {
-          revoke();
-          continue;
-        }
-      }
+      m_reportedTouch = request->touchIndex;
+      if (record >= 0) m_capture.records[record].detectionPhase = phase;
+      if (phase != SearchPhase::Cruise) revoke();
     }
     if (stale) revoke();
   }
-  if (!newest) return;
+  if (!newest) {
+    if (failure) emit scanSearchFailed(m_attempt.jobId, m_attempt.executionId, tr("Malformed RSI request."));
+    return;
+  }
   const qsizetype index = newest->touchIndex == m_activeStream && m_state != RunState::Idle ? m_index : 0;
   const auto access = m_scanAccess;
   const double previousProgress = newest->touchIndex == m_activeStream ? m_cursor.last.distance : 0.0;
   Reply reply;
-  if (stale) reply.stop = newest->start; // Zero correction. A stale Start-low cannot report fresh idle.
+  const bool machining = m_attempt.kind == SessionKind::Chamfer;
+  const bool heldResult = machining && m_chamferPhase >= MachiningRunPhase::SendingResult;
+  if (stale || !newest->validSignals) reply.stop = newest->start && !heldResult; // Zero correction. A stale Start-low cannot report fresh idle.
+  else if (machining && access == ScanAccess::Running) reply = chamferReply(*newest);
+  else if (heldResult && access == ScanAccess::Revoked) {
+    reply.stop = newest->start && newestIsLast && !newest->delayed && newest->result == 0
+        && m_clearResultIpoc && newest->ipoc - *m_clearResultIpoc == 4;
+    if (!newest->start) setState(RunState::Idle);
+  }
   else reply = advance(*newest);
   reply.ipoc = newest->ipoc;
   const QByteArray encoded = encodeReply(reply);
@@ -355,7 +418,23 @@ void RsiDevice::onReadyRead()
   const qint64 written = m_sock->writeDatagram(encoded, m_endpoints->peerAddress, replyPort);
   const qint64 writeNs = recordClockNs() - sentNs;
   const bool writtenOk = written == encoded.size();
-  const bool numbered = access == ScanAccess::Running || access == ScanAccess::Paused;
+  const bool numbered = m_attempt.numbered() && (access == ScanAccess::Running || access == ScanAccess::Paused);
+  const bool cutting = machining && access == ScanAccess::Running && m_scanAccess == ScanAccess::Running
+      && m_chamferPhase == MachiningRunPhase::Cutting;
+  const char* phaseName = machining ? machiningRunPhaseName(m_chamferPhase) : nullptr;
+  const auto deadline = m_phaseDeadlineNs;
+  if (machining && access == ScanAccess::Running) {
+    if (!writtenOk || writeNs + sentNs - entryNs >= 4'000'000) {
+      failure = "late or incomplete machining UDP write";
+      revoke();
+    } else if (cutting && ++m_index == activeStreamSize()) {
+      setMachiningRunPhase(MachiningRunPhase::WaitingOff, sentNs + SpindleCommandNs);
+    } else if (m_scanAccess == ScanAccess::Running && m_chamferPhase == MachiningRunPhase::SendingResult) {
+      setMachiningRunPhase(MachiningRunPhase::WaitingEcho, sentNs + EchoTimeoutNs);
+    }
+  }
+  if (heldResult && access == ScanAccess::Revoked && writtenOk && !reply.result && !stale && newest->validSignals)
+    m_clearResultIpoc = newest->ipoc;
   if (numbered && (!writtenOk || m_scanAccess == ScanAccess::Revoked
                    || (reply.stop && m_reportedTouch != m_scanSearch))) {
     failedTouch = newest->touchIndex;
@@ -382,7 +461,11 @@ void RsiDevice::onReadyRead()
     stored.replyNs = sentNs;
     stored.writeNs = writeNs;
     stored.written = written;
-    stored.streamIndex = index;
+    stored.streamIndex = machining && !cutting ? -1 : index;
+    if (machining) {
+      stored.machiningPhase = phaseName;
+      stored.deadlineNs = deadline;
+    }
     stored.correction = reply.correction;
     stored.stop = reply.stop;
     stored.result = reply.result;
@@ -395,12 +478,10 @@ void RsiDevice::onReadyRead()
   }
   m_handlerDoneNs = recordClockNs();
   // After the reply: the queued signal must not delay it.
-  for (const auto& detection : std::as_const(detections)) {
-    if (m_scanAccess == ScanAccess::OtherJob) m_reportedTouch = detection.touch;
-    emit touchDetected(m_capture.diagnosticId, m_attempt, detection);
-  }
-  if (failure) emit scanSearchFailed(m_capture.diagnosticId, m_attempt,
-                                     tr("Probe SEARCH %1 failed: %2.").arg(failedTouch).arg(QString::fromLatin1(failure)));
+  for (const auto& detection : std::as_const(detections))
+    emit touchDetected(m_attempt.jobId, m_attempt.executionId, detection);
+  if (failure) emit scanSearchFailed(m_attempt.jobId, m_attempt.executionId,
+                                     tr("RSI stream %1 failed: %2.").arg(failedTouch).arg(QString::fromLatin1(failure)));
 }
 
 bool RsiDevice::reportsTouch(const Request& request) const
@@ -421,7 +502,7 @@ void RsiDevice::onDispatcherAwake()
 
 qsizetype RsiDevice::storeRequest(const QByteArray& xml, qint64 receivedNs)
 {
-  if (m_capture.diagnosticId.isEmpty() || m_scanAccess == ScanAccess::Prepared) return -1;
+  if (m_attempt.jobId.isEmpty() || (m_scanAccess != ScanAccess::LegacyTest && m_attempt.executionId.isNull())) return -1;
   QVector<RsiCaptureRecord>& records = m_capture.records;
   if (records.size() == CaptureRecords || xml.size() > CaptureXmlBytes - m_capture.requestXml.size()) {
     ++m_capture.dropped;
@@ -442,10 +523,10 @@ void RsiDevice::emitCapture(const QUuid& executionId)
   if (!m_captureTimer || (executionId.isNull() && m_capture.records.isEmpty())) return;
   m_captureTimer->stop();
   // Deep copies: the reserved members stay unshared, so clearing them keeps their capacity.
-  const RsiCapture capture{m_capture.diagnosticId,
+  const RsiCapture capture{m_attempt.jobId,
                            QVector<RsiCaptureRecord>(m_capture.records.cbegin(), m_capture.records.cend()),
                            QByteArray(m_capture.requestXml.constData(), m_capture.requestXml.size()),
-                           m_capture.dropped, m_capture.completed, executionId};
+                           m_capture.dropped, m_capture.completed, executionId.isNull() ? m_attempt.executionId : executionId, !executionId.isNull()};
   m_capture.records.resize(0);
   m_capture.requestXml.truncate(0);
   m_capture.dropped = 0;
@@ -455,14 +536,95 @@ void RsiDevice::emitCapture(const QUuid& executionId)
 
 void RsiDevice::flushCapture(const QString& jobId, const QUuid& executionId)
 {
-  if (jobId == m_capture.diagnosticId && !executionId.isNull() && (m_attempt.isNull() || m_attempt == executionId))
+  if (m_attempt.kind != SessionKind::TestLin && jobId == m_attempt.jobId && !executionId.isNull()
+      && (m_attempt.executionId.isNull() || m_attempt.executionId == executionId)) {
+    if (m_sock && m_sock->hasPendingDatagrams()) onReadyRead();
     emitCapture(executionId);
+    if (m_attempt.kind == SessionKind::Chamfer) m_attempt.executionId = QUuid{};
+  }
 }
 
 void RsiDevice::onCaptureTimer()
 {
+  if (m_attempt.kind == SessionKind::Chamfer && m_scanAccess == ScanAccess::Running
+      && m_chamferPhase > MachiningRunPhase::Approach && m_chamferPhase < MachiningRunPhase::Retreat
+      && recordClockNs() - m_lastRequestNs > RequestSilenceNs)
+    failChamfer(tr("Machining RSI requests stopped."));
   if (!m_capture.records.isEmpty() && recordClockNs() - m_capture.records.constLast().receivedNs >= CaptureSilenceNs)
     emitCapture();
+}
+
+const char* machiningRunPhaseName(MachiningRunPhase phase)
+{
+  static constexpr const char* names[] = {"approach", "waiting for spindle ON", "spin-up", "checking spindle ON", "cutting",
+      "waiting for spindle OFF", "sending Result", "waiting for Result echo", "stopping RSI", "waiting for HOME"};
+  return names[static_cast<int>(phase)];
+}
+
+void RsiDevice::setMachiningRunPhase(MachiningRunPhase phase, qint64 deadlineNs)
+{
+  m_chamferPhase = phase;
+  m_phaseDeadlineNs = deadlineNs;
+  emit stateReady({{"machiningPhase", static_cast<int>(phase)}, {"executionId", m_attempt.executionId},
+                   {"jobId", m_attempt.jobId}});
+}
+
+void RsiDevice::failChamfer(const QString& reason)
+{
+  revoke();
+  emit scanSearchFailed(m_attempt.jobId, m_attempt.executionId, reason);
+}
+
+void RsiDevice::confirmSpindle(const QVariantMap& confirmation)
+{
+  if (m_scanAccess != ScanAccess::Running || m_attempt.kind != SessionKind::Chamfer
+      || confirmation.value("executionId").toUuid() != m_attempt.executionId || confirmation.value("jobId").toString() != m_attempt.jobId) return;
+  const bool on = confirmation.value("on").toBool();
+  const auto now = recordClockNs();
+  const bool checking = confirmation.value("verify").toBool();
+  const auto expected = checking ? MachiningRunPhase::CheckingOn : on ? MachiningRunPhase::WaitingOn : MachiningRunPhase::WaitingOff;
+  if (m_chamferPhase != expected || now >= m_phaseDeadlineNs) {
+    failChamfer(tr("Unexpected or expired spindle confirmation."));
+    return;
+  }
+  if (checking) setMachiningRunPhase(MachiningRunPhase::Cutting);
+  else if (on) setMachiningRunPhase(MachiningRunPhase::SpinUp, now + qint64(std::ceil(m_attempt.spinUpSeconds * 1e9)));
+  else setMachiningRunPhase(MachiningRunPhase::SendingResult, now + EchoTimeoutNs);
+}
+
+RsiDevice::Reply RsiDevice::chamferReply(const Request& request)
+{
+  Reply reply;
+  const auto now = recordClockNs();
+  if (m_chamferPhase == MachiningRunPhase::Approach && !request.start && request.result == 0) return reply;
+  if (m_chamferPhase == MachiningRunPhase::Stopping && !request.start && now < m_phaseDeadlineNs) {
+    setMachiningRunPhase(MachiningRunPhase::Retreat);
+    m_capture.completed = true;
+    setState(RunState::Idle);
+    return reply;
+  }
+  if (m_chamferPhase == MachiningRunPhase::Retreat && !request.start) return reply;
+  if (!request.start || m_chamferPhase == MachiningRunPhase::Retreat
+      || (m_phaseDeadlineNs >= 0 && now >= m_phaseDeadlineNs && m_chamferPhase != MachiningRunPhase::SpinUp)
+      || (m_chamferPhase < MachiningRunPhase::WaitingEcho && request.result != 0)
+      || (m_chamferPhase == MachiningRunPhase::Stopping && request.result != 1)
+      || (request.result != 0 && request.result != 1)) {
+    failChamfer(tr("Unexpected machining Start/Result or expired transition deadline."));
+    reply.stop = request.start && m_chamferPhase < MachiningRunPhase::SendingResult;
+    return reply;
+  }
+  if (m_chamferPhase == MachiningRunPhase::Approach) {
+    setState(RunState::Streaming);
+    setMachiningRunPhase(MachiningRunPhase::WaitingOn, now + SpindleCommandNs);
+  } else if (m_chamferPhase == MachiningRunPhase::SpinUp && now >= m_phaseDeadlineNs) {
+    setMachiningRunPhase(MachiningRunPhase::CheckingOn, now + SpindleCommandNs);
+  }
+  if (m_chamferPhase == MachiningRunPhase::Cutting) reply.correction = m_streams.constFirst().at(m_index);
+  if (m_chamferPhase == MachiningRunPhase::WaitingEcho && request.result == 1)
+    setMachiningRunPhase(MachiningRunPhase::Stopping, now + EchoTimeoutNs);
+  reply.result = m_chamferPhase >= MachiningRunPhase::SendingResult;
+  reply.stop = m_chamferPhase == MachiningRunPhase::Stopping;
+  return reply;
 }
 
 RsiDevice::Reply RsiDevice::advance(const Request& request)
@@ -583,6 +745,6 @@ void RsiDevice::publishState()
 {
   static const char* const names[4] = {"idle", "streaming", "finished", "stopping"};
   const char* name = names[static_cast<int>(m_state)];
-  emit stateReady({{"rsiState", QString::fromLatin1(name)},
-                   {"rsiCorrections", activeStreamSize()}, {"rsiDiagnosticId", m_capture.diagnosticId}});
+  emit stateReady({{"rsiState", QString::fromLatin1(name)}, {"rsiOperation", m_attempt.jobId.isEmpty() ? 0 : static_cast<int>(m_attempt.kind)},
+                   {"rsiCorrections", activeStreamSize()}, {"rsiDiagnosticId", m_attempt.jobId}});
 }

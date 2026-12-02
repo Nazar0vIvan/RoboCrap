@@ -13,6 +13,24 @@ class QNetworkDatagram;
 class QTimer;
 class QUdpSocket;
 
+enum class SessionKind { TestLin = 0, Calibration = 1, Scan = 2, Chamfer = 3 };
+
+enum class MachiningRunPhase { Approach, WaitingOn, SpinUp, CheckingOn, Cutting, WaitingOff, SendingResult, WaitingEcho, Stopping, Retreat };
+const char* machiningRunPhaseName(MachiningRunPhase phase);
+
+struct ProbeAttempt
+{
+  SessionKind kind = SessionKind::Calibration;
+  QString jobId;
+  QUuid executionId;
+  double spinUpSeconds = 0.0;
+  bool numbered() const { return kind == SessionKind::Calibration || kind == SessionKind::Scan; }
+  bool operator==(const ProbeAttempt& other) const
+  {
+    return executionId == other.executionId && kind == other.kind && jobId == other.jobId;
+  }
+};
+
 // One accepted controller request of a capture, stamped with recordClockNs() (devices/recordclock.h).
 struct RsiCaptureRecord
 {
@@ -36,6 +54,8 @@ struct RsiCaptureRecord
   double progress = 0.0; // After the last successful write on this touch.
   bool restart = false;
   bool writeOk = false;
+  const char* machiningPhase = nullptr;
+  qint64 deadlineNs = -1;
 };
 
 // Requests stored during the exchange with one stream table, handed over without file work.
@@ -46,7 +66,8 @@ struct RsiCapture
   QByteArray requestXml; // Accepted request datagrams, concatenated as received.
   qsizetype dropped = 0; // Requests not stored because the reserved memory was full.
   bool completed = false; // The stream reached Stopping (Result 1 echoed).
-  QUuid flushExecutionId; // Null for unsolicited captures.
+  QUuid executionId; // Acquisition owner, including silence chunks.
+  bool finalFlush = false;
 };
 
 // KUKA RSI UDP partner: answers every controller cycle and, while the controller reports
@@ -69,6 +90,7 @@ public:
   struct Request
   {
     quint64 ipoc = 0;
+    bool validSignals = false;
     bool start = false;
     qint64 result = 0;
     qsizetype touchIndex = 0; // Stream index; 0 when the context leaves TouchIndex unconnected.
@@ -92,13 +114,16 @@ public:
 
   Q_INVOKABLE void connectDevice(const QVariantMap& config);
   Q_INVOKABLE void disconnectDevice();
+  Q_INVOKABLE void confirmSpindle(const QVariantMap& confirmation);
 
 public slots:
+  void clearCorrections() { setCorrections({}, {}); }
   // Discard buffered requests and reset run/peer state; install the table in Idle.
   // Numbered probes use profiles[TouchIndex - 1]. Chamfer and Test LIN use streams[0].
-  void setCorrections(const QVector<QVector<V6d>>& streams, const QString& diagnosticId,
+  void setCorrections(const QVector<QVector<V6d>>& streams, const ProbeAttempt& job,
                       const QVector<ProbeSearchProfile>& profiles = {});
-  void permitScan(const QString& diagnosticId, const QUuid& attempt, bool paused);
+  void armMachiningCapture(const ProbeAttempt& attempt);
+  void permitMotion(const ProbeAttempt& attempt, bool paused);
   // Acknowledge the closing execution even if silence already flushed its last requests.
   void flushCapture(const QString& jobId, const QUuid& executionId);
 
@@ -125,6 +150,13 @@ private:
   // State-machine step for the newest accepted request.
   Reply advance(const Request& request);
   Reply searchReply();
+  void setMachiningRunPhase(MachiningRunPhase phase, qint64 deadlineNs = -1);
+  Reply chamferReply(const Request& request);
+  void failChamfer(const QString& reason);
+  MachiningRunPhase m_chamferPhase = MachiningRunPhase::Approach;
+  qint64 m_phaseDeadlineNs = -1;
+  qint64 m_lastRequestNs = -1;
+  std::optional<quint64> m_clearResultIpoc;
   void revoke();
   bool reportsTouch(const Request& request) const; // A detection not yet reported for its touch.
   qsizetype activeStreamSize() const; // 0 when the active index has no stream.
@@ -143,7 +175,7 @@ private:
 
   QVector<QVector<V6d>> m_streams;
   QVector<ProbeSearchProfile> m_profiles;
-  QUuid m_attempt;
+  ProbeAttempt m_attempt;
   SearchCursor m_cursor;
   std::optional<quint64> m_previousReplyIpoc;
   std::optional<quint64> m_highestSearchIpoc; // Includes Start-low and paused requests in the numbered attempt.
@@ -151,8 +183,8 @@ private:
   qsizetype m_index = 0;
   // TouchIndex reported in the current search; 0 after a Start = 0 packet or a new table.
   qsizetype m_reportedTouch = 0;
-  enum class ScanAccess { OtherJob, Prepared, Running, Paused, Revoked };
-  ScanAccess m_scanAccess = ScanAccess::OtherJob;
+  enum class ScanAccess { LegacyTest, Prepared, Running, Paused, Revoked };
+  ScanAccess m_scanAccess = ScanAccess::LegacyTest;
   bool m_scanStartHigh = false;
   qsizetype m_scanSearch = 0; // Last admitted rising Start, retained across Start-low packets.
   RunState m_state = RunState::Idle;

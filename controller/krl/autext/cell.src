@@ -59,7 +59,7 @@ DEF  CELL ( )
 
     CASE 2
       P00 (#EXT_PGNO,#PGNO_ACKN,DMY[],0 ) ; Reset Progr.No.-Request
-      WAIT SEC 5 ; program 3: placeholder without motion
+      RSI_Chamfer ( ) ; program 3: external straight edge
 
     CASE 3
       P00 (#EXT_PGNO,#PGNO_ACKN,DMY[],0 ) ; Reset Progr.No.-Request

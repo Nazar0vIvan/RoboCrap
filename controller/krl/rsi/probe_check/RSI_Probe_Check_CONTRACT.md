@@ -12,7 +12,7 @@ configuration in `controller/rsi_config/`.
 - `RSI_Probe_Check.src` and `RSI_Probe_Check.dat` (module `RSI_Probe_Check`).
 - `RSI_Probe_Check.rsi`, `.rsi.xml` and `.rsi.diagram`: the RSI Visual context described below,
   loaded by `RSI_CREATE("RSI_Probe_Check.rsi")`. Copy them from the RSI Visual export.
-- `RSI_EthernetConfig.xml`: shared with `RSI_Chamfer_Hole`. It also sends `TouchIndex` (LONG, In3)
+- `RSI_EthernetConfig.xml`: shared with `RSI_Chamfer`. It also sends `TouchIndex` (LONG, In3)
   and `Touch` (BOOL, In4) for `RSI_Probe_Calibration`; this context leaves both inputs unconnected,
   so the controller sends the texts `not linked:3` and `not linked:4` in them.
 
@@ -38,12 +38,12 @@ calibration Approach segment.
 
 ## RSI Visual context `RSI_Probe_Check`
 
-Start from a copy of the `RSI_Chamfer_Hole` context (File > Save as) and change only DIGIN1, OR1,
+Start from a copy of the `RSI_Chamfer` context (File > Save as) and change only DIGIN1, OR1,
 the STOP1 input and the POSCORR1 limits.
 
 | Object | Parameters | Connections |
 | --- | --- | --- |
-| ETHERNET1 | ConfigFile `RSI_EthernetConfig.xml`, Timeout 10, Precision 6 (sent values have six decimals; RSI_Chamfer_Hole keeps 1) | In1 ← SEN_PINT1.Out1, In2 ← SEN_PINT2.Out1 |
+| ETHERNET1 | ConfigFile `RSI_EthernetConfig.xml`, Timeout 10, Precision 6 (sent values have six decimals; RSI_Chamfer keeps 1) | In1 ← SEN_PINT1.Out1, In2 ← SEN_PINT2.Out1 |
 | SEN_PINT1 | Index 1 (`$SEN_PINT[1]`, Start) | Out1 → ETHERNET1.In1 |
 | SEN_PINT2 | Index 2 (`$SEN_PINT[2]`, Result) | Out1 → ETHERNET1.In2 |
 | POSCORR1 | RefCorrSys World; X limits must allow at least +100 mm (e.g. ±110 mm), Y/Z small (e.g. ±5 mm), rotation limit small (e.g. 1°) | CorrX..CorrC ← ETHERNET1.Out1..Out6 |

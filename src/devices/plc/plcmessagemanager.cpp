@@ -49,11 +49,11 @@ std::optional<quint8> readUInt8(const QVariant& value)
 
 // Payload lengths in bytes; each reply's length is checked before it is decoded.
 constexpr int WriteIoReplyLength = 6;  // cmd, status, dev (2), module, state
-constexpr int SnapshotReplyLength = 9; // cmd, status, then the IO state
+constexpr int IoStateLength = 11;
+constexpr int SnapshotReplyLength = 2 + IoStateLength;
 constexpr int SetVarReplyLength = 4;   // cmd, status, var, attr
 constexpr int ErrorReplyLength = 4;    // cmd, err, code (2)
-constexpr int IoChangeLength = 8;      // chg type, then the IO state
-constexpr int IoStateLength = 7;       // x1, y1, x2, y2, step, program, result
+constexpr int IoChangeLength = 1 + IoStateLength;
 
 } // namespace
 
@@ -87,6 +87,7 @@ PlcMessageManager::ParseResult PlcMessageManager::outputRequest(const QVariantMa
   return {QVariantMap{
     {"cmd", CMD::WRITE_IO},
     {"module", *module},
+    {"plcCommandStamp", args.value("plcCommandStamp")},
     {"andMask", static_cast<quint8>(0xFFu ^ bit)},
     {"orMask", enabled.toBool() ? bit : quint8(0)}
   }};
@@ -102,7 +103,8 @@ PlcMessageManager::ParseResult PlcMessageManager::robotProgramRequest(const QVar
   return {QVariantMap{
     {"cmd", CMD::SET_VAR},
     {"var", VAR_TYPE::RUN_PROG},
-    {"attr", *program}
+    {"plcCommandStamp", args.value("plcCommandStamp")},
+    {"attr", *program}, {"executionId", args.value("executionId")}, {"jobId", args.value("jobId")}
   }};
 }
 
@@ -150,7 +152,8 @@ PlcMessageManager::ParseResult PlcMessageManager::buildReqPayload(const QVariant
   if (!cmd)
     return {QVariant(), BAD_CMD, req.value("cmd")};
 
-  constexpr quint8 flags = 0x00;
+  const quint8 flags = *cmd == CMD::SNAPSHOT ? req.value("owner").value<quint8>()
+      : *cmd == CMD::WRITE_IO && req.contains("executionId") ? 1 : 0;
   ds << *cmd << flags;
 
   switch (*cmd) {
@@ -239,6 +242,7 @@ PlcMessageManager::ParseResult PlcMessageManager::parseRespOk(const QByteArray& 
   ds >> cmd >> status;
   if (ds.status() != QDataStream::Ok)
     return {QVariant(), BAD_PLEN, payload.size()};
+  if (status != 0) return {QVariant(), BAD_RESP, status};
 
   QVariantMap out{
     {"type", Type::RESP_OK},
@@ -391,8 +395,7 @@ QVariantList PlcMessageManager::byteToBits(quint8 value) {
   return bits;
 }
 
-// Module bytes X1, Y1, X2, Y2, then the PLC start sequence: E_RSTEP step, program (0 = resume)
-// and E_RRESULT result. Callers check the frame length, so all seven bytes are present.
+// The sequencer uses program zero for Resume. SelectedProgram retains the original number.
 QVariantMap PlcMessageManager::ioState(const QByteArray& bytes) {
   QDataStream ds(bytes);
   ds.setByteOrder(QDataStream::BigEndian);
@@ -403,7 +406,8 @@ QVariantMap PlcMessageManager::ioState(const QByteArray& bytes) {
   quint8 step = 0;
   quint8 program = 0;
   quint8 result = 0;
-  ds >> x1 >> y1 >> x2 >> y2 >> step >> program >> result;
+  quint8 selected = 0, completion = 0, motion = 0, qualified = 0;
+  ds >> x1 >> y1 >> x2 >> y2 >> step >> program >> result >> selected >> completion >> motion >> qualified;
   return {
     {"x1", byteToBits(x1)},
     {"y1", byteToBits(y1)},
@@ -411,6 +415,7 @@ QVariantMap PlcMessageManager::ioState(const QByteArray& bytes) {
     {"y2", byteToBits(y2)},
     {"robotStep", step},
     {"robotProgram", program},
-    {"robotResult", result}
+    {"robotResult", result}, {"selectedProgram", selected}, {"completion", completion}, {"motionState", motion},
+    {"qualifiedPrograms", qualified}
   };
 }

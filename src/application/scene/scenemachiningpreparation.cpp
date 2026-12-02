@@ -12,7 +12,6 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
-#include <QSaveFile>
 #include <QStringList>
 #include <QThread>
 #include <array>
@@ -35,30 +34,81 @@ QString number(double value)
   return QString::number(value, 'f', 6);
 }
 
-// Creates the file's folder and atomically replaces the file; returns the error text, empty on success.
-QString saveFile(const QString& path, const QByteArray& contents)
-{
-  const QString folder = QFileInfo(path).path();
-  if (!QDir().mkpath(folder)) return SceneMachiningPreparation::tr("Cannot create %1.").arg(folder);
-  QSaveFile file(path);
-  if (!file.open(QIODevice::WriteOnly) || file.write(contents) != contents.size() || !file.commit())
-    return SceneMachiningPreparation::tr("Cannot save %1: %2").arg(path, file.errorString());
-  return {};
-}
-
 bool measuredCalibration(const SessionJob& job)
 {
   return job.inputs.value("sphere_source") == "measured" && job.inputs.value("gauge_source") == "measured";
 }
 
-QString probeFileError(const SessionJob& job)
+struct BlankHolesLimits
+{
+  ProbeGaugeMount mounting;
+  QString probeName;
+  double stylusLengthMm = 0.0;
+  double ballRadiusMm = 0.0;
+  M4d flangeToTcp = M4d::Identity();
+  std::array<int, 3> faceIndices{};
+  std::array<Eigen::AlignedBox3d, 3> materialRegions; // mm in native XYZ, in pass order.
+  std::array<Eigen::AlignedBox3d, 3> faceTravel; // Clearance-reviewed TCP regions in BASE, mm.
+  std::array<Eigen::AlignedBox3d, 2> betweenFaces; // LIN from one pass exit to the next entry.
+  std::array<Eigen::AlignedBox<double, 6>, 2> homeTravel; // Reviewed joint ranges in degrees, out and back.
+  bool resumeQualified = false;
+
+  StatusMessage routeStatus(const ProbeSamplingSource& source) const
+  {
+    const auto& motion = *source.motion;
+    const auto& plan = motion.plan();
+    if (!(mounting == *plan.gauge))
+      return {QObject::tr("The BlankHoles instance or mounting differs from the qualified mounting."), Status::Error};
+    if (source.probeInputs.value("probe") != probeName || source.probeInputs.value("stylus_length_mm") != stylusLengthMm
+        || plan.scanBallRadius != ballRadiusMm || motion.robot().flangeToTcp != flangeToTcp)
+      return {QObject::tr("The measuring tool differs from the tool used to qualify BlankHoles clearance."), Status::Error};
+    for (size_t i = 0; i < faceIndices.size(); ++i) {
+      const auto& pass = plan.passes[i];
+      const auto& travel = faceTravel[i];
+      if (pass.sourceFace != faceIndices[i] || !travel.contains(pass.entry.topRightCorner<3, 1>())
+          || !travel.contains(pass.exit.topRightCorner<3, 1>()))
+        return {QObject::tr("%1 face, entry or exit is outside the BlankHoles qualification.").arg(pass.role), Status::Error};
+      for (const auto& touch : pass.touches) {
+        const V3d end = touch.contact.topRightCorner<3, 1>() - touch.overtravel * touch.normal;
+        if (!materialRegions[i].contains(touch.localMaterialPoint) || !travel.contains(touch.start.topRightCorner<3, 1>())
+            || !travel.contains(end))
+          return {QObject::tr("%1 cell (%2,%3) is outside the reviewed contact or Search limits.")
+                      .arg(pass.role).arg(touch.cell.x()).arg(touch.cell.y()), Status::Error};
+      }
+      if (i > 0 && (!betweenFaces[i - 1].contains(plan.passes[i - 1].exit.topRightCorner<3, 1>())
+                    || !betweenFaces[i - 1].contains(pass.entry.topRightCorner<3, 1>())))
+        return {QObject::tr("The transfer to %1 leaves its reviewed clearance region.").arg(pass.role), Status::Error};
+    }
+    const auto& phases = motion.timed().phases();
+    const auto& points = motion.points();
+    if (!homeTravel.front().contains(points[phases.front().first].joints)
+        || !homeTravel.front().contains(points[phases.front().last].joints)
+        || !homeTravel.back().contains(points[phases.back().first].joints)
+        || !homeTravel.back().contains(points[phases.back().last].joints))
+      return {QObject::tr("BlankHoles HOME travel exceeds the reviewed joint ranges."), Status::Error};
+    return {};
+  }
+};
+
+double commissionedSpinUp(const SessionJob& job)
+{
+  const auto [settings, error] = ProbeSettingsIo::readObjectFile(QStringLiteral(ROBOCRAP_SETTINGS_DIR "/chamfer_execution.json"));
+  const auto seconds = ProbeSettingsIo::positiveNumber(settings, QStringLiteral("spin_up_s"));
+  if (!error.isEmpty() || !seconds || *seconds > 86400.0
+      || settings.value("workpiece_id") != job.inputs.value("cad_edge").toObject().value("workpiece_id")
+      || settings.value("plan_sha256") != job.inputs.value("plan_sha256")
+      || settings.value("shared_data_sha256") != job.inputs.value("shared_data_sha256")) return 0.0;
+  return *seconds;
+}
+
+QString jobFileError(const SessionJob& job)
 {
   const auto& name = job.files.constLast().name;
   QFile file(JobsDirectory + name);
   QCryptographicHash digest(QCryptographicHash::Sha256);
   if (!file.open(QIODevice::ReadOnly) || !digest.addData(&file) || file.error() != QFileDevice::NoError)
     return SceneMachiningPreparation::tr("Cannot read %1: %2").arg(file.fileName(), file.errorString());
-  const auto expected = job.inputs.value(job.kind == SessionKind::Scan ? "scan_data_sha256" : "calibration_data_sha256");
+  const auto expected = job.inputs.value(QFileInfo(name).completeBaseName() + QStringLiteral("_sha256"));
   if (digest.result().toHex() != expected.toString().toLatin1())
     return SceneMachiningPreparation::tr("%1 differs from the sampled job. Run RSI Sampling again.").arg(name);
   return {};
@@ -270,9 +320,12 @@ SceneMachiningPreparation::SceneMachiningPreparation(SceneModel* scene, SceneMac
   connect(&m_timer, &QTimer::timeout, this, &SceneMachiningPreparation::finishPreparation);
   connect(&m_run, &ProbeRun::changed, this, &SceneMachiningPreparation::calibrationRunChanged);
   connect(&m_run, &ProbeRun::changed, this, &SceneMachiningPreparation::availabilityChanged);
-  connect(&m_run, &ProbeRun::availabilityChanged, this, &SceneMachiningPreparation::availabilityChanged);
+  m_installDeadline.setSingleShot(true);
+  connect(&m_installDeadline, &QTimer::timeout, this, &SceneMachiningPreparation::onControllerChanged);
+  connect(&m_run, &ProbeRun::availabilityChanged, this, &SceneMachiningPreparation::onControllerChanged);
   connect(&m_run, &ProbeRun::diagnostic, this, &SceneMachiningPreparation::setError);
-  connect(&m_run, &ProbeRun::scanPermission, this, &SceneMachiningPreparation::scanPermission);
+  connect(&m_run, &ProbeRun::machiningCaptureArmed, this, &SceneMachiningPreparation::dispatchMachining);
+  connect(&m_run, &ProbeRun::motionPermission, this, &SceneMachiningPreparation::motionPermission);
   connect(&m_run, &ProbeRun::finalizeMeasurements, this, &SceneMachiningPreparation::finishProbeMeasurements);
   connect(&m_run, &ProbeRun::released, this, &SceneMachiningPreparation::onRunReleased);
   connect(&m_run, &ProbeRun::calibrationFailed, this, &SceneMachiningPreparation::calibrationRunFinished);
@@ -287,6 +340,7 @@ SceneMachiningPreparation::~SceneMachiningPreparation()
 StatusMessage SceneMachiningPreparation::replacementStatus() const
 {
   if (m_shuttingDown) return {tr("Application is shutting down.")};
+  if (m_installDeadline.isActive()) return {tr("Waiting for RSI to confirm the Chamfer table.")};
   if (m_scan.reviewing()) return {tr("Scan result awaiting archive or operator acceptance."),
                                  m_scan.resultArchived() ? Status::Guidance : Status::Info};
   if (m_candidate) return {tr("Calibration result awaiting archive.")};
@@ -321,6 +375,54 @@ StatusMessage SceneMachiningPreparation::availabilityStatus() const
   return chamferPathStatus(false);
 }
 
+QString SceneMachiningPreparation::machiningStartReason() const
+{
+  if (const auto status = busyStatus(); !status.text.isEmpty()) return status.text;
+  if (!m_failedArchives.isEmpty()) return tr("Retry the previous machining archive.");
+  if (const auto error = installedChamferReason(); !error.isEmpty()) return error;
+  if (!m_run.plcReady()) return tr("Program 3 requires a qualified PLC at HOME in AUT EXT.");
+  if (!(m_recorder->armedJob()->inputs.value("spin_up_s").toDouble() > 0.0))
+    return tr("The sampled route and spindle spin-up time await qualification.");
+  return {};
+}
+
+QString SceneMachiningPreparation::installedChamferReason() const
+{
+  if (const auto status = chamferPathStatus(false); !status.text.isEmpty()) return status.text;
+  const auto id = m_machining->inputId();
+  if (!m_machining->machiningPath(id)->motion().parameters().straight)
+    return tr("Internal chamfers support offline sampling only.");
+  if (!m_run.controllerIdle()) return tr("Start requires connected, idle PLC and RSI devices.");
+  const auto* job = m_recorder->armedJob();
+  if (!job || job->kind != SessionKind::Chamfer || job->inputs.value("path_id").toInteger() != id)
+    return tr("Run RSI Sampling for the selected External path.");
+  if (!m_run.installed(job->jobId)) return tr("The selected Chamfer table is not installed.");
+  return {};
+}
+
+QString SceneMachiningPreparation::chamferJobError() const
+{
+  if (const auto error = installedChamferReason(); !error.isEmpty()) return error;
+  if (const auto status = chamferPathStatus(true); !status.text.isEmpty()) return status.text;
+  return jobFileError(*m_recorder->armedJob());
+}
+
+void SceneMachiningPreparation::startMachining()
+{
+  if (const auto error = machiningStartReason(); !error.isEmpty()) { setError(error); return; }
+  setError({});
+  m_run.open({}, 0);
+}
+
+void SceneMachiningPreparation::dispatchMachining()
+{
+  const auto& job = *m_recorder->armedJob();
+  auto error = chamferJobError();
+  if (error.isEmpty() && commissionedSpinUp(job) != job.inputs.value("spin_up_s").toDouble())
+    error = tr("Machining qualification changed. Run RSI Sampling again.");
+  m_run.start(error);
+}
+
 StatusMessage SceneMachiningPreparation::chamferPathStatus(bool verifySource) const
 {
   if (m_machining->calculating() || m_calibration->calculating()) return {tr("Calculating trajectory…")};
@@ -343,6 +445,14 @@ int SceneMachiningPreparation::calibrationTouchCount() const
 
 QString SceneMachiningPreparation::sourceError() const
 {
+  const auto* job = m_recorder ? m_recorder->armedJob() : nullptr;
+  if (job && job->kind == SessionKind::Chamfer) {
+    const auto id = quint32(job->inputs.value("path_id").toInteger());
+    if (m_installDeadline.isActive() && m_machining->inputId() != id)
+      return tr("The selected machining path changed during table installation.");
+    const auto* path = m_machining->machiningPath(id);
+    return path ? path->incompatibility() : tr("The prepared machining path was removed.");
+  }
   if (!m_source) return {};
   if (m_preparing && !m_archive && !m_recorder->armedJob()) {
     if (m_source->kind == SessionKind::Scan ? m_calibration->selectedScanId() != m_source->scanPathId
@@ -364,14 +474,49 @@ QString SceneMachiningPreparation::sourceError() const
 
 void SceneMachiningPreparation::onSourceChanged()
 {
-  if (!m_archive) m_chamferSample = {};
-  else if (m_pendingSamplingError.isEmpty()) m_pendingSamplingError = chamferPathStatus(true).text;
+  if (m_archive) {
+    if (m_pendingSamplingError.isEmpty()) m_pendingSamplingError = chamferPathStatus(true).text;
+  } else if (m_chamferSample.kind != Status::Error) m_chamferSample = {};
   if (m_preparing && !m_archive && m_recorder && !m_recorder->armedJob()) {
     if (m_pendingSamplingError.isEmpty()) m_pendingSamplingError = sourceError();
   } else if (const QString reason = sourceError(); !reason.isEmpty()) {
-    if (m_run.active()) { m_run.fail(reason); return; }
-    const QString cleanup = clearPrepared();
-    setError(cleanup.isEmpty() ? reason : reason + QLatin1Char(' ') + cleanup);
+    invalidatePrepared(reason);
+  }
+  emit availabilityChanged();
+}
+
+void SceneMachiningPreparation::invalidatePrepared(const QString& reason)
+{
+  if (m_run.active()) { m_run.fail(reason); return; }
+  const auto* job = m_recorder->armedJob();
+  QString diagnostic = reason;
+  if (job && job->kind == SessionKind::Chamfer) {
+    diagnostic += QLatin1Char(' ') + m_summary;
+    m_chamferSample = {};
+  }
+  if (const auto cleanup = clearPrepared(); !cleanup.isEmpty()) diagnostic += QLatin1Char(' ') + cleanup;
+  setError(diagnostic);
+}
+
+void SceneMachiningPreparation::onControllerChanged()
+{
+  if (m_shuttingDown) return;
+  if (m_archive) {
+    if (!m_run.controllerIdle()) m_archive->promote = false;
+    if (m_pendingSamplingError.isEmpty()) m_pendingSamplingError = replacementStatus().text;
+  }
+  const auto* job = m_recorder ? m_recorder->armedJob() : nullptr;
+  if (job && job->kind == SessionKind::Chamfer && !m_run.active()) {
+    if (!m_run.controllerIdle())
+      invalidatePrepared(tr("Idle PLC and RSI feedback was lost. Run RSI Sampling again."));
+    else if (!m_run.installed(job->jobId)) {
+      if (!m_installDeadline.isActive())
+        invalidatePrepared(tr("RSI did not confirm the sampled Chamfer table. Run RSI Sampling again."));
+    } else if (m_installDeadline.isActive()) {
+      m_installDeadline.stop();
+      if (const auto error = chamferJobError(); !error.isEmpty()) invalidatePrepared(error);
+      else m_chamferSample = {tr("External table installed · %1").arg(m_summary)};
+    }
   }
   emit availabilityChanged();
 }
@@ -396,7 +541,9 @@ void SceneMachiningPreparation::prepare()
   if (m_chamferSample.text.isEmpty()) m_chamferSample = chamferPathStatus(true);
   if (!m_chamferSample.text.isEmpty()) { emit availabilityChanged(); return; }
   const quint32 id = m_machining->inputId();
-  m_archive = ChamferSource{id, m_machining->machiningPath(id)->data()};
+  const auto& data = m_machining->machiningPath(id)->data();
+  m_archive = ChamferSource{id, data, data.motion->parameters().straight.has_value() && m_run.controllerIdle()};
+  setError({});
   m_pendingSamplingError.clear();
   m_preparing = true;
   startSampling();
@@ -485,7 +632,10 @@ SceneMachiningPreparation::SamplingResult SceneMachiningPreparation::ChamferSour
                + number(timing.transferFeed / 1000.0) + QStringLiteral("\r\n")
                + number(timing.transferAcceleration / 1000.0) + QStringLiteral("\r\n")).toLatin1();
   inputs.insert("boundary_poses", poses);
+  inputs.insert("plan_sha256", QString::fromLatin1(QCryptographicHash::hash(stream.plan, QCryptographicHash::Sha256).toHex()));
+  inputs.insert("stream_entries", qint64(stream.increments.size()));
   inputs.insert("path_name", pathName);
+  inputs.insert("path_id", qint64(pathId));
   inputs.insert("shared_data_sha256", QString::fromLatin1(QCryptographicHash::hash(contents, QCryptographicHash::Sha256).toHex()));
   // One line for the footer status bar. One multi-argument substitution keeps a
   // '%' in the user-editable path name literal.
@@ -494,9 +644,11 @@ SceneMachiningPreparation::SamplingResult SceneMachiningPreparation::ChamferSour
            QString::number(stream.duration, 'f', 3),
            QString::number(stream.maximumTranslationOffset, 'f', 3),
            QString::number(stream.maximumRotationOffset, 'f', 3));
-  return SampledJob{{SessionKind::Chamfer, stream.diagnosticId,
-                     {{"plan.csv", std::move(stream.plan)}, {"shared_data.txt", std::move(contents)}}, inputs},
-                    {}, summary};
+  SampledJob job{{SessionKind::Chamfer, stream.diagnosticId,
+                  {{"plan.csv", std::move(stream.plan)}, {"shared_data.txt", std::move(contents)}}, std::move(inputs)},
+                 {}, summary};
+  if (promote) job.streams.append(std::move(stream.increments));
+  return job;
 }
 
 void SceneMachiningPreparation::finishPreparation()
@@ -510,7 +662,7 @@ void SceneMachiningPreparation::endPreparation(const QString& error)
 {
   if (m_archive) {
     m_archive.reset();
-    if (!error.isEmpty()) m_chamferSample = {error, Status::Error};
+    if (!error.isEmpty()) m_chamferSample = {(m_chamferSample.text + QLatin1Char(' ') + error).trimmed(), Status::Error};
   } else {
     if (!m_recorder->armedJob()) {
       m_source.reset();
@@ -577,23 +729,36 @@ QString SceneMachiningPreparation::publishSampling(SamplingResult result)
   }
   if (record.kind != SessionKind::TestLin) {
     if (!m_archive) record.inputs.insert("path_name", m_calibration->selectedObject()->name());
+    if (record.kind == SessionKind::Chamfer && m_archive->promote) record.inputs.insert("spin_up_s", commissionedSpinUp(record));
     const auto saved = m_recorder->saveSampledPlan(record);
     if (!saved.error.isEmpty()) return saved.error;
     const QString folder = QDir::toNativeSeparators(saved.folder);
     if (record.kind == SessionKind::Chamfer) {
       m_chamferSample = {tr("Sampling record: %1 · %2 · %3").arg(folder, record.jobId, job.summary)};
-      return {};
+      if (!m_archive->promote || !m_run.controllerIdle()) {
+        m_chamferSample.text = tr("Archive only · %1").arg(m_chamferSample.text);
+        return {};
+      }
+      if (const auto status = replacementStatus(); !status.text.isEmpty()) return status.text;
+      if (const auto status = chamferPathStatus(true); !status.text.isEmpty()) return status.text;
+      if (const auto error = clearPrepared(); !error.isEmpty()) return error;
+      if (!m_pendingSamplingError.isEmpty()) return m_pendingSamplingError;
+      job.summary = m_chamferSample.text;
     }
     if (record.kind == SessionKind::Calibration) {
       m_lastCalibrationRecord = folder;
       if (!measuredCalibration(record) || !m_run.rsiConnected()) return {};
     }
     const auto& file = record.files.constLast();
-    if (const QString error = saveFile(JobsDirectory + file.name, file.contents); !error.isEmpty()) return error;
+    if (const QString error = saveJobFile(JobsDirectory + file.name, file.contents); !error.isEmpty()) return error;
   }
   m_summary = std::move(job.summary);
   m_recorder->arm(record);
-  emit correctionsReady(job.streams, record.jobId, job.profiles);
+  if (record.kind == SessionKind::Chamfer) {
+    m_chamferSample.text = tr("Waiting for RSI table confirmation · %1").arg(m_summary);
+    m_installDeadline.start(2000);
+  }
+  emit correctionsReady(job.streams, {record.kind, record.jobId, {}}, job.profiles);
   if (object) object->setScanSamplingInput({{"job_id", record.jobId}, {"scan_data_sha256", record.inputs.value("scan_data_sha256")}});
   emit preparedChanged();
   return {};
@@ -602,6 +767,8 @@ QString SceneMachiningPreparation::publishSampling(SamplingResult result)
 QString SceneMachiningPreparation::clearPrepared()
 {
   if (m_run.active()) return tr("The previous probe run still owns the controller job.");
+  m_installDeadline.stop();
+  emit retireCorrections();
   // Without a stream KRL must not find frames from another or older path.
   QStringList errors;
   for (const auto name : {"shared_data.txt", "scan_data.txt", "calibration_data.txt"}) {
@@ -622,7 +789,6 @@ QString SceneMachiningPreparation::clearPrepared()
   m_summary.clear();
   // At shutdown the recorder still needs the job to write the RSI device's final capture.
   if (m_recorder && !m_shuttingDown) m_recorder->disarm();
-  emit correctionsReady({}, {});
   if (scan) scan->setScanSamplingInput({});
   if (wasPrepared) emit preparedChanged();
   return error;
@@ -649,7 +815,7 @@ void SceneMachiningPreparation::shutdown()
   if (m_recorder) disconnect(m_recorder, &SessionRecorder::probeArchiveWritten, this,
                              &SceneMachiningPreparation::onCalibrationArchiveWritten);
   if (m_run.active())
-    m_run.fail(m_run.scan() ? tr("Application closed during the scan.") : tr("Application closed during the calibration run."));
+    m_run.fail(tr("Application closed during the robot program."));
   else if (const QString cleanup = clearPrepared(); !cleanup.isEmpty()) setError(cleanup);
   emit preparingChanged();
   emit availabilityChanged();
@@ -687,7 +853,7 @@ void SceneMachiningPreparation::resumeCalibration()
 {
   Q_ASSERT(QThread::currentThread() == thread());
   if (!canResumeCalibration()) return;
-  if (const auto error = probeFileError(*m_recorder->armedJob()); !error.isEmpty()) { setError(error); return; }
+  if (const auto error = jobFileError(*m_recorder->armedJob()); !error.isEmpty()) { setError(error); return; }
   m_run.resume();
 }
 
@@ -699,7 +865,7 @@ StatusMessage SceneMachiningPreparation::physicalRouteStatus() const
     return {tr("The sampled probe job is unavailable."), Status::Error};
   const auto& plan = probe->motion->plan();
   if (job->kind == SessionKind::Scan && !plan.gauge)
-    return {tr("Physical Sphere Scan is unavailable. Program 2 is commissioned only for the measured EG22 route."), Status::Error};
+    return {tr("Physical Sphere Scan is unavailable."), Status::Error};
   if (!plan.gauge || plan.gauge->source != QStringLiteral("measured"))
     return {tr("Physical motion requires a measured workpiece placement."), Status::Guidance};
   if (job->kind == SessionKind::Calibration) {
@@ -708,20 +874,40 @@ StatusMessage SceneMachiningPreparation::physicalRouteStatus() const
   } else {
     const auto* object = m_scene->findObject(probe->scanPathId);
     const auto* path = object ? object->touchPath() : nullptr;
-    if (!path || path->source.target != m_calibration->placement().objectId()
-        || job->inputs.value("workpiece_id") != SceneWorkpiece::GaugeKey)
-      return {tr("Program 2 is commissioned only for the built-in EG22."), Status::Error};
-    if (path->source.modelSha256 != QStringLiteral("79641b3d7e872f541faec374c214a54008db0667a305e145c513baa32e227271")
-        || plan.passes.size() != 3 || plan.searchFeed() != 1.0)
-      return {tr("Program 2 requires the commissioned EG22 CAD model, three passes and a search feed of 1 mm/s."), Status::Error};
-    for (const auto& pass : plan.passes)
-      if (pass.purpose != ProbeTouchPurpose::Scan || pass.face != ProbeFace::Refine || pass.group != 2)
-        return {tr("Program 2 is commissioned for the EG22 three-plane G2 route."), Status::Error};
+    if (!path || probe->scanPathId != m_calibration->selectedScanId() || path->motion != probe->motion
+        || path->samplingInput.value("job_id").toString() != job->jobId
+        || job->inputs.value("workpiece_id") != plan.gauge->workpieceId
+        || path->samplingInput.value("scan_data_sha256") != job->inputs.value("scan_data_sha256"))
+      return {tr("Select the Scan Path belonging to the armed job."), Status::Error};
+    // The Scan sampler checked all three native roles, distinct faces, common group and DAT capacity.
+    if (plan.passes.size() != 3 || plan.passes.front().group != 2 || plan.searchFeed() != 1.0)
+      return {tr("Physical Scan requires three G2 planar passes at 1 mm/s."), Status::Error};
     if (!job->inputs.contains("compensation_radius_mm"))
       return {job->inputs.value("scan_setup_error").toString(tr("Invalid probe compensation.")), Status::Error};
-    if (path->motion != probe->motion || path->samplingInput.value("job_id").toString() != job->jobId
-        || path->samplingInput.value("scan_data_sha256") != job->inputs.value("scan_data_sha256"))
-      return {tr("The armed job differs from the sampled Scan Path."), Status::Error};
+    if (plan.gauge->external()) {
+      const auto* mount = m_calibration->placement().mount(path->source.target);
+      if (!mount || !(*mount == *plan.gauge) || mount->placementRecord.value("model") != "BlankHoles"
+          || path->source.modelSha256 != QStringLiteral("8398f6931d4cebb33a198763bb7d3647766f5a6335bbca87c7d5d96c704e578f")
+          || mount->imported.fileSha256 != QStringLiteral("c8967f0f12a97198a1078c01914e80f5b4d897515207e6fb579252abd2e35c2f"))
+        return {tr("Physical external Scan requires the verified BlankHoles STEP and mounted instance."), Status::Error};
+      const auto primary = probe->probeInputs.value("primary").toObject();
+      const auto compensation = ProbeSettingsIo::scanCompensation(primary, primary.value("referenceSphereRadiusMm").toDouble(), 2);
+      if (const auto* error = std::get_if<QString>(&compensation)) return {*error, Status::Error};
+      const auto expected = m_scan.samplingInputs(path->source, std::get<QJsonObject>(compensation));
+      if (expected.value("compensation_basis") != "EG22")
+        return {tr("Physical BlankHoles Scan requires the applied EG22 G2 radius."), Status::Error};
+      for (auto it = expected.begin(); it != expected.end(); ++it)
+        if (job->inputs.value(it.key()) != it.value())
+          return {tr("BlankHoles sampled input %1 changed. Run RSI Sampling again.").arg(it.key()), Status::Error};
+      static const std::optional<BlankHolesLimits> qualified; // Populated only from workplace qualification.
+      if (!qualified)
+        return {tr("BlankHoles mounting, face regions and travel clearances await physical qualification."), Status::Guidance};
+      if (m_run.active() && !qualified->resumeQualified)
+        return {tr("BlankHoles Resume awaits qualification for this mounting."), Status::Guidance};
+      if (const auto status = qualified->routeStatus(*probe); !status.text.isEmpty()) return status;
+    } else if (path->source.target != m_calibration->placement().objectId() || plan.gauge->workpieceId != SceneWorkpiece::GaugeKey
+               || path->source.modelSha256 != QStringLiteral("79641b3d7e872f541faec374c214a54008db0667a305e145c513baa32e227271"))
+      return {tr("Physical fixture Scan requires the commissioned built-in EG22."), Status::Error};
   }
   if (!m_run.installed(job->jobId)) return {tr("The sampled probe stream is not installed on the connected RSI device."), Status::Error};
   return {};
@@ -758,11 +944,9 @@ void SceneMachiningPreparation::startProbe(SessionKind kind)
     return;
   }
   const SessionJob& job = *m_recorder->armedJob();
-  m_run.open(m_source->motion, calibrationTouchCount());
+  if (!m_run.open(m_source->motion, calibrationTouchCount())) return;
   setError({});
-  QString error = saveFile(ProbeRun::MarkerPath, job.jobId.toUtf8());
-  if (error.isEmpty()) error = probeFileError(job);
-  m_run.start(error);
+  m_run.start(jobFileError(job));
 }
 
 void SceneMachiningPreparation::finishProbeMeasurements(const ProbeTouchMotion& motion)
@@ -793,6 +977,16 @@ void SceneMachiningPreparation::finishProbeMeasurements(const ProbeTouchMotion& 
 
 void SceneMachiningPreparation::onCalibrationArchiveWritten(const RecordWriteResult& result)
 {
+  if (result.attempt.kind == SessionKind::Chamfer) {
+    if (result.error.isEmpty()) {
+      m_chamferSample = {tr("Machining record: %1").arg(QDir::toNativeSeparators(result.folder))};
+    } else {
+      m_failedArchives.append(result.attempt);
+      m_chamferSample = {tr("Machining archive failed: %1").arg(result.error), Status::Error};
+    }
+    emit availabilityChanged();
+    return;
+  }
   if (!m_candidate || !(m_candidate->attempt == result.attempt) || !m_candidate->archiveError.isEmpty()) return;
   if (!result.error.isEmpty()) {
     m_candidate->archiveError = result.error;
@@ -803,6 +997,13 @@ void SceneMachiningPreparation::onCalibrationArchiveWritten(const RecordWriteRes
   const QString error = m_calibration->recordCalibrationResult(candidate->fit, QFileInfo(result.folder).fileName(),
                                                                candidate->attempt.jobId, candidate->inputs.value("sphere_radius_mm").toDouble());
   if (error.isEmpty()) emit calibrationRunFinished({});
+  emit availabilityChanged();
+}
+
+void SceneMachiningPreparation::retryMachiningArchive()
+{
+  if (m_shuttingDown || m_failedArchives.isEmpty()) return;
+  m_recorder->retryProbeArchive(m_failedArchives.takeFirst());
   emit availabilityChanged();
 }
 

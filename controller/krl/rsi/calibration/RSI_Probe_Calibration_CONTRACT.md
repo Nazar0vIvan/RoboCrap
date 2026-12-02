@@ -10,12 +10,9 @@ The repository stores the calibration SRC/DAT in `controller/krl/rsi/calibration
 configuration in `controller/rsi_config/` and the shared KRL helpers in `controller/krl/lib/`.
 - `RSI_Probe_Calibration.src` and `RSI_Probe_Calibration.dat` (module `RSI_Probe_Calibration`) with
   the shared `PROBE_SEARCH()` and local `READ_JOB()`.
-- `RSI_Probe_Calibration.rsi`, `.rsi.xml` and `.rsi.diagram`: the RSI Visual context below, loaded
-  by `RSI_CREATE("RSI_Probe_Calibration.rsi")`. Copy them from the RSI Visual export; do not
-  hand-edit them.
-- `RSI_EthernetConfig.xml`: shared with `RSI_Chamfer_Hole` and `RSI_Probe_Check`.
+- The current KRL source loads `RSI_Motion.rsi`. Its graph, Ethernet schema and offline export procedure are specified in [the shared context instructions](../RSIVisual/RSI_Motion.md).
 - `REMOUNT_SHARE.src`, `READ_POS.src` and `READ_FRAME.src`: the helpers of
-  `RSI_Chamfer_Hole`.
+  `RSI_Chamfer`.
 
 PC side: "RSI Sampling" in Measuring mode, Calibration submode, calls
 `SceneMachiningPreparation::prepareCalibration` (`src/application/scene/scenemachiningpreparation.cpp`),
@@ -28,7 +25,7 @@ placements and a connected RSI socket, preparation atomically writes the archive
 ## AUT EXT start
 
 *Start Calibration* requires the selected, current measured combined job, its installed RSI table and current PLC Run conditions.
-Preparation opens the execution session, writes the job ID to `scan_in_progress` and checks the live file against its sampled SHA-256 before requesting program 1.
+Preparation opens the execution session, writes the operation, job ID and execution UUID to `scan_in_progress` and checks the live file against its sampled SHA-256 before requesting program 1.
 After a Passive STOP, acknowledge the message on the smartPAD before using
 *Resume*. The PLC sends PGNO 0 and `CELL.SRC` calls `RSI_Probe_Calibration ( )` in CASE 0 (`controller/krl/autext/cell.src`,
 `plans/PLC_AUT_EXT_PROGRAM_START_EXECPLAN.md`). A new start requires `$IN_HOME`, because the program
@@ -60,51 +57,15 @@ sphere normal. At 1 mm/s the PC commands 13 rising 4 ms intervals over 0.026 mm,
 nominal contact. On a miss it brakes over the last 0.026 mm of the 5 mm line and sends 50 settle zeros.
 Each XYZ increment differences consecutive six-decimal WORLD offsets. ABC remain zero.
 
-## RSI Visual context `RSI_Probe_Calibration`
+## Shared RSI context
 
-Start from a copy of the `RSI_Probe_Check` context (File > Save as) and change only what the table
-marks as new.
-
-| Object | Parameters | Connections |
-| --- | --- | --- |
-| ETHERNET1 | ConfigFile `RSI_EthernetConfig.xml`, Timeout 10, Precision 6 | In1 ← SEN_PINT1.Out1, In2 ← SEN_PINT2.Out1, In3 ← SEN_PINT3.Out1 (new), In4 ← DIGIN1.Out1 (new) |
-| SEN_PINT1 | Index 1 (`$SEN_PINT[1]`, Start) | Out1 → ETHERNET1.In1 |
-| SEN_PINT2 | Index 2 (`$SEN_PINT[2]`, Result) | Out1 → ETHERNET1.In2 |
-| SEN_PINT3 (new) | Index 3 (`$SEN_PINT[3]`, touch number) | Out1 → ETHERNET1.In3 |
-| POSCORR1 | RefCorrSys World; large X, Y, Z and rotation limits (values set by the user in RSI Visual, not recorded) | CorrX..CorrC ← ETHERNET1.Out1..Out6 |
-| DIGIN1 | first input 8, one bit (`$IN[8]`) | Out1 → OR1.In2 and → ETHERNET1.In4 (new) |
-| OR1 | 2 inputs | In1 ← ETHERNET1.Out7 (PC `Stop`), In2 ← DIGIN1.Out1; Out1 → STOP1.In1 |
-| STOP1 | Mode ExitMoveCorr | In1 ← OR1.Out1 |
-| MAP2SEN_PINT1 | Index 2 | In1 ← ETHERNET1.Out8 (PC `Result`) |
-
-STOP1 ends `RSI_MOVECORR` at the rising edge of OR1: `$IN[8]` switching on (the touch) or the PC's
-Stop after the stream and the Result handshake (a missed touch). In `#RELATIVE` mode POSCORR1
-applies each cycle's increment and compares only the summed correction with its limits, so with
-limits far above the session's summed search travel it makes no difference whether the sum starts
-from zero at every `RSI_ON` (user decision, 2026-11-11). The limits then bound nothing; one search
-moves at most the 5 mm of its stream.
-
-## Signals
-
-ETHERNET1 exchanges these signals with the PC at 172.31.1.47:5555 (sensor type ImFree), over the
-direct cable described in `RSI_Chamfer_Hole_CONTRACT.md`. The controller also sends RIst, AIPos
-(the actual axis angles A1–A6, six decimals with Precision 6), MACur and Delay.
-
-| Direction | Port | XML | Connection |
-| --- | --- | --- | --- |
-| Controller → PC | In1 | `Start`, BOOL | SEN_PINT1 reads `$SEN_PINT[1]` |
-| Controller → PC | In2 | `Result`, LONG | SEN_PINT2 reads `$SEN_PINT[2]` |
-| Controller → PC | In3 | `TouchIndex`, LONG | SEN_PINT3 reads `$SEN_PINT[3]` |
-| Controller → PC | In4 | `Touch`, BOOL | DIGIN1 reads `$IN[8]` |
-| PC → controller | Out1..6 | `RKorr.X/Y/Z/A/B/C`, DOUBLE, HOLDON 0 | POSCORR1 CorrX..CorrC |
-| PC → controller | Out7 | `Stop`, BOOL, HOLDON 1 | OR1.In1 |
-| PC → controller | Out8 | `Result`, LONG, HOLDON 1 | MAP2SEN_PINT1 writes `$SEN_PINT[2]` |
+The caller selects Operation 1 in sensor integer 4 after RSI_RESET. Scan selects 2 and calls the same PROBE_SEARCH with its expected operation. Raw input 8 reaches the PC on Ethernet input 4. Input 5 carries Operation. Contact stops either probe mode locally. PC Stop remains independent. The [shared graph and signal mapping](../RSIVisual/RSI_Motion.md) specifies all six correction gates, limits and result echo.
 
 KRL clears `$SEN_PINT[1..3]` at the start of the program. Each search reads `$POS_ACT` (which
 triggers an advance run stop, so the robot stands at the search start), ends the program if `$IN[8]`
 is already TRUE, writes the touch number to `$SEN_PINT[3]`, calls `RSI_ON(#RELATIVE)`, waits
 `WAIT SEC 0.012` with `$SEN_PINT[1]=0` (one 12 ms interpolation cycle, the wait resolution of
-KSS 8.3), sets `$SEN_PINT[1]=1`, calls `RSI_MOVECORR()`, reads `$IN[8]`, clears `$SEN_PINT[1]` and
+KSS 8.3), checks the expected mode, touch number and inactive input again, sets `$SEN_PINT[1]=1`, calls `RSI_MOVECORR()`, reads `$IN[8]`, clears `$SEN_PINT[1]` and
 calls `RSI_OFF()`. Without the wait the controller sends no Start = 0 packet between `RSI_ON` and
 `$SEN_PINT[1]=1` (`RSI_Probe_Check` capture, 2026-11-11). Value assignments and `IF` conditions run in
 the advance run (KUKA Robot Programming 1, "Computer advance run"); the `$POS_ACT` read makes the
@@ -112,15 +73,11 @@ the advance run (KUKA Robot Programming 1, "Computer advance run"); the `$POS_AC
 
 ## PC behavior
 
-The PC uses the RSI exchange described in `RSI_Chamfer_Hole_CONTRACT.md`. The combined job holds
+The PC uses the RSI exchange described in `RSI_Chamfer_CONTRACT.md`. The combined job holds
 one Search profile per sampled touch. For the M5 reference route, 1–48 are Calibration, 49–92 Verification and 93–124 EG22. Older jobs retain the numbering in their own `plan.csv`.
 
-- `TouchIndex` is read as a decimal index; a missing element or `not linked:<n>` (an unconnected
-  input, as in the other two programs) reads as 0; any other text makes the packet invalid.
-- Installation of a `calibration_` table enters Prepared. Start = 1 returns six zero corrections, Stop 1 and Result 0.
-  Only permission matching the installed ID on a bound socket admits the table and binds the execution UUID.
-  A mismatched job or execution revokes permission.
-  ProbeRun grants permission after the matching PLC reply and observed program 1 start sequence with APPL_RUN on and PGNO_REQ off.
+- Probe packets require the selected Operation, a positive decimal TouchIndex and a single Touch of 0 or 1. A contact also requires finite actual axes A1–A6.
+- Installing the typed Calibration table enters Prepared. Start high receives zero increments, Stop 1 and Result 0 until the GUI has the matching PLC Start reply and running feedback for program 1. Permission binds the installed operation and ID to the recorder UUID.
   Passive STOP holds the stream position. Resume restores permission after the matching reply, a non-idle
   PLC Resume step and RESUMED with the application running. For the same unfinished SEARCH the PC starts
   from rest over the distance remaining after its last successful write. A short remainder uses a triangle.
@@ -161,6 +118,7 @@ CIRC auxiliary point lies on the start shell (sphere of radius contact distance 
 along the arc, with the target's orientation.
 
 `READ_JOB()` requires version 1, a step count of 1–600, kinds 1–5, `#DATA_OK`,
+the exact formatted conversion count (1 per scalar, 2 per command, 6 per FRAME and 8 per POS),
 and S in 0–7 / T in 0–63 for every POS row (`READ_POS`). Each command read starts with kind 0 and touch −1.
 SEARCH indices must be consecutive from 1. Other kinds require touch 0. HOME occurs exactly once as the last command. Every
 input failure returns after HOME and before `RSI_CREATE`. The file is closed before `READ_JOB`
@@ -192,7 +150,7 @@ touch's `search_step` from that job's plan and include its retract. The M5 first
 Calibration RSI Sampling saves `plan.csv`, `calibration_data.txt` and format-1 `session.json` with outcome `sampled` in its own timestamped calibration folder.
 Each **Start Calibration** opens one execution session. Passive STOP and Resume belong to that session.
 Leaving AUT EXT fails it. ProbeRun must be in its running phase with no command pending when a subsequent PLC I/O frame
-shows PGNO_REQ and PRO_ACT on, APPL_RUN off, step IDLE and IN_HOME on, with the PLC runner reporting Finished. Program 1 ignores X1.1.
+shows PGNO_REQ and PRO_ACT on, APPL_RUN off, step IDLE and IN_HOME on, with the PLC runner reporting Finished. The matched M2 PLC must report program 1 and completion 2 (X1.1 low in that application, then high). At CELL handover it reports ready with X1.1 high. A shortened StepLimit never sets output 2. The KRL program clears it before INI and sets it only after executing the validated final HOME and WAIT SEC 0.
 `calibration_completion.json` preserves the PLC evidence. The fit requires the complete ordered finite detection
 sequence, current sampled sources and the final capture acknowledgement for the same job and execution UUID.
 
@@ -234,9 +192,7 @@ stopped on `$IN[8]`, touch numbers 1–158 once each, detection 770–863 cycles
 
 - Combined execution and recovery. An early return at the last SEARCH can provide all
   planned detections before the final retract, retreat and HOME. Commissioning must establish that terminal HOME feedback
-  distinguishes that return. If the installed cell cannot distinguish it, the smallest indication for separate
-  controller-owner approval is one completion bit cleared at program entry and set only after the full loop and
-  completed final HOME. The PC would require a fresh low followed by high for the acknowledged attempt.
+  plus the M2 completion latch distinguishes that return. Verify full route and last-Search cutoff with the installed revisions.
 - That the `INIT_PTP_VEL` velocity and `$ACC_AXIS` = 20 % are kept through the RSI calls for the PTP
   moves between passes (the first pass has no such PTP after a search); the full AUT EXT session of
   2026-11-14 showed no visible difference, nothing was measured.

@@ -85,6 +85,7 @@ QxPanel {
           onClicked: root.plc.invoke("setOutput", {
             "module": root.moduleIndex,
             "index": output.index,
+            "plcCommandStamp": root.plc.data.plcCommandStamp,
             "enabled": !output.isOn
           })
         }
