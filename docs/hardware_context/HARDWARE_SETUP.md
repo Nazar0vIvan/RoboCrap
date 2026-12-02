@@ -1,6 +1,6 @@
 # RoboCrap hardware setup procedures
 
-Operator procedures and controller settings referenced by [ARCHITECTURE.md](../code%20context/ARCHITECTURE.md) §1.
+Operator procedures and controller settings referenced by [ARCHITECTURE.md](../code_context/ARCHITECTURE.md) §1.
 Addresses and wiring are listed there; the KR C4 share is set up in
 [KR_C4_WINDOWS10_SHARED_FOLDER_SETUP.md](../solutions/KR_C4_WINDOWS10_SHARED_FOLDER_SETUP.md).
 
@@ -91,7 +91,7 @@ Get-NetAdapterAdvancedProperty -Name "KRC4-Direct" -DisplayName "Energy-Efficien
 
 Automatic External connects the KR C4 to the Delta PLC through `$IN[1..5]` and `$OUT[1..8]` (set by
 the user on the smartPAD, Configuration > Inputs/outputs > Automatic External, 2026-11-13; wiring in
-[ARCHITECTURE.md](../code%20context/ARCHITECTURE.md) §1; design and procedure in
+[ARCHITECTURE.md](../code_context/ARCHITECTURE.md) §1; design and procedure in
 `plans/PLC_AUT_EXT_PROGRAM_START_EXECPLAN.md`). `$IN[1025]` is always TRUE and `$IN[1026]` always
 FALSE; outputs above 16 are not mapped to the EL2809. The wiring connects `$OUT[2]` to PLC X1.1. The last documented configuration had this output free. Calibration, Scan and Chamfer reserve it for normal completion after final HOME. Confirm exclusive assignment and observed levels on the installed cell before physical use.
 Outputs 138 (`$PR_MODE`) and 139 (`$SS_MODE`) are taken by other machine-data signals; assigning them
@@ -120,7 +120,7 @@ updates that file and this table together.
 | | | | `$ON_PATH`, `$NEAR_POSRET` | 997, 147 |
 | | | | `$IN_HOME1` … `$IN_HOME5` | FALSE |
 
-In the repository's `controller/krl/autext/cell.src`, CASE 0 calls `RSI_Probe_Calibration` (PC program 1).
+In the repository's `controller/krl/R1/cell.src`, CASE 0 calls `RSI_Probe_Calibration` (PC program 1).
 CASE 1 calls `RSI_Probe_Scan` (PC program 2). CASE 2 calls `RSI_Chamfer` (PC program 3). Program 4 remains a placeholder. The installed
 program-2 selection, share access and RSI Visual routing require commissioning. Velocities are programmed, not reduced by the override:
 
@@ -128,12 +128,11 @@ program-2 selection, share access and RSI Visual routing require commissioning. 
   AUT EXT). In T1 the override is the operator's: no program writes it there, and the controller
   appears to keep a separate T1 value (it read 10 % in T1 after 100 % in AUT EXT, 2026-11-14), so
   set it once on the smartPAD (POV/HOV status indicator in the status bar, Overrides window).
-- PTP velocity: every program with PTP motions (CELL, `RSI_Probe_Calibration`) calls
-  `INIT_PTP_VEL ( )` (module `controller/krl/lib/INIT_PTP_VEL.src/.dat`, created on the controller
-  from the module template) after its INI fold and after any `BAS` call that sets the PTP velocity,
-  then uses plain PTPs (an inline-form PTP overwrites `$VEL_AXIS` with its own Vel).
-  `INIT_PTP_VEL` sets `$VEL_AXIS[1..6]` to 100 % in T1 (limited by the controller to 250 mm/s) and to
-  `PtpVelAuto` (5 %, `INIT_PTP_VEL.dat`) in AUT EXT, AUT and T2. CELL's `PTP XHOME` uses it.
+- CELL, Calibration, Scan and Chamfer call the standalone
+  `controller/krl/R1/Program/UTILS/INIT_PTP_VEL.src` after BAS sets the PTP parameters and before
+  the plain `PTP XHOME`. The routine assigns 10 to its local integer `PtpVelAuto`. It sets
+  `$VEL_AXIS[1..6]` to 100 % in T1 (subject to the controller’s 250 mm/s limit) and to 10 %
+  in AUT EXT, AUT and T2. Standalone Probe Check uses its own inline HOME velocity.
 - CP velocity: `$VEL.CP` in each program (calibration: the Generate transfer feed from the job file,
   10 mm/s); the RSI search speed is the PC stream.
 - A motion keeps the velocity planned by the advance run, so after an operating-mode change an

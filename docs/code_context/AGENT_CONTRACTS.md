@@ -59,7 +59,7 @@ in [ARCHITECTURE.md](ARCHITECTURE.md); this file states only constraints.
 - Source layout: resources/qrc/ holds the compiled resources (icons.qrc → qrc:/icons/, fonts.qrc →
   qrc:/fonts/, config.qrc → :/config/db.json); resources/deploy/ holds what the deployment copies
   beside the executable (cad/robot/kr10 BREPs, cad/**/*.stp converted to BREP); controller/
-  holds KR C4 files (krl/ programs, krl/lib/ shared modules, krl/template/, rsi_config/, read-only
+  holds KR C4 files (krl/R1/cell.src, krl/R1/Program/RSI/ programs, krl/R1/Program/UTILS/ helpers, templates/, rsi_config/, read-only
   snapshots/<date>/ copies of controller files); data/ holds input data that the application does not
   produce (probe point files, workpiece models). The executable-side layout (resources/cad and
   resources/occt) does not change with the source layout.
@@ -71,6 +71,11 @@ in [ARCHITECTURE.md](ARCHITECTURE.md); this file states only constraints.
   (default <repository>/settings, tracked by git so the values move between computers), passed to
   every target as a compile definition; only SceneCalibration reads and writes it. The same directory
   supplies initial fixture observations. Locate SPH25 can import another rough JSON file.
+- Placement and Refine Job file paths use `@cad/` for deployed `resources/cad`, plain relative paths
+  for `ROBOCRAP_SETTINGS_DIR`, and `@source/` for other files under `ROBOCRAP_SOURCE_DIR`
+  (`PROJECT_SOURCE_DIR`). Other files keep absolute paths. The built-in EG22 placement keeps its
+  `EG22.brep` model identifier. Compare resolved file paths for associations and retain the accepted
+  JSON for locked disk comparisons.
 - SceneEndEffectors owns `spindle_ee.json` in ROBOCRAP_SETTINGS_DIR. Version 1 stores the complete
   `erInFlange` and `tcpInEr` pair as full-precision XYZABC arrays (mm and degrees).
 - SceneModel restores Refine Job definitions from version 1 of `planar_probe_scans.json` in the
@@ -235,8 +240,8 @@ src/application/main.cpp; for QML registration also Build and modules.
   accepted-peer requests under the installed table, including unanswered ones, up to each buffer's
   limits. `captureReady` passes a capture to the recorder. An installed Chamfer table stays in Prepared until the PLC acknowledges the running program and the matching attempt receives motion permission.
   Test LIN and numbered probe jobs retain their table and capture lifetimes. Protocol details are in
-  `controller/krl/rsi/chamfer/RSI_Chamfer_CONTRACT.md` ("PC behavior") and
-  `controller/krl/rsi/calibration/RSI_Probe_Calibration_CONTRACT.md`.
+  `docs/controller/RSI_Chamfer_CONTRACT.md` ("PC behavior") and
+  `docs/controller/RSI_Probe_Calibration_CONTRACT.md`.
 
 ## Geometry and scene
 
@@ -505,9 +510,9 @@ Apply Geometry and scene to numerical changes.
   sphere exit to the first gauge entry in Dry Run. Calibration RSI Sampling automatically saves the combined plan in the configured records directory
   for synthetic and measured placements. The sampled inputs retain the measuring setup, accepted SPH25 placement
   and EG22 pose, placement revision, observation digest and CAD revision. Replacing either fixture or the measuring TCP invalidates the combined path.
-- RSI: before edits read controller/krl/rsi/chamfer/RSI_Chamfer_CONTRACT.md (frames, signals, PC
+- RSI: before edits read docs/controller/RSI_Chamfer_CONTRACT.md (frames, signals, PC
   behavior, offset reconstruction, diagnostics, shared_data.txt and the KRL reader) and, for
-  calibration, controller/krl/rsi/calibration/RSI_Probe_Calibration_CONTRACT.md (job file, search
+  calibration, docs/controller/RSI_Probe_Calibration_CONTRACT.md (job file, search
   streams, KRL flow, record files), then chamferrsistream, probersistream, scenemachiningpreparation
   and devices/rsi/rsidevice. The constraints below are not repeated there:
   - Sampling success, a bound socket or a delivered reply is not controller readiness and never grants
@@ -528,7 +533,7 @@ Apply Geometry and scene to numerical changes.
     External Chamfer and Test LIN each supply one stream at index 0. Calibration and Scan supply one validated profile per touch.
     Empty containers and an empty ID clear the installed job.
   - At most one live table and its job file are held. Preparing test LIN, Calibration or Scan first clears the released table
-    and removes obsolete shared_data.txt and probe job files. A removed,
+    and removes shared_data.txt and any legacy scan_data.txt and calibration_data.txt from the live jobs directory. A removed,
     incompatible or regenerated source path drops its table and file. A job file that cannot be removed
     is shown as the preparation error and stops that Sampling or test LIN request before sampling or
     installing a stream. Startup, invalidation and shutdown report cleanup failures. Each sampling
@@ -538,7 +543,7 @@ Apply Geometry and scene to numerical changes.
   - Planar RSI Sampling accepts the saved three-face motion after checking its Refine Job, mounted
     CAD and placement revisions, native face planes, signed approach sides and included material points.
     The shared probe sampler numbers each Approach once for plan.csv and the profile table. Scan Path Properties shows the sampled job ID.
-    Archive the sampled record before exporting the same scan_data.txt bytes and installing the table.
+    Archive shared_data.txt with first row `4;2` and its `inputs.shared_data_sha256` before exporting the same bytes and installing the table.
     Sampling and precise-file loading require both primary centres and both contact distances for
     compensation. The primary stores the calibration reference radius (12.5 mm for historical settings).
     For planar scans, optional live sphere and strut geometry belongs to clearance. Both contact distances must exceed
@@ -596,12 +601,12 @@ Apply Geometry and scene to numerical changes.
     cumulative WORLD differences, speeds, adjacent changes, seeded IK/FK and fixture clearances through overtravel.
     The worker discards each checked increment. ControlIO evaluates the same profile on each moving reply.
     At worker completion, recheck the motion, selection, measuring setup, accepted sphere placement in memory
-    and on disk, and the current EG22 mounting, placement record and CAD. Save plan.csv, calibration_data.txt
+    and on disk, and the current EG22 mounting, placement record and CAD. Save plan.csv, shared_data.txt (first row `4;1`, digest in `inputs.shared_data_sha256`)
     and session.json under records with outcome sampled. With both placements measured and RSI connected, atomically
     publish the archived job bytes, arm that job, then queue its numbered table and ID. Otherwise retain only the archive.
     A live write failure retains the archive location. Direct Start checks the source, installed ID and live file digest.
     Calibration and Scan share session opening, marker creation and live file checks before sending the selected program.
-  - The RSI test LIN (controller/krl/rsi/probe_check/RSI_Probe_Check_CONTRACT.md)
+  - The RSI test LIN (docs/controller/RSI_Probe_Check_CONTRACT.md)
     uses prepareTestLin, which drops any held stream and job file like a new request and queues 25000
     increments of +0.004 mm WORLD X plus 50 zeros with a `test_lin_` ID through the same link; a later
     probe or test LIN request, startup or shutdown drops it.
@@ -698,6 +703,8 @@ registration, module names or resources.
   input's settings. Main hides the editor on machining input changes. Explicit Cancel and mode exit
   discard the active draft. A successful Generate closes its editor before requesting selection. Main creation
   resets to Measuring / Geometry with empty selection and stops preview playback at HOME.
+  If a physical Chamfer attempt is owned after reset, Main selects Machining. Measuring stays
+  disabled until the attempt is released, including while capture closes and during recovery.
   Geometry offers separate Import Geometry and Locate Workpiece tools. Locate opens the shared
   three-plane editor on the sole selected external instance, or starts a new instance. Keep the two
   file selectors, per-plane counts and RMS, ball radius, Native XYZ and Apply/Cancel in Properties.

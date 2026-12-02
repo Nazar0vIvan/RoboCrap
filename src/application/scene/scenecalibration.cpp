@@ -2,6 +2,7 @@
 
 #include "geometry/spherefit.h"
 #include "geometry/utils.h"
+#include "viewport/assetpaths.h"
 
 #include <QDebug>
 #include <QDir>
@@ -19,6 +20,8 @@
 #include <utility>
 
 using namespace ProbeSettingsIo;
+using RoboCrap3D::encodeSettingsPath;
+using RoboCrap3D::resolveSettingsPath;
 
 namespace {
 
@@ -399,7 +402,7 @@ void SceneCalibration::restorePlacement()
   if (!saved && QFile::exists(SpherePath)) {
     const auto [observations, error] = readObjectFile(SpherePath);
     m_sphereError = error;
-    placement = {{"file", SpherePath}, {"observations", observations}};
+    placement = {{"file", encodeSettingsPath(SpherePath)}, {"observations", observations}};
   }
   if ((saved || !placement.isEmpty()) && m_sphereError.isEmpty()) {
     auto fit = fitSphereObservations(placement.value("observations").toObject());
@@ -427,12 +430,13 @@ QVariantMap SceneCalibration::previewSphereFile(const QUrl& url)
   if (!restoreError.isEmpty()) return {{"error", restoreError}};
   if (!m_workspace->calibrationActive()) return {{"error", tr("Select Calibration to locate SPH25.")}};
   QJsonObject placement = m_settingsDocument.value("spherePlacement").toObject();
-  QString file = placement.value("file").toString(SpherePath);
+  const QString acceptedFile = resolveSettingsPath(placement.value("file").toString(SpherePath));
+  const QString file = url.isEmpty() ? acceptedFile : resolveSettingsPath(url.toLocalFile());
   if (!url.isEmpty() || placement.isEmpty()) {
-    if (!url.isEmpty()) file = url.toLocalFile();
     const auto [observations, error] = readObjectFile(file);
     if (!error.isEmpty()) return {{"file", file}, {"error", error}};
-    placement = {{"file", file}, {"observations", observations}};
+    if (placement.value("observations") != observations || file != acceptedFile)
+      placement = {{"file", encodeSettingsPath(file)}, {"observations", observations}};
   }
   placement.remove("calibrationId");
   placement.remove("scan");

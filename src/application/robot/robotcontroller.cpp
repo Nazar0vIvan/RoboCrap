@@ -1,7 +1,7 @@
 #include "robotcontroller.h"
 
 #include "viewport/occcontroller.h"
-#include "assetpaths.h"
+#include "viewport/assetpaths.h"
 #include "scene/sceneplayback.h"
 #include "geometry/utils.h"
 

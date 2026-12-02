@@ -1,6 +1,7 @@
 #include "scenemodel.h"
 #include "probesettingsio.h"
 #include "sceneendgaugeplacement.h"
+#include "viewport/assetpaths.h"
 #include <QFileInfo>
 #include "viewport/occcontroller.h"
 
@@ -497,7 +498,7 @@ bool SceneModel::calibrationObject(SceneObject* object) const
     const auto* target = findObject(resolveJobWorkpiece(job, false).first);
     if (target) return target->kind() == SceneObject::EndGauge;
     // File identity only locates an unresolved legacy row in the tree. It never binds a target.
-    return job.value("modelPath").toString() == SceneWorkpiece::endGaugeCadPath();
+    return RoboCrap3D::resolveSettingsPath(job.value("modelPath").toString()) == SceneWorkpiece::endGaugeCadPath();
   }
   if (object->kind() == SceneObject::ScanPath) {
     const auto* target = findObject(object->touchPath()->source.target);

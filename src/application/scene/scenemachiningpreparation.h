@@ -31,6 +31,7 @@ class SceneMachiningPreparation final : public QObject
   Q_PROPERTY(QString summary READ summary NOTIFY preparedChanged FINAL)
   Q_PROPERTY(StatusMessage chamferSample READ chamferSample NOTIFY availabilityChanged FINAL)
   Q_PROPERTY(QString machiningStatus READ machiningStatus NOTIFY availabilityChanged FINAL)
+  Q_PROPERTY(bool machiningActive READ machiningActive NOTIFY availabilityChanged FINAL)
   Q_PROPERTY(bool machiningRunning READ machiningRunning NOTIFY availabilityChanged FINAL)
   Q_PROPERTY(bool canRecoverMachining READ canRecoverMachining NOTIFY availabilityChanged FINAL)
   Q_PROPERTY(bool machiningArchiveFailed READ machiningArchiveFailed NOTIFY availabilityChanged FINAL)
@@ -72,6 +73,7 @@ public:
   StatusMessage chamferSample() const { return m_chamferSample; }
   QString machiningStartReason() const;
   QString machiningStatus() const { return m_run.machiningStatus(); }
+  bool machiningActive() const { return m_run.machining(); }
   bool machiningRunning() const { return m_run.canStopMachining(); }
   bool canRecoverMachining() const { return m_run.canRecoverMachining(); }
   bool machiningArchiveFailed() const { return !m_failedArchives.isEmpty(); }

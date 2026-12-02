@@ -1,6 +1,4 @@
 qt_add_executable(robocrap
-  assetpaths.cpp
-  assetpaths.h
   backendqmltypes.h
   devices/devicehub.cpp
   devices/devicehub.h

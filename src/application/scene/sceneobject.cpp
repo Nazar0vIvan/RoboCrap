@@ -1,5 +1,5 @@
 #include "sceneobject.h"
-#include "assetpaths.h"
+#include "viewport/assetpaths.h"
 #include "geometry/utils.h"
 #include "viewport/occcontroller.h"
 

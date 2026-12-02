@@ -156,6 +156,7 @@ ApplicationWindow {
   }
   Component.onCompleted: {
     App.WorkspaceController.reset()
+    if (App.MachiningPreparation.machiningActive) App.WorkspaceController.mode = App.WorkspaceController.Machining
     App.Scene.loadRefineJobs()
     // The settings file is read before this window exists.
     if (App.Calibration.settingsError.length > 0) settingsErrorDialog.open()
@@ -667,6 +668,7 @@ ApplicationWindow {
 
         mode: root.workflowMode
         submode: root.measurementSubmode
+        measuringEnabled: !App.MachiningPreparation.machiningActive
         onModeRequested: mode => App.WorkspaceController.mode = mode
         onSubmodeRequested: submode => App.WorkspaceController.submode = submode
       }

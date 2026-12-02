@@ -56,6 +56,7 @@ add_compile_definitions(ROBOCRAP_RECORDS_DIR="${ROBOCRAP_RECORDS_DIR}")
 set(ROBOCRAP_SETTINGS_DIR "${PROJECT_SOURCE_DIR}/settings" CACHE PATH
   "Folder for probe calibration settings, rough fixture observations and saved Refine Jobs")
 add_compile_definitions(ROBOCRAP_SETTINGS_DIR="${ROBOCRAP_SETTINGS_DIR}")
+add_compile_definitions(ROBOCRAP_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 
 add_subdirectory(src/geometry)
 add_subdirectory(src/kinematics)

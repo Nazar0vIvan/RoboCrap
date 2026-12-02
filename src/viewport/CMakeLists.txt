@@ -32,6 +32,8 @@ qt_add_qml_module(RoboCrap3D
   ${QML_OPTIONS}
   DEPENDENCIES QtQml QtQuick
   SOURCES
+    include/viewport/assetpaths.h
+    assetpaths.cpp
     include/viewport/viewportqmltypes.h
     include/viewport/occcontroller.h
     include/viewport/refinecontacts.h

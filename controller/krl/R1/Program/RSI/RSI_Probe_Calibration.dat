@@ -1,0 +1,29 @@
+&ACCESS RVO
+&REL 5
+&PARAM DISKPATH = KRC:\R1\Program\RSI
+DEFDAT  RSI_Probe_Calibration
+;FOLD EXTERNAL DECLARATIONS;%{PE}%MKUKATPBASIS,%CEXT,%VCOMMON,%P
+;FOLD BASISTECH EXT;%{PE}%MKUKATPBASIS,%CEXT,%VEXT,%P
+EXT  BAS (BAS_COMMAND  :IN,REAL  :IN )
+DECL INT SUCCESS
+;ENDFOLD (BASISTECH EXT)
+;FOLD USER EXT;%{E}%MKUKATPUSER,%CEXT,%VEXT,%P
+;Make your modifications here
+
+;ENDFOLD (USER EXT)
+;ENDFOLD (EXTERNAL DECLARATIONS)
+
+; Number of job steps to execute; 0 executes all. Set on the smartPAD for the first runs.
+DECL INT StepLimit=0
+
+; Filled by READ_JOB from /RoboCrapJobs/shared_data.txt (header 4;1).
+DECL INT StepCount=393
+DECL INT StepKind[600]
+DECL INT StepTouch[600]
+DECL POS StepTarget[600]
+DECL POS StepAux[600]
+DECL FRAME ToolFrame
+DECL REAL TransferVelocity=0.0150000
+DECL REAL TransferAcceleration=0.100000
+
+ENDDAT

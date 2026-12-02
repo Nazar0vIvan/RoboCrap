@@ -5,7 +5,7 @@ machining with a KUKA KR 10 R1420 on a KR C4 controller (KSS 8.3, RobotSensorInt
 Machining prepares hole chamfers and straight external CAD-edge chamfers for Dry Run and RSI Sampling.
 Hardware and design notes are in [ARCHITECTURE.md](ARCHITECTURE.md), and
 the controller/PC protocol is in
-[RSI_Chamfer_CONTRACT.md](../../controller/krl/rsi/chamfer/RSI_Chamfer_CONTRACT.md).
+[RSI_Chamfer_CONTRACT.md](../controller/RSI_Chamfer_CONTRACT.md).
 
 Terms used below: TCP is the tool center point. PTP is a synchronized joint motion to a target;
 LIN is a straight Cartesian motion; CIRC is a circular-arc Cartesian motion. PsIn and PsOut are
@@ -50,7 +50,7 @@ the entry and exit staging poses. For a hole, both origins lie at the same point
    PTP turn of the probe and a descent. *Dry Run* animates the generated path.
 
    Select the generated Calibration Path for *Dry Run* or *RSI Sampling*. Combined sampling archives one
-   124-touch job for the reference fixtures. The sampled plan lists the actual command number for each search. *Start Calibration* requires a live job prepared from measured placements,
+   124-touch job for the reference fixtures in `shared_data.txt` with first row `4;1`. The sampled plan lists the actual command number for each search. *Start Calibration* requires a live job prepared from measured placements,
    its installed RSI table and a ready PLC. Repeat Start requires fresh Sampling. With nothing selected,
    Properties displays the last calibration result.
 
@@ -60,11 +60,11 @@ the entry and exit staging poses. For a hole, both origins lie at the same point
    Start and Resume remain unavailable.
 
    Select a compatible EG22 Refine Job to open the Scan Path editor. Generate a G1 or G2 path and select it for
-   *Dry Run* or *RSI Sampling*. Sampling saves the numbered searches and exports `C:/RoboCrapJobs/scan_data.txt`.
+   *Dry Run* or *RSI Sampling*. Sampling saves the numbered searches and exports the archived `shared_data.txt` bytes to `C:/RoboCrapJobs/shared_data.txt` with first row `4;2`.
    *Start Scan* requires the commissioned measured EG22 G2 route, matching installed RSI job, verified file bytes
    and fresh PLC feedback for Automatic External, idle and HOME. *Resume* follows the interrupted run from either
    measuring workspace. The status bar shows its progress and the result window presents the archived fit.
-   See the [calibration contract](../../controller/krl/rsi/calibration/RSI_Probe_Calibration_CONTRACT.md).
+   See the [calibration contract](../controller/RSI_Probe_Calibration_CONTRACT.md).
 
 2. **Load measured geometry (Measuring mode, Geometry submode).**
    Open *Import Geometry* and choose *Plane* for the workpiece end surface or *Cylinder* for the hole.
@@ -125,5 +125,5 @@ the entry and exit staging poses. For a hole, both origins lie at the same point
 - The operator reported matching preview and physical motion with the former T1 Chamfer publication on 2026-10-24.
 - Device panels (PLC, force/torque sensor, network settings) show and control the connected
   devices; the Network page also starts the *RSI test LIN* probe-stop test
-  ([RSI_Probe_Check_CONTRACT.md](../../controller/krl/rsi/probe_check/RSI_Probe_Check_CONTRACT.md)).
+  ([RSI_Probe_Check_CONTRACT.md](../controller/RSI_Probe_Check_CONTRACT.md)).
   *Start Machining* is disabled.

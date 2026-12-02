@@ -6,7 +6,7 @@
             "legacyMountings": [
             ],
             "model": "BlankHoles",
-            "modelFile": "D:/Qt/QtProjects/RoboCrap/data/workpieces/blankholes/BlankHoles.stp",
+            "modelFile": "@source/data/workpieces/blankholes/BlankHoles.stp",
             "modelSha256": "8398f6931d4cebb33a198763bb7d3647766f5a6335bbca87c7d5d96c704e578f",
             "observations": {
                 "ballRadiusMm": 1.5,
@@ -98,7 +98,7 @@
                 "version": 2
             },
             "revision": 1,
-            "roughFile": "D:/Qt/QtProjects/RoboCrap/data/workpieces/blankholes/blankholes_rough.json",
+            "roughFile": "@source/data/workpieces/blankholes/blankholes_rough.json",
             "state": "rough",
             "workpieceInBase": [
                 [

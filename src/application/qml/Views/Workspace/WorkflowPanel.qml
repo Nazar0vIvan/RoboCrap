@@ -11,6 +11,7 @@ QxPanel {
 
   required property int mode
   required property int submode
+  required property bool measuringEnabled
 
   signal modeRequested(int mode)
   signal submodeRequested(int submode)
@@ -74,6 +75,7 @@ QxPanel {
     ModeButton {
       text: qsTr("Measuring")
       icon.source: "qrc:/icons/measuring.svg"
+      enabled: root.measuringEnabled
       checked: root.mode === App.WorkspaceController.Measuring
       onClicked: root.modeRequested(App.WorkspaceController.Measuring)
     }

@@ -31,7 +31,7 @@
                     1
                 ]
             ],
-            "modelPath": "E:/Qt/QtProjects/RoboCrap/build/Desktop_Qt_6_8_3_MinGW_64_bit-Debug/resources/cad/EG22.brep",
+            "modelPath": "@cad/EG22.brep",
             "modelSha256": "79641b3d7e872f541faec374c214a54008db0667a305e145c513baa32e227271",
             "mountingId": "7cd0026519dcee022ff21d39c8d17bb0d1166b2a0c8ac2b671ba1e6b2b6ded9f",
             "name": "Refine Job - EG22",
@@ -151,7 +151,7 @@
                     1
                 ]
             ],
-            "modelPath": "D:/Qt/QtProjects/RoboCrap/data/workpieces/blankholes/BlankHoles.stp",
+            "modelPath": "@source/data/workpieces/blankholes/BlankHoles.stp",
             "modelSha256": "8398f6931d4cebb33a198763bb7d3647766f5a6335bbca87c7d5d96c704e578f",
             "mountingId": "721ce150e5559520b81826b61ac678bd7a4087088f0c596f448ea8575da06c45",
             "name": "Refine Job 3a938711",

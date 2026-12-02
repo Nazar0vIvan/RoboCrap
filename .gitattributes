@@ -1,6 +1,8 @@
 *.md  text eol=lf
 *.svg text eol=lf
 .gitattributes text eol=lf
+controller/krl/R1/**/*.src -text
+controller/krl/R1/**/*.dat -text
 data/workpieces/blankholes/BlankHoles.stp -text
 data/workpieces/blankholes/blankholes_rough.txt -text
 data/workpieces/blankholes/blankholes_rough.json text eol=lf

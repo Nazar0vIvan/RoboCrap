@@ -1,0 +1,18 @@
+&ACCESS RV
+&PARAM EDITMASK = *
+&PARAM TEMPLATE = C:\KRC\Roboter\Template\vorgabe
+DEF INIT_PTP_VEL()
+  DECL INT I
+  DECL INT PtpVelAuto
+
+  PtpVelAuto=10
+  WAIT SEC 0
+
+  FOR I=1 TO 6
+    IF $MODE_OP==#T1 THEN
+      $VEL_AXIS[I]=100
+    ELSE
+      $VEL_AXIS[I]=PtpVelAuto
+    ENDIF
+  ENDFOR
+END

@@ -24,7 +24,7 @@ namespace {
 // Job files in the folder that KRL mounts as /RoboCrapJobs.
 const QString JobsDirectory = QStringLiteral("C:/RoboCrapJobs/");
 
-// RSI_Probe_Check (controller/krl/rsi/probe_check/RSI_Probe_Check_CONTRACT.md): constant WORLD X increments.
+// RSI_Probe_Check (docs/controller/RSI_Probe_Check_CONTRACT.md): constant WORLD X increments.
 constexpr double TestLinStep = 0.004; // mm per cycle: 1 mm/s.
 constexpr int TestLinCycles = 25000; // 100 mm.
 constexpr int TestLinSettleCycles = 50; // Zero corrections before Result = 1, as for Sampling.
@@ -120,12 +120,12 @@ QString poseRow(const V6d& coordinates, const ProbeRsiStep& step)
   return recordFrameRow(coordinates) + QStringLiteral(";%1;%2\r\n").arg(step.status).arg(step.turn);
 }
 
-// Version 1 (RSI_Probe_Calibration): ToolFrame, transfer $VEL.CP in m/s and $ACC.CP in m/s^2, the
+// After version;operation: ToolFrame, transfer $VEL.CP in m/s and $ACC.CP in m/s^2, the
 // step count, then per step "kind;touch" and the target row (PTP, LIN), the auxiliary and target
 // rows (CIRC) or no row (Search, HOME).
-QByteArray calibrationData(const ProbeCalibrationRsi& job, const ChamferTimingParameters& timing)
+QByteArray calibrationData(const ProbeCalibrationRsi& job, const ChamferTimingParameters& timing, SessionKind kind)
 {
-  QString contents = QStringLiteral("1\r\n") + recordFrameRow(job.toolCoordinates) + QStringLiteral("\r\n")
+  QString contents = QStringLiteral("4;%1\r\n").arg(static_cast<int>(kind)) + recordFrameRow(job.toolCoordinates) + QStringLiteral("\r\n")
       + number(timing.transferFeed / 1000.0) + QStringLiteral("\r\n")
       + number(timing.transferAcceleration / 1000.0) + QStringLiteral("\r\n")
       + QString::number(job.steps.size()) + QStringLiteral("\r\n");
@@ -682,14 +682,14 @@ SceneMachiningPreparation::SamplingResult SceneMachiningPreparation::sampleProbe
   auto result = scan ? sampleProbeScanRsi(*motion) : sampleProbeCalibrationRsi(*motion);
   if (!result.job) return result.error;
   auto& job = *result.job;
-  const QByteArray bytes = calibrationData(job, motion->robot().timing);
+  const QByteArray bytes = calibrationData(job, motion->robot().timing, source.kind);
   SessionJob record{source.kind, job.diagnosticId,
-                    {{"plan.csv", std::move(job.plan)}, {scan ? QStringLiteral("scan_data.txt") : QStringLiteral("calibration_data.txt"), bytes}},
+                    {{"plan.csv", std::move(job.plan)}, {"shared_data.txt", bytes}},
                     calibrationInputs(job, *motion, scan), std::move(job.scanSearches)};
   record.inputs.insert("robot_model", QStringLiteral("KUKA KR10 R1420"));
   record.inputs.insert("home_joints_deg", recordArray(motion->robot().model.qHome.data(), 6));
   const auto digest = QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex();
-  record.inputs.insert(scan ? "scan_data_sha256" : "calibration_data_sha256", QString::fromLatin1(digest));
+  record.inputs.insert("shared_data_sha256", QString::fromLatin1(digest));
   record.inputs.insert("measuring_setup", source.probeInputs);
   if (!scan) {
     record.inputs.insert("sphere_placement", source.spherePlacement);
@@ -759,7 +759,7 @@ QString SceneMachiningPreparation::publishSampling(SamplingResult result)
     m_installDeadline.start(2000);
   }
   emit correctionsReady(job.streams, {record.kind, record.jobId, {}}, job.profiles);
-  if (object) object->setScanSamplingInput({{"job_id", record.jobId}, {"scan_data_sha256", record.inputs.value("scan_data_sha256")}});
+  if (object) object->setScanSamplingInput({{"job_id", record.jobId}, {"shared_data_sha256", record.inputs.value("shared_data_sha256")}});
   emit preparedChanged();
   return {};
 }
@@ -877,7 +877,7 @@ StatusMessage SceneMachiningPreparation::physicalRouteStatus() const
     if (!path || probe->scanPathId != m_calibration->selectedScanId() || path->motion != probe->motion
         || path->samplingInput.value("job_id").toString() != job->jobId
         || job->inputs.value("workpiece_id") != plan.gauge->workpieceId
-        || path->samplingInput.value("scan_data_sha256") != job->inputs.value("scan_data_sha256"))
+        || path->samplingInput.value("shared_data_sha256") != job->inputs.value("shared_data_sha256"))
       return {tr("Select the Scan Path belonging to the armed job."), Status::Error};
     // The Scan sampler checked all three native roles, distinct faces, common group and DAT capacity.
     if (plan.passes.size() != 3 || plan.passes.front().group != 2 || plan.searchFeed() != 1.0)

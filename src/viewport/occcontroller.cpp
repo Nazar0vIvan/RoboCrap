@@ -1,4 +1,5 @@
 #include "viewport/occcontroller.h"
+#include "viewport/assetpaths.h"
 
 #include "occt/cadloadworker.h"
 #include "occt/occviewport.h"
@@ -195,6 +196,7 @@ std::pair<quint32, QString> OccController::resolveRefineTarget(const QJsonObject
 {
   const auto key = job.value("workpieceId").toString();
   const auto mounting = job.value("mountingId").toString();
+  const auto savedPath = resolveSettingsPath(job.value("modelPath").toString());
   const auto name = job.value("workpieceName").toString(job.value("name").toString());
   QList<quint32> changedAtSavedPath;
   quint32 match = 0;
@@ -205,7 +207,7 @@ std::pair<quint32, QString> OccController::resolveRefineTarget(const QJsonObject
       if (model->mountingId != mounting && model->alternateLineEndingSha256 != mounting) continue;
       if (!model->source(m_document.models)) return {0, tr("Waiting for the workpiece CAD to load.")};
       if (workpieceModelRevision(object.id) != job.value("modelSha256").toString()) {
-        if (model->path == job.value("modelPath").toString()) changedAtSavedPath.append(object.id);
+        if (model->path == savedPath) changedAtSavedPath.append(object.id);
         continue;
       }
     } else if (model->workpieceId != key) continue;
@@ -369,7 +371,7 @@ OccController::CheckedRefineJob OccController::checkRefineJob(
                                 model->modelInBase(i,2), model->modelInBase(i,3)});
   return {QJsonObject{{"method", "byThreePlanes"}, {"coordinateConvention", "workpiece-metric-grid-v1"},
                       {"workpieceSceneId", qint64(target)}, {"workpieceId", model->workpieceId}, {"mountingId", model->mountingId},
-                      {"modelPath", model->path}, {"modelSha256", QString::fromLatin1(face.source->modelSha256.toHex())},
+                      {"modelPath", encodeSettingsPath(model->path)}, {"modelSha256", QString::fromLatin1(face.source->modelSha256.toHex())},
                       {"modelInBase", placement}, {"planes", savedPlanes}, {"includedCount", total}}, {}, std::move(grids)};
 }
 

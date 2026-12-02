@@ -6,7 +6,7 @@
 #include <QVector>
 #include <optional>
 
-// Controller job of the probe sphere calibration (controller/krl/rsi/calibration): KRL executes
+// Controller job of the probe sphere calibration (controller/krl/R1/Program/RSI/RSI_Probe_Calibration.src): KRL executes
 // every step of the saved calibration path. TouchIndex selects the corresponding Search profile.
 struct ProbeRsiStep
 {

@@ -15,7 +15,7 @@
 #include <QQmlEngine>
 
 #include "viewport/viewportqmltypes.h"
-#include "assetpaths.h"
+#include "viewport/assetpaths.h"
 #include "robot/robotcontroller.h"
 
 #include "backendqmltypes.h"

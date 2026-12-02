@@ -1,0 +1,642 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<rSIObjectDiagram dslVersion="1.0.0.0" absoluteBounds="0, 0, 23.125, 15.5" name="RSI_ChamferMotion">
+  <rSIModelMoniker name="/" />
+  <nestedChildShapes>
+    <rSIElementShape Id="010a13f9-1d38-46ea-9332-d3d762c0df99" absoluteBounds="6, 4, 2.375, 3.6750000029802323" fillColor="BlanchedAlmond">
+      <rSIElementMoniker name="//ETHERNET1" />
+      <relativeChildShapes>
+        <rSIInPortShape Id="28399ea4-124a-4603-93c0-de2b1213fae1" absoluteBounds="5.5999999940395355, 4.25, 0.40000000596046448, 0.075000002980232239" fillColor="White">
+          <rSIInPortMoniker name="//ETHERNET1/In1" />
+          <relativeChildShapes />
+        </rSIInPortShape>
+        <rSIInPortShape Id="92ffb24a-bf1f-4b8f-9d5a-eb4daa8911b1" absoluteBounds="5.5999999940395355, 4.65, 0.40000000596046448, 0.075000002980232239" fillColor="White">
+          <rSIInPortMoniker name="//ETHERNET1/In2" />
+          <relativeChildShapes />
+        </rSIInPortShape>
+        <rSIInPortShape Id="a59d380a-4f8b-4929-aa2c-cb8d83067bcc" absoluteBounds="5.5999999940395355, 5.05, 0.40000000596046448, 0.075000002980232239" fillColor="White">
+          <rSIInPortMoniker name="//ETHERNET1/In3" />
+          <relativeChildShapes />
+        </rSIInPortShape>
+        <rSIInPortShape Id="2f3bcffc-7741-47f0-9cb9-57a0b741ba54" absoluteBounds="5.5999999940395355, 5.45, 0.40000000596046448, 0.075000002980232239" fillColor="White">
+          <rSIInPortMoniker name="//ETHERNET1/In4" />
+          <relativeChildShapes />
+        </rSIInPortShape>
+        <rSIInPortShape Id="dd994b55-8411-4223-8ffa-8c3e71c06638" absoluteBounds="5.5999999940395355, 5.85, 0.40000000596046448, 0.075000002980232239" fillColor="White">
+          <rSIInPortMoniker name="//ETHERNET1/In5" />
+          <relativeChildShapes />
+        </rSIInPortShape>
+        <rSIInPortShape Id="5b4d6fa8-ec40-49e8-8285-3660b4b2f8d0" absoluteBounds="5.5999999940395355, 6.25, 0.40000000596046448, 0.075000002980232239" fillColor="White">
+          <rSIInPortMoniker name="//ETHERNET1/In6" />
+          <relativeChildShapes />
+        </rSIInPortShape>
+        <rSIOutPortShape Id="b2a732c4-1042-450b-805a-4b79bc20ee73" absoluteBounds="8.375, 4.25, 0.40000000596046448, 0.075000002980232239" fillColor="White">
+          <rSIOutPortMoniker name="//ETHERNET1/Out1" />
+          <relativeChildShapes />
+        </rSIOutPortShape>
+        <rSIOutPortShape Id="2366f698-f4b4-4c83-b779-efb390347237" absoluteBounds="8.375, 4.65, 0.40000000596046448, 0.075000002980232239" fillColor="White">
+          <rSIOutPortMoniker name="//ETHERNET1/Out2" />
+          <relativeChildShapes />
+        </rSIOutPortShape>
+        <rSIOutPortShape Id="0c5fcbee-d595-4e09-a8c9-ab4231197d07" absoluteBounds="8.375, 5.05, 0.40000000596046448, 0.075000002980232239" fillColor="White">
+          <rSIOutPortMoniker name="//ETHERNET1/Out3" />
+          <relativeChildShapes />
+        </rSIOutPortShape>
+        <rSIOutPortShape Id="d2f39f04-f253-4c90-9725-499e954467d1" absoluteBounds="8.375, 5.45, 0.40000000596046448, 0.075000002980232239" fillColor="White">
+          <rSIOutPortMoniker name="//ETHERNET1/Out4" />
+          <relativeChildShapes />
+        </rSIOutPortShape>
+        <rSIOutPortShape Id="f5916fbd-d2f9-41e5-80ac-f51cf33d4617" absoluteBounds="8.375, 5.85, 0.40000000596046448, 0.075000002980232239" fillColor="White">
+          <rSIOutPortMoniker name="//ETHERNET1/Out5" />
+          <relativeChildShapes />
+        </rSIOutPortShape>
+        <rSIOutPortShape Id="8f457e23-f9ec-4dde-a26d-b37749185786" absoluteBounds="8.375, 6.25, 0.40000000596046448, 0.075000002980232239" fillColor="White">
+          <rSIOutPortMoniker name="//ETHERNET1/Out6" />
+          <relativeChildShapes />
+        </rSIOutPortShape>
+        <rSIOutPortShape Id="1414e8ae-3a0e-4f56-9f5d-5b092e89a0f4" absoluteBounds="8.375, 6.65, 0.40000000596046448, 0.075000002980232239" fillColor="White">
+          <rSIOutPortMoniker name="//ETHERNET1/Out7" />
+          <relativeChildShapes />
+        </rSIOutPortShape>
+        <rSIOutPortShape Id="602a3b2a-80c6-4650-b4d4-9e89a877cd94" absoluteBounds="8.375, 7.0500000000000007, 0.40000000596046448, 0.075000002980232239" fillColor="White">
+          <rSIOutPortMoniker name="//ETHERNET1/Out8" />
+          <relativeChildShapes />
+        </rSIOutPortShape>
+        <rSIOutPortShape Id="cd2ff912-dbf6-4e80-99d0-5ac1ca931b34" absoluteBounds="8.375, 7.45, 0.40000000596046448, 0.075000002980232239" fillColor="White">
+          <rSIOutPortMoniker name="//ETHERNET1/Out9" />
+          <relativeChildShapes />
+        </rSIOutPortShape>
+      </relativeChildShapes>
+      <nestedChildShapes>
+        <elementListCompartment Id="c4830f7b-f52b-4faa-a9e9-81a4346c0016" absoluteBounds="6.015, 4.51, 2.3449999999999998, 1.01859538" name="RSIParameters" titleTextColor="Black" itemTextColor="Black" />
+      </nestedChildShapes>
+    </rSIElementShape>
+    <rSIElementShape Id="3d622112-e9f8-43d6-ab92-9d6cf82c3dae" absoluteBounds="20.5, 6.75, 2, 3.74391113" fillColor="BlanchedAlmond">
+      <rSIElementMoniker name="//POSCORR1" />
+      <relativeChildShapes>
+        <rSIInPortShape Id="3b0a7055-2566-4a63-bbaf-a4db94e83627" absoluteBounds="20.099999994039536, 7, 0.40000000596046448, 0.075000002980232239" fillColor="White">
+          <rSIInPortMoniker name="//POSCORR1/CorrX" />
+          <relativeChildShapes />
+        </rSIInPortShape>
+        <rSIInPortShape Id="d8a7c69b-0536-427c-9da4-f794908cc167" absoluteBounds="20.099999994039536, 7.4, 0.40000000596046448, 0.075000002980232239" fillColor="White">
+          <rSIInPortMoniker name="//POSCORR1/CorrY" />
+          <relativeChildShapes />
+        </rSIInPortShape>
+        <rSIInPortShape Id="e199b231-9ea6-4597-abde-c49bb45be6fa" absoluteBounds="20.099999994039536, 7.8, 0.40000000596046448, 0.075000002980232239" fillColor="White">
+          <rSIInPortMoniker name="//POSCORR1/CorrZ" />
+          <relativeChildShapes />
+        </rSIInPortShape>
+        <rSIInPortShape Id="a99745b9-bd71-48d7-b840-bcc3997c7c34" absoluteBounds="20.099999994039536, 8.2, 0.40000000596046448, 0.075000002980232239" fillColor="White">
+          <rSIInPortMoniker name="//POSCORR1/CorrA" />
+          <relativeChildShapes />
+        </rSIInPortShape>
+        <rSIInPortShape Id="15c2bd40-0187-4ac7-b3a5-5b90df17bb0b" absoluteBounds="20.099999994039536, 8.6, 0.40000000596046448, 0.075000002980232239" fillColor="White">
+          <rSIInPortMoniker name="//POSCORR1/CorrB" />
+          <relativeChildShapes />
+        </rSIInPortShape>
+        <rSIInPortShape Id="04241797-e0ff-4782-913f-be231f33f95e" absoluteBounds="20.099999994039536, 9, 0.40000000596046448, 0.075000002980232239" fillColor="White">
+          <rSIInPortMoniker name="//POSCORR1/CorrC" />
+          <relativeChildShapes />
+        </rSIInPortShape>
+        <rSIOutPortShape Id="6a3b04a8-a12a-46f0-b790-afb796258d85" absoluteBounds="22.5, 7, 0.40000000596046448, 0.075000002980232239" fillColor="White">
+          <rSIOutPortMoniker name="//POSCORR1/Stat" />
+          <relativeChildShapes />
+        </rSIOutPortShape>
+        <rSIOutPortShape Id="b3ed768f-3b77-40ed-835e-79c3af0bc1bf" absoluteBounds="22.5, 7.4, 0.40000000596046448, 0.075000002980232239" fillColor="White">
+          <rSIOutPortMoniker name="//POSCORR1/X" />
+          <relativeChildShapes />
+        </rSIOutPortShape>
+        <rSIOutPortShape Id="64d0f440-95a3-49cd-a705-4144d1bc4125" absoluteBounds="22.5, 7.8, 0.40000000596046448, 0.075000002980232239" fillColor="White">
+          <rSIOutPortMoniker name="//POSCORR1/Y" />
+          <relativeChildShapes />
+        </rSIOutPortShape>
+        <rSIOutPortShape Id="2a2c48d8-6678-4b8f-bba9-f940a6be3a83" absoluteBounds="22.5, 8.2, 0.40000000596046448, 0.075000002980232239" fillColor="White">
+          <rSIOutPortMoniker name="//POSCORR1/Z" />
+          <relativeChildShapes />
+        </rSIOutPortShape>
+        <rSIOutPortShape Id="44c9f1f3-e252-4527-9256-f2a89f5352ae" absoluteBounds="22.5, 8.6, 0.40000000596046448, 0.075000002980232239" fillColor="White">
+          <rSIOutPortMoniker name="//POSCORR1/A" />
+          <relativeChildShapes />
+        </rSIOutPortShape>
+        <rSIOutPortShape Id="ddc27133-ef48-4de6-8b11-27c65c6c5aae" absoluteBounds="22.5, 9, 0.40000000596046448, 0.075000002980232239" fillColor="White">
+          <rSIOutPortMoniker name="//POSCORR1/B" />
+          <relativeChildShapes />
+        </rSIOutPortShape>
+        <rSIOutPortShape Id="402a10ca-3bcb-42fd-ab32-65d4b23b259e" absoluteBounds="22.5, 9.4, 0.40000000596046448, 0.075000002980232239" fillColor="White">
+          <rSIOutPortMoniker name="//POSCORR1/C" />
+          <relativeChildShapes />
+        </rSIOutPortShape>
+      </relativeChildShapes>
+      <nestedChildShapes>
+        <elementListCompartment Id="d1f1bedc-2b39-4c24-b96d-f47657e45f93" absoluteBounds="20.515, 7.26, 1.97, 3.13391113" name="RSIParameters" titleTextColor="Black" itemTextColor="Black" />
+      </nestedChildShapes>
+    </rSIElementShape>
+    <rSIElementShape Id="7db9ba6b-dcb5-406e-a030-c0c5f32f7e19" absoluteBounds="20.5, 14, 2, 1.24399251" fillColor="BlanchedAlmond">
+      <rSIElementMoniker name="//STOP1" />
+      <relativeChildShapes>
+        <rSIInPortShape Id="09befbe9-04b0-4dc4-8164-8812398ef92e" absoluteBounds="20.099999994039536, 14.25, 0.40000000596046448, 0.075000002980232239" fillColor="BlanchedAlmond">
+          <rSIInPortMoniker name="//STOP1/In1" />
+          <relativeChildShapes />
+        </rSIInPortShape>
+      </relativeChildShapes>
+      <nestedChildShapes>
+        <elementListCompartment Id="521b1592-e1ce-4989-ad19-c36cb536bbfb" absoluteBounds="20.515, 14.51, 1.97, 0.63399251" name="RSIParameters" titleTextColor="Black" itemTextColor="Black" />
+      </nestedChildShapes>
+    </rSIElementShape>
+    <rSIElementShape Id="03698819-30be-463a-add4-db0fd9bb43aa" absoluteBounds="0.875, 4, 1.75, 1.0516910799999995" fillColor="BlanchedAlmond">
+      <rSIElementMoniker name="//SEN_PINT1" />
+      <relativeChildShapes>
+        <rSIOutPortShape Id="cbc26154-dd99-4776-9aea-b55275738ec9" absoluteBounds="2.625, 4.25, 0.40000000596046448, 0.075000002980232239" fillColor="White">
+          <rSIOutPortMoniker name="//SEN_PINT1/Out1" />
+          <relativeChildShapes />
+        </rSIOutPortShape>
+      </relativeChildShapes>
+      <nestedChildShapes>
+        <elementListCompartment Id="562f7068-dae6-47d8-9216-ef4161dd4460" absoluteBounds="0.89, 4.51, 1.7200000000000002, 0.44169108" name="RSIParameters" titleTextColor="Black" itemTextColor="Black" />
+      </nestedChildShapes>
+    </rSIElementShape>
+    <rSIElementShape Id="06b7f6c1-bb73-4127-95e2-f901f8cabc7e" absoluteBounds="0.875, 5.625, 1.75, 1.0516910799999995" fillColor="BlanchedAlmond">
+      <rSIElementMoniker name="//SEN_PINT2" />
+      <relativeChildShapes>
+        <rSIOutPortShape Id="958a41dc-26ab-4eee-8c43-564fe822632e" absoluteBounds="2.625, 5.875, 0.40000000596046448, 0.075000002980232239" fillColor="White">
+          <rSIOutPortMoniker name="//SEN_PINT2/Out1" />
+          <relativeChildShapes />
+        </rSIOutPortShape>
+      </relativeChildShapes>
+      <nestedChildShapes>
+        <elementListCompartment Id="0f0facf9-8592-4444-a959-f621308421eb" absoluteBounds="0.89, 6.135, 1.7200000000000002, 0.44169108" name="RSIParameters" titleTextColor="Black" itemTextColor="Black" />
+      </nestedChildShapes>
+    </rSIElementShape>
+    <rSIElementShape Id="969fc127-70eb-4a2d-827b-dbb861781a06" absoluteBounds="15, 12.375, 2, 1.0516910799999995" fillColor="BlanchedAlmond">
+      <rSIElementMoniker name="//MAP2SEN_PINT1" />
+      <relativeChildShapes>
+        <rSIInPortShape Id="b7e3555d-9a54-4dc0-b89f-b0c53445209d" absoluteBounds="14.599999994039536, 12.625, 0.40000000596046448, 0.075000002980232239" fillColor="BlanchedAlmond">
+          <rSIInPortMoniker name="//MAP2SEN_PINT1/In1" />
+          <relativeChildShapes />
+        </rSIInPortShape>
+      </relativeChildShapes>
+      <nestedChildShapes>
+        <elementListCompartment Id="9253477a-a6aa-40ab-a367-52172e94e7b6" absoluteBounds="15.015, 12.885, 1.9700000000000002, 0.44169108" name="RSIParameters" titleTextColor="Black" itemTextColor="Black" />
+      </nestedChildShapes>
+    </rSIElementShape>
+    <rSIElementShape Id="47dd61e7-c3e6-4d01-b3df-92e87b288ec1" absoluteBounds="20.5, 11.25, 2, 2.4750000029802322" fillColor="BlanchedAlmond">
+      <rSIElementMoniker name="//POSCORRMON1" />
+      <relativeChildShapes>
+        <rSIOutPortShape Id="e594913a-21f6-4403-ad2a-acce5f347446" absoluteBounds="22.5, 11.5, 0.40000000596046448, 0.075000002980232239" fillColor="White">
+          <rSIOutPortMoniker name="//POSCORRMON1/X" />
+          <relativeChildShapes />
+        </rSIOutPortShape>
+        <rSIOutPortShape Id="57ec92d6-7c5b-42bf-90a0-007441a5bb85" absoluteBounds="22.5, 11.9, 0.40000000596046448, 0.075000002980232239" fillColor="White">
+          <rSIOutPortMoniker name="//POSCORRMON1/Y" />
+          <relativeChildShapes />
+        </rSIOutPortShape>
+        <rSIOutPortShape Id="69c0c856-60b0-4186-bd4d-6e1fa242c230" absoluteBounds="22.5, 12.3, 0.40000000596046448, 0.075000002980232239" fillColor="White">
+          <rSIOutPortMoniker name="//POSCORRMON1/Z" />
+          <relativeChildShapes />
+        </rSIOutPortShape>
+        <rSIOutPortShape Id="b7ac1658-2cb9-49e1-b913-14d82a480cdf" absoluteBounds="22.5, 12.7, 0.40000000596046448, 0.075000002980232239" fillColor="White">
+          <rSIOutPortMoniker name="//POSCORRMON1/A" />
+          <relativeChildShapes />
+        </rSIOutPortShape>
+        <rSIOutPortShape Id="64016c06-e2b5-403d-943c-dbb4b1c0439e" absoluteBounds="22.5, 13.1, 0.40000000596046448, 0.075000002980232239" fillColor="White">
+          <rSIOutPortMoniker name="//POSCORRMON1/B" />
+          <relativeChildShapes />
+        </rSIOutPortShape>
+        <rSIOutPortShape Id="1374867d-7bb9-4d97-9668-bf7668e4fe3d" absoluteBounds="22.5, 13.5, 0.40000000596046448, 0.075000002980232239" fillColor="White">
+          <rSIOutPortMoniker name="//POSCORRMON1/C" />
+          <relativeChildShapes />
+        </rSIOutPortShape>
+      </relativeChildShapes>
+      <nestedChildShapes>
+        <elementListCompartment Id="9128882e-e701-4011-b3c5-82ebc5a0789d" absoluteBounds="20.515, 11.76, 1.9700000000000002, 0.6339925099999999" name="RSIParameters" titleTextColor="Black" itemTextColor="Black" />
+      </nestedChildShapes>
+    </rSIElementShape>
+    <rSIElementShape Id="c2da9029-4388-4ef3-8d02-982eb8033863" absoluteBounds="0.875, 9, 1.75, 1.24399251" fillColor="BlanchedAlmond">
+      <rSIElementMoniker name="//DIGIN1" />
+      <relativeChildShapes>
+        <rSIOutPortShape Id="cfc0c3f7-3881-4b09-9a73-14f2548e7b5f" absoluteBounds="2.625, 9.25, 0.40000000596046448, 0.075000002980232239" fillColor="White">
+          <rSIOutPortMoniker name="//DIGIN1/Out1" />
+          <relativeChildShapes />
+        </rSIOutPortShape>
+      </relativeChildShapes>
+      <nestedChildShapes>
+        <elementListCompartment Id="1a8b4726-de8c-4764-8173-cfea781bfb4b" absoluteBounds="0.89, 9.51, 1.7200000000000002, 0.6339925099999999" name="RSIParameters" titleTextColor="Black" itemTextColor="Black" />
+      </nestedChildShapes>
+    </rSIElementShape>
+    <rSIElementShape Id="fe367171-3e2e-4127-b826-8a52b6c459dd" absoluteBounds="0.875, 7.25, 1.75, 1.0516910799999995" fillColor="BlanchedAlmond">
+      <rSIElementMoniker name="//SEN_PINT3" />
+      <relativeChildShapes>
+        <rSIOutPortShape Id="9c9bd39c-ba09-41b7-a774-b34e74d38dde" absoluteBounds="2.625, 7.5, 0.40000000596046448, 0.075000002980232239" fillColor="White">
+          <rSIOutPortMoniker name="//SEN_PINT3/Out1" />
+          <relativeChildShapes />
+        </rSIOutPortShape>
+      </relativeChildShapes>
+      <nestedChildShapes>
+        <elementListCompartment Id="5a945a51-d210-4acd-93f7-3951ea408600" absoluteBounds="0.89, 7.76, 1.7200000000000002, 0.44169108" name="RSIParameters" titleTextColor="Black" itemTextColor="Black" />
+      </nestedChildShapes>
+    </rSIElementShape>
+    <rSIElementShape Id="10de6b08-4889-42b7-a976-ec6192ce0e76" absoluteBounds="0.875, 10.625, 1.75, 1.0516910799999995" fillColor="BlanchedAlmond">
+      <rSIElementMoniker name="//SEN_PINT5" />
+      <relativeChildShapes>
+        <rSIOutPortShape Id="2b79c83b-df3e-4c89-aea4-74158c498d76" absoluteBounds="2.625, 10.875, 0.40000000596046448, 0.075000002980232239" fillColor="White">
+          <rSIOutPortMoniker name="//SEN_PINT5/Out1" />
+          <relativeChildShapes />
+        </rSIOutPortShape>
+      </relativeChildShapes>
+      <nestedChildShapes>
+        <elementListCompartment Id="625d07f4-853c-4a42-8740-1d633ba79b8a" absoluteBounds="0.89, 11.135, 1.7200000000000002, 0.44169108" name="RSIParameters" titleTextColor="Black" itemTextColor="Black" />
+      </nestedChildShapes>
+    </rSIElementShape>
+    <rSIElementShape Id="958f3982-51e7-42b7-b7d2-cc67fbe307d5" absoluteBounds="9, 2, 1.875, 1.6285953799999997" fillColor="BlanchedAlmond">
+      <rSIElementMoniker name="//SOURCE1" />
+      <relativeChildShapes>
+        <rSIOutPortShape Id="40c15017-d0d3-4652-81bb-d6d0990b9535" absoluteBounds="10.875, 2.25, 0.40000000596046448, 0.075000002980232239" fillColor="White">
+          <rSIOutPortMoniker name="//SOURCE1/Out1" />
+          <relativeChildShapes />
+        </rSIOutPortShape>
+      </relativeChildShapes>
+      <nestedChildShapes>
+        <elementListCompartment Id="80222aea-e9f1-432b-888b-054267391908" absoluteBounds="9.015, 2.51, 1.8450000000000002, 1.01859538" name="RSIParameters" titleTextColor="Black" itemTextColor="Black" />
+      </nestedChildShapes>
+    </rSIElementShape>
+    <rSIElementShape Id="668044f2-644c-485d-9c99-e2195990ea48" absoluteBounds="6, 0.625, 1.875, 1.24399251" fillColor="BlanchedAlmond">
+      <rSIElementMoniker name="//EQUAL1" />
+      <relativeChildShapes>
+        <rSIInPortShape Id="0ebf1941-e35a-4cd0-8190-1d1845f6848d" absoluteBounds="5.5999999940395355, 0.875, 0.40000000596046448, 0.075000002980232239" fillColor="BlanchedAlmond">
+          <rSIInPortMoniker name="//EQUAL1/In1" />
+          <relativeChildShapes />
+        </rSIInPortShape>
+        <rSIInPortShape Id="7cdabdb4-94e5-4d40-9020-64dd82542f34" absoluteBounds="5.5999999940395355, 1.275, 0.40000000596046448, 0.075000002980232239" fillColor="White">
+          <rSIInPortMoniker name="//EQUAL1/In2" />
+          <relativeChildShapes />
+        </rSIInPortShape>
+        <rSIOutPortShape Id="995a2d4e-9164-4717-beab-af3cc473b671" absoluteBounds="7.875, 0.875, 0.40000000596046448, 0.075000002980232239" fillColor="White">
+          <rSIOutPortMoniker name="//EQUAL1/Out1" />
+          <relativeChildShapes />
+        </rSIOutPortShape>
+      </relativeChildShapes>
+      <nestedChildShapes>
+        <elementListCompartment Id="cc83b6bc-8fcf-4073-bc08-80547f12f8a6" absoluteBounds="6.015, 1.135, 1.8450000000000002, 0.6339925099999999" name="RSIParameters" titleTextColor="Black" itemTextColor="Black" />
+      </nestedChildShapes>
+    </rSIElementShape>
+    <rSIElementShape Id="f26360d4-316a-442d-95e4-0d3145329c3b" absoluteBounds="15, 1.875, 2.125, 1.275000002980232" fillColor="BlanchedAlmond">
+      <rSIElementMoniker name="//SIGNALSWITCH1" />
+      <relativeChildShapes>
+        <rSIInPortShape Id="caf814a5-4d8b-433e-8a85-2662917aedd1" absoluteBounds="14.599999994039536, 2.125, 0.40000000596046448, 0.075000002980232239" fillColor="BlanchedAlmond">
+          <rSIInPortMoniker name="//SIGNALSWITCH1/Ctrl" />
+          <relativeChildShapes />
+        </rSIInPortShape>
+        <rSIInPortShape Id="97e57618-c71e-488a-9c48-0970af2d0621" absoluteBounds="14.599999994039536, 2.525, 0.40000000596046448, 0.075000002980232239" fillColor="BlanchedAlmond">
+          <rSIInPortMoniker name="//SIGNALSWITCH1/In1" />
+          <relativeChildShapes />
+        </rSIInPortShape>
+        <rSIInPortShape Id="7083aa13-c343-4560-9b29-5533516b6a6d" absoluteBounds="14.599999994039536, 2.925, 0.40000000596046448, 0.075000002980232239" fillColor="BlanchedAlmond">
+          <rSIInPortMoniker name="//SIGNALSWITCH1/In2" />
+          <relativeChildShapes />
+        </rSIInPortShape>
+        <rSIOutPortShape Id="975ca3cb-cc04-4242-a62a-e18792adba67" absoluteBounds="17.125, 2.125, 0.40000000596046448, 0.075000002980232239" fillColor="White">
+          <rSIOutPortMoniker name="//SIGNALSWITCH1/Out1" />
+          <relativeChildShapes />
+        </rSIOutPortShape>
+        <rSIOutPortShape Id="77218f34-ec0b-46a9-aa67-20794c7b2209" absoluteBounds="17.125, 2.525, 0.40000000596046448, 0.075000002980232239" fillColor="White">
+          <rSIOutPortMoniker name="//SIGNALSWITCH1/Out2" />
+          <relativeChildShapes />
+        </rSIOutPortShape>
+      </relativeChildShapes>
+      <nestedChildShapes>
+        <elementListCompartment Id="d512b7cd-e365-4439-b7ea-335cfea83f0d" absoluteBounds="15.015, 2.385, 2.0949999999999998, 0.24938965000000002" name="RSIParameters" titleTextColor="Black" itemTextColor="Black" />
+      </nestedChildShapes>
+    </rSIElementShape>
+    <rSIElementShape Id="5fbe594c-960c-4f82-94e5-178685d185fa" absoluteBounds="15, 3.625, 2.125, 1.275000002980232" fillColor="BlanchedAlmond">
+      <rSIElementMoniker name="//SIGNALSWITCH2" />
+      <relativeChildShapes>
+        <rSIInPortShape Id="c3bf6af1-6919-44a8-b243-6e85d46ef14a" absoluteBounds="14.599999994039536, 3.875, 0.40000000596046448, 0.075000002980232239" fillColor="BlanchedAlmond">
+          <rSIInPortMoniker name="//SIGNALSWITCH2/Ctrl" />
+          <relativeChildShapes />
+        </rSIInPortShape>
+        <rSIInPortShape Id="8ea3942b-73cf-449f-8059-a15a228342ce" absoluteBounds="14.599999994039536, 4.275, 0.40000000596046448, 0.075000002980232239" fillColor="BlanchedAlmond">
+          <rSIInPortMoniker name="//SIGNALSWITCH2/In1" />
+          <relativeChildShapes />
+        </rSIInPortShape>
+        <rSIInPortShape Id="0f7ef6e5-d70d-42ca-8460-541fbc1d051f" absoluteBounds="14.599999994039536, 4.675, 0.40000000596046448, 0.075000002980232239" fillColor="BlanchedAlmond">
+          <rSIInPortMoniker name="//SIGNALSWITCH2/In2" />
+          <relativeChildShapes />
+        </rSIInPortShape>
+        <rSIOutPortShape Id="21a9ac60-575f-425f-860b-278abcebc0c3" absoluteBounds="17.125, 3.875, 0.40000000596046448, 0.075000002980232239" fillColor="White">
+          <rSIOutPortMoniker name="//SIGNALSWITCH2/Out1" />
+          <relativeChildShapes />
+        </rSIOutPortShape>
+        <rSIOutPortShape Id="87a76528-777d-4703-a847-a9767bab64bc" absoluteBounds="17.125, 4.275, 0.40000000596046448, 0.075000002980232239" fillColor="White">
+          <rSIOutPortMoniker name="//SIGNALSWITCH2/Out2" />
+          <relativeChildShapes />
+        </rSIOutPortShape>
+      </relativeChildShapes>
+      <nestedChildShapes>
+        <elementListCompartment Id="9ae36b39-0f5c-4d10-84ac-19b1f8aa7678" absoluteBounds="15.015, 4.135, 2.0949999999999998, 0.24938965000000002" name="RSIParameters" titleTextColor="Black" itemTextColor="Black" />
+      </nestedChildShapes>
+    </rSIElementShape>
+    <rSIElementShape Id="4bb23e1d-3963-49f2-83e6-91f23a25be56" absoluteBounds="15, 5.25, 2.125, 1.275000002980232" fillColor="BlanchedAlmond">
+      <rSIElementMoniker name="//SIGNALSWITCH3" />
+      <relativeChildShapes>
+        <rSIInPortShape Id="3b11606c-a25e-4938-aaaa-242c12de74b9" absoluteBounds="14.599999994039536, 5.5, 0.40000000596046448, 0.075000002980232239" fillColor="BlanchedAlmond">
+          <rSIInPortMoniker name="//SIGNALSWITCH3/Ctrl" />
+          <relativeChildShapes />
+        </rSIInPortShape>
+        <rSIInPortShape Id="87d8609a-b554-4cbe-b359-691fe777993e" absoluteBounds="14.599999994039536, 5.9, 0.40000000596046448, 0.075000002980232239" fillColor="BlanchedAlmond">
+          <rSIInPortMoniker name="//SIGNALSWITCH3/In1" />
+          <relativeChildShapes />
+        </rSIInPortShape>
+        <rSIInPortShape Id="50f2f297-0f80-4845-a270-6e8c0756b087" absoluteBounds="14.599999994039536, 6.3, 0.40000000596046448, 0.075000002980232239" fillColor="BlanchedAlmond">
+          <rSIInPortMoniker name="//SIGNALSWITCH3/In2" />
+          <relativeChildShapes />
+        </rSIInPortShape>
+        <rSIOutPortShape Id="1d0606d3-8e04-4669-9cec-e28f2c4ab15c" absoluteBounds="17.125, 5.5, 0.40000000596046448, 0.075000002980232239" fillColor="White">
+          <rSIOutPortMoniker name="//SIGNALSWITCH3/Out1" />
+          <relativeChildShapes />
+        </rSIOutPortShape>
+        <rSIOutPortShape Id="0f5bdedd-e656-43da-87ee-ac62e5f93c74" absoluteBounds="17.125, 5.9, 0.40000000596046448, 0.075000002980232239" fillColor="White">
+          <rSIOutPortMoniker name="//SIGNALSWITCH3/Out2" />
+          <relativeChildShapes />
+        </rSIOutPortShape>
+      </relativeChildShapes>
+      <nestedChildShapes>
+        <elementListCompartment Id="5ccfd374-94d4-4d27-bc80-349657938499" absoluteBounds="15.015, 5.76, 2.0949999999999998, 0.24938965000000002" name="RSIParameters" titleTextColor="Black" itemTextColor="Black" />
+      </nestedChildShapes>
+    </rSIElementShape>
+    <rSIElementShape Id="b5ff6873-4272-40f4-b926-37ed5b295319" absoluteBounds="15, 7, 2.125, 1.2750000029802329" fillColor="BlanchedAlmond">
+      <rSIElementMoniker name="//SIGNALSWITCH4" />
+      <relativeChildShapes>
+        <rSIInPortShape Id="f13e9b5f-383d-4d51-8710-bacbdeb24fea" absoluteBounds="14.599999994039536, 7.25, 0.40000000596046448, 0.075000002980232239" fillColor="BlanchedAlmond">
+          <rSIInPortMoniker name="//SIGNALSWITCH4/Ctrl" />
+          <relativeChildShapes />
+        </rSIInPortShape>
+        <rSIInPortShape Id="04460cf9-690d-4d04-8160-faf578b5398d" absoluteBounds="14.599999994039536, 7.65, 0.40000000596046448, 0.075000002980232239" fillColor="BlanchedAlmond">
+          <rSIInPortMoniker name="//SIGNALSWITCH4/In1" />
+          <relativeChildShapes />
+        </rSIInPortShape>
+        <rSIInPortShape Id="375b1399-2fc9-4d46-a5df-f08844a06e27" absoluteBounds="14.599999994039536, 8.05, 0.40000000596046448, 0.075000002980232239" fillColor="BlanchedAlmond">
+          <rSIInPortMoniker name="//SIGNALSWITCH4/In2" />
+          <relativeChildShapes />
+        </rSIInPortShape>
+        <rSIOutPortShape Id="1b9fe3d6-bc7a-431f-b7ce-2ee6093d0cb4" absoluteBounds="17.125, 7.25, 0.40000000596046448, 0.075000002980232239" fillColor="White">
+          <rSIOutPortMoniker name="//SIGNALSWITCH4/Out1" />
+          <relativeChildShapes />
+        </rSIOutPortShape>
+        <rSIOutPortShape Id="a4e1c51b-f801-4544-8662-bf4824e54692" absoluteBounds="17.125, 7.65, 0.40000000596046448, 0.075000002980232239" fillColor="White">
+          <rSIOutPortMoniker name="//SIGNALSWITCH4/Out2" />
+          <relativeChildShapes />
+        </rSIOutPortShape>
+      </relativeChildShapes>
+      <nestedChildShapes>
+        <elementListCompartment Id="3739c8e3-a5e1-4cab-a5c4-8efeb5f15dbf" absoluteBounds="15.015, 7.51, 2.0949999999999998, 0.24938965000000002" name="RSIParameters" titleTextColor="Black" itemTextColor="Black" />
+      </nestedChildShapes>
+    </rSIElementShape>
+    <rSIElementShape Id="ca10d999-5246-4801-8173-d0069d230b16" absoluteBounds="15, 8.625, 2.125, 1.2750000029802329" fillColor="BlanchedAlmond">
+      <rSIElementMoniker name="//SIGNALSWITCH5" />
+      <relativeChildShapes>
+        <rSIInPortShape Id="2c5eac88-e03f-4920-be25-7d63a718448c" absoluteBounds="14.599999994039536, 8.875, 0.40000000596046448, 0.075000002980232239" fillColor="BlanchedAlmond">
+          <rSIInPortMoniker name="//SIGNALSWITCH5/Ctrl" />
+          <relativeChildShapes />
+        </rSIInPortShape>
+        <rSIInPortShape Id="c83c43dc-587c-43ab-a064-283d7cdbc453" absoluteBounds="14.599999994039536, 9.275, 0.40000000596046448, 0.075000002980232239" fillColor="BlanchedAlmond">
+          <rSIInPortMoniker name="//SIGNALSWITCH5/In1" />
+          <relativeChildShapes />
+        </rSIInPortShape>
+        <rSIInPortShape Id="677520fe-ad9f-4da1-a7f4-a9390899422e" absoluteBounds="14.599999994039536, 9.675, 0.40000000596046448, 0.075000002980232239" fillColor="BlanchedAlmond">
+          <rSIInPortMoniker name="//SIGNALSWITCH5/In2" />
+          <relativeChildShapes />
+        </rSIInPortShape>
+        <rSIOutPortShape Id="dd94ab49-ae80-4982-ba48-def2f8c8bbfe" absoluteBounds="17.125, 8.875, 0.40000000596046448, 0.075000002980232239" fillColor="White">
+          <rSIOutPortMoniker name="//SIGNALSWITCH5/Out1" />
+          <relativeChildShapes />
+        </rSIOutPortShape>
+        <rSIOutPortShape Id="3db4e0c2-d8d2-4926-b0e9-d972fba8d951" absoluteBounds="17.125, 9.275, 0.40000000596046448, 0.075000002980232239" fillColor="White">
+          <rSIOutPortMoniker name="//SIGNALSWITCH5/Out2" />
+          <relativeChildShapes />
+        </rSIOutPortShape>
+      </relativeChildShapes>
+      <nestedChildShapes>
+        <elementListCompartment Id="a377abb7-07b0-47e2-a02c-64c7688adc78" absoluteBounds="15.015, 9.135, 2.0949999999999998, 0.24938965000000002" name="RSIParameters" titleTextColor="Black" itemTextColor="Black" />
+      </nestedChildShapes>
+    </rSIElementShape>
+    <rSIElementShape Id="375072a8-3be7-4e4f-8030-341544712dd5" absoluteBounds="15, 10.25, 2.125, 1.2750000029802329" fillColor="BlanchedAlmond">
+      <rSIElementMoniker name="//SIGNALSWITCH6" />
+      <relativeChildShapes>
+        <rSIInPortShape Id="161c3ad4-7aee-4758-9ceb-1eceaf89a765" absoluteBounds="14.599999994039536, 10.5, 0.40000000596046448, 0.075000002980232239" fillColor="BlanchedAlmond">
+          <rSIInPortMoniker name="//SIGNALSWITCH6/Ctrl" />
+          <relativeChildShapes />
+        </rSIInPortShape>
+        <rSIInPortShape Id="8e24da75-a786-440d-9ae0-7c5f1e60fbb9" absoluteBounds="14.599999994039536, 10.9, 0.40000000596046448, 0.075000002980232239" fillColor="BlanchedAlmond">
+          <rSIInPortMoniker name="//SIGNALSWITCH6/In1" />
+          <relativeChildShapes />
+        </rSIInPortShape>
+        <rSIInPortShape Id="742f3de4-84eb-4bae-9edc-3e08e3457340" absoluteBounds="14.599999994039536, 11.3, 0.40000000596046448, 0.075000002980232239" fillColor="BlanchedAlmond">
+          <rSIInPortMoniker name="//SIGNALSWITCH6/In2" />
+          <relativeChildShapes />
+        </rSIInPortShape>
+        <rSIOutPortShape Id="15374cb0-e953-4063-a27d-1409cc7457f7" absoluteBounds="17.125, 10.5, 0.40000000596046448, 0.075000002980232239" fillColor="White">
+          <rSIOutPortMoniker name="//SIGNALSWITCH6/Out1" />
+          <relativeChildShapes />
+        </rSIOutPortShape>
+        <rSIOutPortShape Id="bd640957-707a-4d9c-8646-9e04fbf89540" absoluteBounds="17.125, 10.9, 0.40000000596046448, 0.075000002980232239" fillColor="White">
+          <rSIOutPortMoniker name="//SIGNALSWITCH6/Out2" />
+          <relativeChildShapes />
+        </rSIOutPortShape>
+      </relativeChildShapes>
+      <nestedChildShapes>
+        <elementListCompartment Id="a65bed7d-8615-437b-938d-40be41d15764" absoluteBounds="15.015, 10.76, 2.0949999999999998, 0.24938965000000002" name="RSIParameters" titleTextColor="Black" itemTextColor="Black" />
+      </nestedChildShapes>
+    </rSIElementShape>
+    <rSISignalConnector edgePoints="[(5.6 : 4.2875); (3.05 : 4.2875)]" fixedFrom="Caller" fixedTo="Caller" TargetRelationshipDomainClassId="e3f2b7da-330d-4daf-bd29-4d4ed734c0af">
+      <nodes>
+        <rSIInPortShapeMoniker Id="28399ea4-124a-4603-93c0-de2b1213fae1" />
+        <rSIOutPortShapeMoniker Id="cbc26154-dd99-4776-9aea-b55275738ec9" />
+      </nodes>
+    </rSISignalConnector>
+    <rSISignalConnector edgePoints="[(5.6 : 4.6875); (4.89 : 4.6875); (4.89 : 5.9375); (3.05 : 5.9375)]" fixedFrom="Caller" fixedTo="Caller" TargetRelationshipDomainClassId="e3f2b7da-330d-4daf-bd29-4d4ed734c0af">
+      <nodes>
+        <rSIInPortShapeMoniker Id="92ffb24a-bf1f-4b8f-9d5a-eb4daa8911b1" />
+        <rSIOutPortShapeMoniker Id="958a41dc-26ab-4eee-8c43-564fe822632e" />
+      </nodes>
+    </rSISignalConnector>
+    <rSISignalConnector edgePoints="[(5.6 : 5.0875); (4.97333333333333 : 5.0875 : JumpStart); (4.80666666666667 : 5.0875 : JumpEnd); (4.61 : 5.0875); (4.61 : 7.5875); (4.41333333333333 : 7.5875 : JumpStart); (4.24666666666667 : 7.5875 : JumpEnd); (4.13333333333333 : 7.5875 : JumpStart); (3.96666666666667 : 7.5875 : JumpEnd); (3.05 : 7.5875)]" fixedFrom="Caller" fixedTo="Caller" TargetRelationshipDomainClassId="e3f2b7da-330d-4daf-bd29-4d4ed734c0af">
+      <nodes>
+        <rSIInPortShapeMoniker Id="a59d380a-4f8b-4929-aa2c-cb8d83067bcc" />
+        <rSIOutPortShapeMoniker Id="9c9bd39c-ba09-41b7-a774-b34e74d38dde" />
+      </nodes>
+    </rSISignalConnector>
+    <rSISignalConnector edgePoints="[(5.6 : 5.4875); (4.97333333333333 : 5.4875 : JumpStart); (4.80666666666667 : 5.4875 : JumpEnd); (4.33 : 5.4875); (4.33 : 9.2375); (4.13333333333333 : 9.2375 : JumpStart); (3.96666666666667 : 9.2375 : JumpEnd); (3.05 : 9.2375)]" fixedFrom="Caller" fixedTo="Caller" TargetRelationshipDomainClassId="e3f2b7da-330d-4daf-bd29-4d4ed734c0af">
+      <nodes>
+        <rSIInPortShapeMoniker Id="2f3bcffc-7741-47f0-9cb9-57a0b741ba54" />
+        <rSIOutPortShapeMoniker Id="cfc0c3f7-3881-4b09-9a73-14f2548e7b5f" />
+      </nodes>
+    </rSISignalConnector>
+    <rSISignalConnector edgePoints="[(5.6 : 5.8875); (4.05 : 5.8875); (4.05 : 10.8875); (3.05 : 10.8875)]" fixedFrom="Caller" fixedTo="Caller" TargetRelationshipDomainClassId="e3f2b7da-330d-4daf-bd29-4d4ed734c0af">
+      <nodes>
+        <rSIInPortShapeMoniker Id="dd994b55-8411-4223-8ffa-8c3e71c06638" />
+        <rSIOutPortShapeMoniker Id="2b79c83b-df3e-4c89-aea4-74158c498d76" />
+      </nodes>
+    </rSISignalConnector>
+    <rSISignalConnector edgePoints="[(20.1 : 7.0375); (19.52 : 7.0375); (19.52 : 2.1875); (17.5 : 2.1875)]" fixedFrom="Caller" fixedTo="Caller" TargetRelationshipDomainClassId="e3f2b7da-330d-4daf-bd29-4d4ed734c0af">
+      <nodes>
+        <rSIInPortShapeMoniker Id="3b0a7055-2566-4a63-bbaf-a4db94e83627" />
+        <rSIOutPortShapeMoniker Id="975ca3cb-cc04-4242-a62a-e18792adba67" />
+      </nodes>
+    </rSISignalConnector>
+    <rSISignalConnector edgePoints="[(20.1 : 7.4375); (19.29 : 7.4375); (19.29 : 3.8675); (17.5 : 3.8675)]" fixedFrom="Caller" fixedTo="Caller" TargetRelationshipDomainClassId="e3f2b7da-330d-4daf-bd29-4d4ed734c0af">
+      <nodes>
+        <rSIInPortShapeMoniker Id="d8a7c69b-0536-427c-9da4-f794908cc167" />
+        <rSIOutPortShapeMoniker Id="21a9ac60-575f-425f-860b-278abcebc0c3" />
+      </nodes>
+    </rSISignalConnector>
+    <rSISignalConnector edgePoints="[(20.1 : 7.8375); (19.06 : 7.8375); (19.06 : 5.5475); (17.5 : 5.5475)]" fixedFrom="Caller" fixedTo="Caller" TargetRelationshipDomainClassId="e3f2b7da-330d-4daf-bd29-4d4ed734c0af">
+      <nodes>
+        <rSIInPortShapeMoniker Id="e199b231-9ea6-4597-abde-c49bb45be6fa" />
+        <rSIOutPortShapeMoniker Id="1d0606d3-8e04-4669-9cec-e28f2c4ab15c" />
+      </nodes>
+    </rSISignalConnector>
+    <rSISignalConnector edgePoints="[(20.1 : 8.2375); (18.83 : 8.2375); (18.83 : 7.2275); (17.5 : 7.2275)]" fixedFrom="Caller" fixedTo="Caller" TargetRelationshipDomainClassId="e3f2b7da-330d-4daf-bd29-4d4ed734c0af">
+      <nodes>
+        <rSIInPortShapeMoniker Id="a99745b9-bd71-48d7-b840-bcc3997c7c34" />
+        <rSIOutPortShapeMoniker Id="1b9fe3d6-bc7a-431f-b7ce-2ee6093d0cb4" />
+      </nodes>
+    </rSISignalConnector>
+    <rSISignalConnector edgePoints="[(20.1 : 8.6375); (18.6 : 8.6375); (18.6 : 8.9075); (17.5 : 8.9075)]" fixedFrom="Caller" fixedTo="Caller" TargetRelationshipDomainClassId="e3f2b7da-330d-4daf-bd29-4d4ed734c0af">
+      <nodes>
+        <rSIInPortShapeMoniker Id="15c2bd40-0187-4ac7-b3a5-5b90df17bb0b" />
+        <rSIOutPortShapeMoniker Id="dd94ab49-ae80-4982-ba48-def2f8c8bbfe" />
+      </nodes>
+    </rSISignalConnector>
+    <rSISignalConnector edgePoints="[(20.1 : 9.0375); (18.37 : 9.0375); (18.37 : 10.5875); (17.5 : 10.5875)]" fixedFrom="Caller" fixedTo="Caller" TargetRelationshipDomainClassId="e3f2b7da-330d-4daf-bd29-4d4ed734c0af">
+      <nodes>
+        <rSIInPortShapeMoniker Id="04241797-e0ff-4782-913f-be231f33f95e" />
+        <rSIOutPortShapeMoniker Id="15374cb0-e953-4063-a27d-1409cc7457f7" />
+      </nodes>
+    </rSISignalConnector>
+    <rSISignalConnector edgePoints="[(20.1 : 14.2875); (10.25 : 14.2875); (10.25 : 6.6875); (8.8 : 6.6875)]" fixedFrom="Caller" fixedTo="Caller" TargetRelationshipDomainClassId="e3f2b7da-330d-4daf-bd29-4d4ed734c0af">
+      <nodes>
+        <rSIInPortShapeMoniker Id="09befbe9-04b0-4dc4-8164-8812398ef92e" />
+        <rSIOutPortShapeMoniker Id="1414e8ae-3a0e-4f56-9f5d-5b092e89a0f4" />
+      </nodes>
+    </rSISignalConnector>
+    <rSISignalConnector edgePoints="[(14.6 : 12.6875); (9.95 : 12.6875); (9.95 : 7.0875); (8.8 : 7.0875)]" fixedFrom="Caller" fixedTo="Caller" TargetRelationshipDomainClassId="e3f2b7da-330d-4daf-bd29-4d4ed734c0af">
+      <nodes>
+        <rSIInPortShapeMoniker Id="b7e3555d-9a54-4dc0-b89f-b0c53445209d" />
+        <rSIOutPortShapeMoniker Id="602a3b2a-80c6-4650-b4d4-9e89a877cd94" />
+      </nodes>
+    </rSISignalConnector>
+    <rSISignalConnector edgePoints="[(5.6 : 0.8875); (3.45 : 0.8875); (3.45 : 4.2875); (3.05 : 4.2875)]" fixedFrom="Caller" fixedTo="Caller" TargetRelationshipDomainClassId="e3f2b7da-330d-4daf-bd29-4d4ed734c0af">
+      <nodes>
+        <rSIInPortShapeMoniker Id="0ebf1941-e35a-4cd0-8190-1d1845f6848d" />
+        <rSIOutPortShapeMoniker Id="cbc26154-dd99-4776-9aea-b55275738ec9" />
+      </nodes>
+    </rSISignalConnector>
+    <rSISignalConnector edgePoints="[(14.6 : 2.1875); (13.9 : 2.1875); (13.9 : 0.8875); (8.3 : 0.8875)]" fixedFrom="Caller" fixedTo="Caller" TargetRelationshipDomainClassId="e3f2b7da-330d-4daf-bd29-4d4ed734c0af">
+      <nodes>
+        <rSIInPortShapeMoniker Id="caf814a5-4d8b-433e-8a85-2662917aedd1" />
+        <rSIOutPortShapeMoniker Id="995a2d4e-9164-4717-beab-af3cc473b671" />
+      </nodes>
+    </rSISignalConnector>
+    <rSISignalConnector edgePoints="[(14.6 : 2.5875); (13.9833333333333 : 2.5875 : JumpStart); (13.8166666666667 : 2.5875 : JumpEnd); (12.56 : 2.5875); (12.56 : 4.2875); (8.8 : 4.2875)]" fixedFrom="Caller" fixedTo="Caller" TargetRelationshipDomainClassId="e3f2b7da-330d-4daf-bd29-4d4ed734c0af">
+      <nodes>
+        <rSIInPortShapeMoniker Id="97e57618-c71e-488a-9c48-0970af2d0621" />
+        <rSIOutPortShapeMoniker Id="b2a732c4-1042-450b-805a-4b79bc20ee73" />
+      </nodes>
+    </rSISignalConnector>
+    <rSISignalConnector edgePoints="[(14.6 : 2.9875); (13.9833333333333 : 2.9875 : JumpStart); (13.8166666666667 : 2.9875 : JumpEnd); (13.55 : 2.9875); (13.55 : 2.2875); (11.3 : 2.2875)]" fixedFrom="Caller" fixedTo="Caller" TargetRelationshipDomainClassId="e3f2b7da-330d-4daf-bd29-4d4ed734c0af">
+      <nodes>
+        <rSIInPortShapeMoniker Id="7083aa13-c343-4560-9b29-5533516b6a6d" />
+        <rSIOutPortShapeMoniker Id="40c15017-d0d3-4652-81bb-d6d0990b9535" />
+      </nodes>
+    </rSISignalConnector>
+    <rSISignalConnector edgePoints="[(14.6 : 3.8675); (13.9 : 3.8675); (13.9 : 0.8875); (8.3 : 0.8875)]" fixedFrom="Caller" fixedTo="Caller" TargetRelationshipDomainClassId="e3f2b7da-330d-4daf-bd29-4d4ed734c0af">
+      <nodes>
+        <rSIInPortShapeMoniker Id="c3bf6af1-6919-44a8-b243-6e85d46ef14a" />
+        <rSIOutPortShapeMoniker Id="995a2d4e-9164-4717-beab-af3cc473b671" />
+      </nodes>
+    </rSISignalConnector>
+    <rSISignalConnector edgePoints="[(14.6 : 4.2675); (13.9833333333333 : 4.2675 : JumpStart); (13.8166666666667 : 4.2675 : JumpEnd); (13.6333333333333 : 4.2675 : JumpStart); (13.4666666666667 : 4.2675 : JumpEnd); (12.32 : 4.2675); (12.32 : 4.6875); (8.8 : 4.6875)]" fixedFrom="Caller" fixedTo="Caller" TargetRelationshipDomainClassId="e3f2b7da-330d-4daf-bd29-4d4ed734c0af">
+      <nodes>
+        <rSIInPortShapeMoniker Id="8ea3942b-73cf-449f-8059-a15a228342ce" />
+        <rSIOutPortShapeMoniker Id="2366f698-f4b4-4c83-b779-efb390347237" />
+      </nodes>
+    </rSISignalConnector>
+    <rSISignalConnector edgePoints="[(14.6 : 4.6675); (13.9833333333333 : 4.6675 : JumpStart); (13.8166666666667 : 4.6675 : JumpEnd); (13.55 : 4.6675); (13.55 : 2.2875); (11.3 : 2.2875)]" fixedFrom="Caller" fixedTo="Caller" TargetRelationshipDomainClassId="e3f2b7da-330d-4daf-bd29-4d4ed734c0af">
+      <nodes>
+        <rSIInPortShapeMoniker Id="0f7ef6e5-d70d-42ca-8460-541fbc1d051f" />
+        <rSIOutPortShapeMoniker Id="40c15017-d0d3-4652-81bb-d6d0990b9535" />
+      </nodes>
+    </rSISignalConnector>
+    <rSISignalConnector edgePoints="[(14.6 : 5.5475); (13.9 : 5.5475); (13.9 : 0.8875); (8.3 : 0.8875)]" fixedFrom="Caller" fixedTo="Caller" TargetRelationshipDomainClassId="e3f2b7da-330d-4daf-bd29-4d4ed734c0af">
+      <nodes>
+        <rSIInPortShapeMoniker Id="3b11606c-a25e-4938-aaaa-242c12de74b9" />
+        <rSIOutPortShapeMoniker Id="995a2d4e-9164-4717-beab-af3cc473b671" />
+      </nodes>
+    </rSISignalConnector>
+    <rSISignalConnector edgePoints="[(14.6 : 5.9475); (13.9833333333333 : 5.9475 : JumpStart); (13.8166666666667 : 5.9475 : JumpEnd); (13.6333333333333 : 5.9475 : JumpStart); (13.4666666666667 : 5.9475 : JumpEnd); (12.08 : 5.9475); (12.08 : 5.0875); (8.8 : 5.0875)]" fixedFrom="Caller" fixedTo="Caller" TargetRelationshipDomainClassId="e3f2b7da-330d-4daf-bd29-4d4ed734c0af">
+      <nodes>
+        <rSIInPortShapeMoniker Id="87d8609a-b554-4cbe-b359-691fe777993e" />
+        <rSIOutPortShapeMoniker Id="0c5fcbee-d595-4e09-a8c9-ab4231197d07" />
+      </nodes>
+    </rSISignalConnector>
+    <rSISignalConnector edgePoints="[(14.6 : 6.3475); (13.9833333333333 : 6.3475 : JumpStart); (13.8166666666667 : 6.3475 : JumpEnd); (13.55 : 6.3475); (13.55 : 2.2875); (11.3 : 2.2875)]" fixedFrom="Caller" fixedTo="Caller" TargetRelationshipDomainClassId="e3f2b7da-330d-4daf-bd29-4d4ed734c0af">
+      <nodes>
+        <rSIInPortShapeMoniker Id="50f2f297-0f80-4845-a270-6e8c0756b087" />
+        <rSIOutPortShapeMoniker Id="40c15017-d0d3-4652-81bb-d6d0990b9535" />
+      </nodes>
+    </rSISignalConnector>
+    <rSISignalConnector edgePoints="[(14.6 : 7.2275); (13.9 : 7.2275); (13.9 : 0.8875); (8.3 : 0.8875)]" fixedFrom="Caller" fixedTo="Caller" TargetRelationshipDomainClassId="e3f2b7da-330d-4daf-bd29-4d4ed734c0af">
+      <nodes>
+        <rSIInPortShapeMoniker Id="f13e9b5f-383d-4d51-8710-bacbdeb24fea" />
+        <rSIOutPortShapeMoniker Id="995a2d4e-9164-4717-beab-af3cc473b671" />
+      </nodes>
+    </rSISignalConnector>
+    <rSISignalConnector edgePoints="[(14.6 : 7.6275); (11.84 : 7.6275); (11.84 : 5.4875); (8.8 : 5.4875)]" fixedFrom="Caller" fixedTo="Caller" TargetRelationshipDomainClassId="e3f2b7da-330d-4daf-bd29-4d4ed734c0af">
+      <nodes>
+        <rSIInPortShapeMoniker Id="04460cf9-690d-4d04-8160-faf578b5398d" />
+        <rSIOutPortShapeMoniker Id="d2f39f04-f253-4c90-9725-499e954467d1" />
+      </nodes>
+    </rSISignalConnector>
+    <rSISignalConnector edgePoints="[(14.6 : 8.0275); (13.55 : 8.0275); (13.55 : 2.2875); (11.3 : 2.2875)]" fixedFrom="Caller" fixedTo="Caller" TargetRelationshipDomainClassId="e3f2b7da-330d-4daf-bd29-4d4ed734c0af">
+      <nodes>
+        <rSIInPortShapeMoniker Id="375b1399-2fc9-4d46-a5df-f08844a06e27" />
+        <rSIOutPortShapeMoniker Id="40c15017-d0d3-4652-81bb-d6d0990b9535" />
+      </nodes>
+    </rSISignalConnector>
+    <rSISignalConnector edgePoints="[(14.6 : 8.9075); (13.9 : 8.9075); (13.9 : 0.8875); (8.3 : 0.8875)]" fixedFrom="Caller" fixedTo="Caller" TargetRelationshipDomainClassId="e3f2b7da-330d-4daf-bd29-4d4ed734c0af">
+      <nodes>
+        <rSIInPortShapeMoniker Id="2c5eac88-e03f-4920-be25-7d63a718448c" />
+        <rSIOutPortShapeMoniker Id="995a2d4e-9164-4717-beab-af3cc473b671" />
+      </nodes>
+    </rSISignalConnector>
+    <rSISignalConnector edgePoints="[(14.6 : 9.3075); (11.6 : 9.3075); (11.6 : 5.8875); (8.8 : 5.8875)]" fixedFrom="Caller" fixedTo="Caller" TargetRelationshipDomainClassId="e3f2b7da-330d-4daf-bd29-4d4ed734c0af">
+      <nodes>
+        <rSIInPortShapeMoniker Id="c83c43dc-587c-43ab-a064-283d7cdbc453" />
+        <rSIOutPortShapeMoniker Id="f5916fbd-d2f9-41e5-80ac-f51cf33d4617" />
+      </nodes>
+    </rSISignalConnector>
+    <rSISignalConnector edgePoints="[(14.6 : 9.7075); (13.55 : 9.7075); (13.55 : 2.2875); (11.3 : 2.2875)]" fixedFrom="Caller" fixedTo="Caller" TargetRelationshipDomainClassId="e3f2b7da-330d-4daf-bd29-4d4ed734c0af">
+      <nodes>
+        <rSIInPortShapeMoniker Id="677520fe-ad9f-4da1-a7f4-a9390899422e" />
+        <rSIOutPortShapeMoniker Id="40c15017-d0d3-4652-81bb-d6d0990b9535" />
+      </nodes>
+    </rSISignalConnector>
+    <rSISignalConnector edgePoints="[(14.6 : 10.5875); (13.9 : 10.5875); (13.9 : 0.8875); (8.3 : 0.8875)]" fixedFrom="Caller" fixedTo="Caller" TargetRelationshipDomainClassId="e3f2b7da-330d-4daf-bd29-4d4ed734c0af">
+      <nodes>
+        <rSIInPortShapeMoniker Id="161c3ad4-7aee-4758-9ceb-1eceaf89a765" />
+        <rSIOutPortShapeMoniker Id="995a2d4e-9164-4717-beab-af3cc473b671" />
+      </nodes>
+    </rSISignalConnector>
+    <rSISignalConnector edgePoints="[(14.6 : 10.9875); (13.6333333333333 : 10.9875 : JumpStart); (13.4666666666667 : 10.9875 : JumpEnd); (11.36 : 10.9875); (11.36 : 6.2875); (8.8 : 6.2875)]" fixedFrom="Caller" fixedTo="Caller" TargetRelationshipDomainClassId="e3f2b7da-330d-4daf-bd29-4d4ed734c0af">
+      <nodes>
+        <rSIInPortShapeMoniker Id="8e24da75-a786-440d-9ae0-7c5f1e60fbb9" />
+        <rSIOutPortShapeMoniker Id="8f457e23-f9ec-4dde-a26d-b37749185786" />
+      </nodes>
+    </rSISignalConnector>
+    <rSISignalConnector edgePoints="[(14.6 : 11.3875); (13.55 : 11.3875); (13.55 : 2.2875); (11.3 : 2.2875)]" fixedFrom="Caller" fixedTo="Caller" TargetRelationshipDomainClassId="e3f2b7da-330d-4daf-bd29-4d4ed734c0af">
+      <nodes>
+        <rSIInPortShapeMoniker Id="742f3de4-84eb-4bae-9edc-3e08e3457340" />
+        <rSIOutPortShapeMoniker Id="40c15017-d0d3-4652-81bb-d6d0990b9535" />
+      </nodes>
+    </rSISignalConnector>
+  </nestedChildShapes>
+</rSIObjectDiagram>

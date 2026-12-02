@@ -94,7 +94,7 @@ Terms and places:
 - **Records** are session folders `records/<folder>` of the repository (`ROBOCRAP_RECORDS_DIR`, git-ignored), format in `docs/code context/RECORDS_FORMAT.md`. They exist only on the computer that ran the sessions. Check that `records/` exists before any offline step that reads it.
 - **Session folder** `<folder>` = `yyyy-MM-dd_HH-mm-ss_<kind>[_failed]`, local start time, kind `calibration`, `chamfer` or `test-lin`; written once, after the run ended. A calibration folder holds `session.json`, `plan.csv`, `calibration_data.txt`, `rsi.csv`, `rsi_timing.csv`, `plc.csv`, and `touches.csv` (any detection) and `residual_sets.csv` (successful fit). The result is the "result" object of `session.json`. A Sampling alone writes nothing to `records/`.
 - **Job files**: `C:/RoboCrapJobs/calibration_data.txt` (calibration) and `shared_data.txt` (chamfer). The application deletes both at start-up and shutdown and before every Sampling, so RSI Sampling must run in the same session as the robot run.
-- **`StepLimit`** is a DAT value of `RSI_Probe_Calibration`, set on the smartPAD: 10 runs touches 1–3, 58 the first pass, 0 all 485 steps. After a `StepLimit` end or a missed search the robot stands about 3 mm from the sphere; jog it clear in T1, select CELL and make its BCO run to HOME before the next Run (`controller/krl/rsi/calibration/RSI_Probe_Calibration_CONTRACT.md`, "AUT EXT start", "KRL flow and failures").
+- **`StepLimit`** is a DAT value of `RSI_Probe_Calibration`, set on the smartPAD: 10 runs touches 1–3, 58 the first pass, 0 all 485 steps. After a `StepLimit` end or a missed search the robot stands about 3 mm from the sphere; jog it clear in T1, select CELL and make its BCO run to HOME before the next Run (`docs/controller/RSI_Probe_Calibration_CONTRACT.md`, "AUT EXT start", "KRL flow and failures").
 - **Reference magnitudes of a full session** (earlier sessions):
   - ball centre in {F} ≈ [0.023; −0.056; 126.968] mm;
   - contact distances ≈ 13.84 / 13.86 mm;
@@ -138,7 +138,7 @@ Preparation (as for the sessions of 2026-11-14 to 2026-11-18):
 
 ### Session C: user, `RSI_Chamfer_Hole` in T1 (S1 chamfer part, S9)
 
-0. Optional test LIN (S9, `controller/krl/rsi/probe_check/RSI_Probe_Check_CONTRACT.md`): the program moves PTP from HOME to `TestStart`, then 100 mm along WORLD +X at 1 mm/s unless the probe touches, so the space ahead of the probe must be free. With the RSI socket bound press "RSI test LIN" (Network page), start `RSI_Probe_Check` on the smartPAD in T1 and let it complete; for the failed case, release the enabling switch during the LIN in a second run.
+0. Optional test LIN (S9, `docs/controller/RSI_Probe_Check_CONTRACT.md`): the program moves PTP from HOME to `TestStart`, then 100 mm along WORLD +X at 1 mm/s unless the probe touches, so the space ahead of the probe must be free. With the RSI socket bound press "RSI test LIN" (Network page), start `RSI_Probe_Check` on the smartPAD in T1 and let it complete; for the failed case, release the enabling switch during the LIN in a second run.
 1. Preparation: T1, robot at HOME, a test workpiece or free space at a safe staging distance, operator holding the enabling switch.
 2. In RoboCrap, import the plane and cylinder from `data/probe_points/edge_cyl_plane/`, intersect them, Generate the chamfer path (Machining) and run RSI Sampling with the RSI socket bound.
 3. Start `RSI_Chamfer_Hole` on the smartPAD.

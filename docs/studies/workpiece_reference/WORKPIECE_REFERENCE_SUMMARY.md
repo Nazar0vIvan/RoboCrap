@@ -140,7 +140,7 @@ oblique planes are choices specified by RoboCrap's design. [RoboDK probing](http
    geometry into {B}, solve the robot motion again and resample. Old joint angles describe the
    old physical placement. The existing controller convention uses null KUKA `$BASE`, WORLD-relative
    RSI corrections and requires {B} to coincide with WORLD. Applying the
-   part transform on the PC and again through `$BASE` would place the targets twice. [Controller frame contract](../../../controller/krl/rsi/chamfer/RSI_Chamfer_CONTRACT.md#frames)
+   part transform on the PC and again through `$BASE` would place the targets twice. [Controller frame contract](../../controller/RSI_Chamfer_CONTRACT.md#frames)
 
 ## What would establish accuracy
 
