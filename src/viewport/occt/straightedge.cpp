@@ -193,6 +193,7 @@ QString stripCoverageError(const std::array<V3d, 4>& corners, const TopoDS_Shape
 
 QString StraightEdgeSource::trimError(double setback) const try
 {
+  if (setback == 0.0) return {};
   const auto& start = edge.ends[0].point;
   const auto& finish = edge.ends[1].point;
   if (setback <= edge.toleranceMm)

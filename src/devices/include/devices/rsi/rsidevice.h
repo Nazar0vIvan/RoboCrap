@@ -15,7 +15,7 @@ class QUdpSocket;
 
 enum class SessionKind { TestLin = 0, Calibration = 1, Scan = 2, Chamfer = 3 };
 
-enum class MachiningRunPhase { Approach, WaitingOn, SpinUp, CheckingOn, Cutting, WaitingOff, SendingResult, WaitingEcho, Stopping, Retreat };
+enum class MachiningRunPhase { Approach, WaitingOn, SpinUp, Cutting, WaitingOff, SendingResult, WaitingEcho, Stopping, Retreat };
 const char* machiningRunPhaseName(MachiningRunPhase phase);
 
 struct ProbeAttempt

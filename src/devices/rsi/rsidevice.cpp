@@ -556,7 +556,7 @@ void RsiDevice::onCaptureTimer()
 
 const char* machiningRunPhaseName(MachiningRunPhase phase)
 {
-  static constexpr const char* names[] = {"approach", "waiting for spindle ON", "spin-up", "checking spindle ON", "cutting",
+  static constexpr const char* names[] = {"approach", "waiting for spindle ON", "spin-up", "cutting",
       "waiting for spindle OFF", "sending Result", "waiting for Result echo", "stopping RSI", "waiting for HOME"};
   return names[static_cast<int>(phase)];
 }
@@ -581,14 +581,12 @@ void RsiDevice::confirmSpindle(const QVariantMap& confirmation)
       || confirmation.value("executionId").toUuid() != m_attempt.executionId || confirmation.value("jobId").toString() != m_attempt.jobId) return;
   const bool on = confirmation.value("on").toBool();
   const auto now = recordClockNs();
-  const bool checking = confirmation.value("verify").toBool();
-  const auto expected = checking ? MachiningRunPhase::CheckingOn : on ? MachiningRunPhase::WaitingOn : MachiningRunPhase::WaitingOff;
+  const auto expected = on ? MachiningRunPhase::WaitingOn : MachiningRunPhase::WaitingOff;
   if (m_chamferPhase != expected || now >= m_phaseDeadlineNs) {
     failChamfer(tr("Unexpected or expired spindle confirmation."));
     return;
   }
-  if (checking) setMachiningRunPhase(MachiningRunPhase::Cutting);
-  else if (on) setMachiningRunPhase(MachiningRunPhase::SpinUp, now + qint64(std::ceil(m_attempt.spinUpSeconds * 1e9)));
+  if (on) setMachiningRunPhase(MachiningRunPhase::SpinUp, now + qint64(std::ceil(m_attempt.spinUpSeconds * 1e9)));
   else setMachiningRunPhase(MachiningRunPhase::SendingResult, now + EchoTimeoutNs);
 }
 
@@ -617,7 +615,7 @@ RsiDevice::Reply RsiDevice::chamferReply(const Request& request)
     setState(RunState::Streaming);
     setMachiningRunPhase(MachiningRunPhase::WaitingOn, now + SpindleCommandNs);
   } else if (m_chamferPhase == MachiningRunPhase::SpinUp && now >= m_phaseDeadlineNs) {
-    setMachiningRunPhase(MachiningRunPhase::CheckingOn, now + SpindleCommandNs);
+    setMachiningRunPhase(MachiningRunPhase::Cutting);
   }
   if (m_chamferPhase == MachiningRunPhase::Cutting) reply.correction = m_streams.constFirst().at(m_index);
   if (m_chamferPhase == MachiningRunPhase::WaitingEcho && request.result == 1)

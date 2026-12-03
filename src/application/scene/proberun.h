@@ -58,8 +58,8 @@ signals:
   void calibrationFailed(const QString& error);
 
 private:
-  enum class Phase { Idle, Requested, Starting, Running, Paused, Resuming, ResumeStarting, Closing, Recovering };
-  enum class Command { None, Start, Resume, Inhibit, SpindleOn, SpindleOff };
+  enum class Phase { Idle, Requested, AwaitingStart, Starting, Running, Paused, Resuming, ResumeStarting, Closing, Recovering };
+  enum class Command { None, Start, Resume, Abort, SpindleOn, SpindleOff };
   int program() const { return static_cast<int>(m_attempt.kind); }
   void close();
   void release();
@@ -87,7 +87,9 @@ private:
   int m_touchCount = 0;
   QVector<ProbeTouchDetection> m_detections;
   QTimer m_deadline;
-  int m_acknowledgedProgram = -1; // Original program, including after Resume.
+  int m_expectedProgram = -1; // PLC sequence number after takeover. The attempt retains the original program.
+  bool m_low = false;
+  bool m_high = false;
   bool m_terminated = false; // Evidence at closure; recovery feedback never rewrites it.
   QJsonObject m_terminal;
   MachiningRunPhase m_machiningPhase = MachiningRunPhase::Approach;

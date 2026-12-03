@@ -8,12 +8,12 @@ The repository stores the SRC/DAT in `controller/krl/R1/Program/RSI/`, the Ether
 in `controller/rsi_config/` and the shared KRL helpers in `controller/krl/R1/Program/UTILS/`.
 - `RSI_Chamfer.src` and `RSI_Chamfer.dat`: the KRL program (module `RSI_Chamfer`)
   with its local `READ_JOB()` file reader.
-- After a successful RSI_RESET, Chamfer clears `$SEN_PINT[4]`, writes 3 to `$SEN_PINT[5]` and creates only `RSI_ChamferMotion.rsi`. Before RSI_ON and on return from MOVECORR it requires operation 3 in register 5 and TouchIndex 0 in register 3. The Chamfer runtime export passed static review. KRL compilation, deployment and installed qualification remain open under [M3 of the Chamfer ExecPlan](../../plans/CHAMFER_AUT_EXT_EXECPLAN.md#m3-share-rsi-signal-processing-and-the-physical-attempt-owner).
+- After a successful RSI_RESET, Chamfer clears `$SEN_PINT[4]`, writes 3 to `$SEN_PINT[5]` and creates only `RSI_ChamferMotion.rsi`. Before RSI_ON and on return from MOVECORR it requires operation 3 in register 5 and TouchIndex 0 in register 3. The Chamfer runtime export passed static review. The operator confirms the installed program and context match the repository. Equipment acceptance remains separate (see [hardware setup](../hardware_context/HARDWARE_SETUP.md)).
 - `RSI_EthernetConfig.xml`: the Ethernet configuration.
 - `REMOUNT_SHARE.src`, `READ_POS.src` and `READ_FRAME.src`:
-  shared KRL helpers, installed as separate SRC files on the controller. The first routine of
-  an SRC file is global without the `GLOBAL` keyword. Remove a previously installed
-  `CLOSE_FILES.src`; nothing calls it.
+  together with `INIT_PTP_VEL.src`, shared KRL helpers required as separate SRC files on the controller. The first routine of
+  an SRC file is global without the `GLOBAL` keyword. The current program does not call
+  `CLOSE_FILES.src`.
 
 PC side:
 - `src/trajectories/chamfer/chamferrsistream.cpp`: computes the corrections.
@@ -38,18 +38,14 @@ before the preceding TCP rotation matrix; do not add the offset to absolute TCP 
 ETHERNET1 exchanges these signals with the PC at 172.31.1.47:5555 (sensor type
 ImFree). The KR C4 RSI interface is 172.31.1.147/24 on the KLI, cabled directly to the PC's
 USB network adapter ("KRC4-Direct"); no switch may be in this path: the D-Link DGS-1005P held
-requests for up to 19 ms (`plans/RSI_NETWORK_SPLIT_EXECPLAN.md`). The controller also
-sends RIst, AIPos, MACur and Delay (late-packet count, `DEF_Delay`); the PC ignores them, and
-`python/rsi/rsi_packet_timing.py` reads RIst and Delay from the packet capture. The shared
-configuration also sends `TouchIndex` (LONG, In3) and `Touch` (BOOL, In4) for
-`RSI_Probe_Calibration`; this context leaves both inputs unconnected, and the controller then
-sends the texts `not linked:3` and `not linked:4` in them (RSI_Probe_Check capture, 2026-11-11).
+requests for up to 19 ms in historical measurements. The PC captures the request XML, decodes AIPos and checks Delay for program 3. The [specialized context](../../controller/rsi_config/RSI_Motion.md) gates corrections on local Start and connects all five Ethernet inputs.
 
 | Direction | Port | XML | Connection |
 | --- | --- | --- | --- |
 | Controller → PC | In1 | `Start`, BOOL | SEN_PINT1 reads `$SEN_PINT[1]` |
 | Controller → PC | In2 | `Result`, LONG | SEN_PINT2 reads `$SEN_PINT[2]` |
-| PC → controller | Out1..6 | `RKorr.X/Y/Z/A/B/C`, DOUBLE, HOLDON 0 | POSCORR1 CorrX..CorrC |
+| Controller → PC | In3, In4, In5 | `TouchIndex`, `Touch`, `Operation` | Register 3 (0), raw input 8 (telemetry only), register 5 (3) |
+| PC → controller | Out1..6 | `RKorr.X/Y/Z/A/B/C`, DOUBLE, HOLDON 0 | Six Start-controlled switches feed POSCORR1 CorrX..CorrC |
 | PC → controller | Out7 | `Stop`, BOOL, HOLDON 1 | STOP1, Mode ExitMoveCorr |
 | PC → controller | Out8 | `Result`, LONG, HOLDON 1 | MAP2SEN_PINT1 writes `$SEN_PINT[2]` |
 
@@ -61,7 +57,7 @@ KRL owns `$SEN_PINT[1]`:
 `$SEN_PINT[2]` is written every cycle by the PC's Result through
 MAP2SEN_PINT1. It keeps its value after the program ends, so KRL clears it at the start
 of the program; a previous run's Result 1 cannot then count as completion.
-Only `Completed=$SEN_PINT[2]==1` and a successful `RSI_OFF()` allow LIN PsOut
+Only Result 1 with Operation 3 and TouchIndex 0 and a successful `RSI_OFF()` allow LIN PsOut
 and the return HOME.
 
 RSI calls use the documented defaults: `RSI_CREATE` activates the container, `RSI_ON(#RELATIVE)`
@@ -72,13 +68,13 @@ must also start with `RSI_RESET()`.
 
 ## Program 3 in AUT EXT
 
-CELL acknowledges binary PGNO 2 and calls `RSI_Chamfer`. The program clears normal completion at entry, checks the complete job before HOME, applies `INIT_PTP_VEL` after BAS for each HOME, and sets completion only after exact final HOME and `WAIT SEC 0`. The PC keeps Y2.0 off through the approach. Program 3 requires the installed External job, measured Precise placement, qualified PLC bit 4 and `settings/chamfer_execution.json` matching the workpiece ID, plan and shared-file digests. A positive commissioned `spin_up_s` belongs to that setup. The supplied settings leave qualification closed.
+CELL acknowledges binary PGNO 2 and calls `RSI_Chamfer`. The program clears normal completion at entry, checks the complete job before HOME, applies `INIT_PTP_VEL` after BAS for each HOME, and sets completion only after exact final HOME and `WAIT SEC 0`. The PC keeps Y2.0 off through the approach. Program 3 requires the matching installed External job, current measured Precise placement and AUT EXT Start conditions. Eligible External Sampling records `spin_up_s` from `settings/chamfer_execution.json` in the sampled inputs. The delay must be finite, positive and at most 86,400 s. Zero disables Start. Before requesting program 3, the PC rechecks the source and live `shared_data.txt` digest and rereads the delay. A changed or invalid delay blocks dispatch and requires fresh Sampling.
 
-At LeadStart, Start high with Operation 3, TouchIndex 0 and Result 0 requests spindle ON. Each tagged write needs its applied output reply and a subsequent owned PLC snapshot. Spin-up expiry requests another snapshot of ON before the first increment. During either transition the table index stays fixed. Complete UDP writes consume the archived increments and all settling zeros once. At the end, confirmed OFF precedes Result 1, a later Result 1 echo precedes Stop, and Start falling closes the exchange. A 3 s transition deadline and 1 s echo/exit deadline bound the waits. Missing or late cycles fail the attempt. After success may have reached the graph, failure inhibits motion and requires a fresh zero echo before a failure Stop. Program 3 has no Resume. An output image records the command to the H100. Installed spindle response, braking, loss and retreat require commissioning.
+At LeadStart, Start high with Operation 3, TouchIndex 0 and Result 0 requests spindle ON. Each masked Y2.0 write requires the matching version-1 WRITE_IO reply for the active attempt with the requested bit. Spin-up starts on confirmed ON. The first eligible request after expiry consumes entry zero. During either transition the table index stays fixed. Complete UDP writes consume the archived increments and all settling zeros once. At the end, confirmed OFF precedes Result 1, a later Result 1 echo precedes Stop, and Start falling closes the exchange. A 3 s transition deadline and 1 s echo/exit deadline bound the waits. Missing or late cycles fail the attempt. After success may have reached the graph, failure revokes PC corrections and requires a fresh zero echo before a failure Stop. Program 3 has no Resume. From takeover, drive loss, `$STOPMESS`, loss of `$PRO_ACT` or unexplained APPL_RUN loss fails the attempt even at HOME. The first stale PLC feedback before confirmed completion also fails it. With APPL_RUN low, wait for PGNO_REQ and Finished only if all other handover checks already pass, including fresh X1.1, confirmed OFF and normal RSI exit. Recheck them at PGNO_REQ. The native `isp/RoboCrapPLC/` project clears Y2.0 and discards pending requests while disconnected. An output image records the command to the H100. Installed spindle response, braking, loss and retreat require commissioning.
 
 ## Historical stream-zero PC behavior
 
-M3 excludes Chamfer from the standalone Test LIN sender. An eligible External sample installs a typed Chamfer table in Prepared. The following handshake describes the archived T1 exchange.
+The PC excludes Chamfer from the standalone Test LIN sender. An eligible External sample installs a typed Chamfer table in Prepared. The following handshake describes the archived T1 exchange.
 
 The controller sends one `<Rob>` packet per 4 ms cycle. The PC echoes the IPOC of the newest
 valid request read in each receive callback. A reply can miss the controller's deadline.
@@ -186,19 +182,19 @@ All four motion targets are POS in DAT. The file is closed before READ_JOB retur
 including after a wrong version; a failed `krl_fclose` also fails the job, and the next
 run's REMOUNT_SHARE closes any file left open. Every input failure returns before the initial HOME and
 before `RSI_CREATE`. `$VEL.CP`/`$ACC.CP` are assigned before PTP PsIn, so a controller
-limit violation also stops before PsIn. A matching app export, SRC/DAT and FILE_UTILS
+limit violation also stops before PsIn. A matching app export, SRC/DAT and UTILS
 helpers are required together. S/T selects the configuration for PTP; LIN ignores these
 fields. No live configuration comparison before RSI_ON is required.
 
 Live-owner cleanup retires an obsolete shared job file at startup, live replacement, invalidation or shutdown,
 subject to attempt ownership and recovery. Archive-only requests preserve the idle live job. Missing table confirmation or loss of idle device feedback revokes an idle External job and requires fresh Sampling.
 
-The operator confirmed on 2026-11-21 that the approach matched the preview and the robot retreated
+For the historical T1 run, the operator confirmed on 2026-11-21 that the approach matched the preview and the robot retreated
 through PsOut and returned to HOME. The RSI capture covers only the streamed part of that run.
 
 ## Not yet verified on the controller
 
-- ETHERNET1 `Timeout` = 10 and `Precision` = 1 are not documented in the local RSI 3.3 manual. A Precision that rounded received values would make the robot stand still.
+- Both runtime exports specify Timeout 10 and Precision 6. Confirm timing and received correction resolution on the installed cell.
 - Whether configured POSCORR1 limits cover the intended movement; the summary's shortest-angle excursion is not a MaxRotAngle bound.
 - The BOOL spelling the controller sends for Start. The PC accepts `0`/`1` (the 2026-10-21 captures
   contain only these); a packet it cannot decode is kept in the packet capture and not answered.
@@ -206,5 +202,4 @@ through PsOut and returned to HOME. The RSI capture covers only the streamed par
 - Releasing the T1 Start key during RSI_MOVECORR is not supported. Cancel the program and restart from HOME.
 - Whether `krl_fscanf` reports a partially converted FRAME or REAL row as `#DATA_OK`
   (`STATE_T.HITS` would show the converted count), and that `$VEL.CP`/`$ACC.CP` keep their
-  assigned values through the RSI calls up to LIN PsOut. Compilation of the restructured SRC
-  and helpers is also unverified.
+  assigned values through the RSI calls up to LIN PsOut.

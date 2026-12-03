@@ -77,7 +77,7 @@ public:
   bool machiningRunning() const { return m_run.canStopMachining(); }
   bool canRecoverMachining() const { return m_run.canRecoverMachining(); }
   bool machiningArchiveFailed() const { return !m_failedArchives.isEmpty(); }
-  Q_INVOKABLE void stopMachining() { if (machiningRunning()) m_run.fail(tr("Operator stopped machining.")); }
+  Q_INVOKABLE void stopMachining() { if (machiningRunning()) m_run.fail(tr("Operator requested Stop.")); }
   Q_INVOKABLE void recoverMachining() { m_run.recoverMachining(); }
   Q_INVOKABLE void retryMachiningArchive();
   Q_INVOKABLE void startMachining();

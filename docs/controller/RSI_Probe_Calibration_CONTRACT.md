@@ -1,16 +1,14 @@
 # RSI_Probe_Calibration run: controller/PC contract
 
 The probe sphere calibration session on the robot: HOME, then the steps of the calibration path
-generated in the Calibration submode (48 sphere calibration, 44 sphere verification and 32 GE-22 touches for the reference fixtures),
-executed by KRL as PTP, LIN and CIRC moves, except that every approach to the sphere is a search
-under RSI that stops at the WP-500 touch (`$IN[8]`). The plan behind it is
-`plans/PROBE_SPHERE_RSI_CALIBRATION_EXECPLAN.md`.
+generated in the Calibration submode (48 sphere calibration, 44 sphere verification and 32 EG22 touches for the reference fixtures),
+executed by KRL as PTP, LIN and CIRC transfers and RSI searches for WP-500 contact (`$IN[8]`) on both fixtures.
 
 The repository stores the calibration SRC/DAT in `controller/krl/R1/Program/RSI/`, the Ethernet
 configuration in `controller/rsi_config/` and the shared KRL helpers in `controller/krl/R1/Program/UTILS/`.
 - `RSI_Probe_Calibration.src` and `RSI_Probe_Calibration.dat` (module `RSI_Probe_Calibration`) with
   the shared `PROBE_SEARCH()` and local `READ_JOB()`.
-- The caller creates only `RSI_ProbeMotion.rsi`. The Probe runtime export passed static review. KRL compilation, deployment and installed qualification remain open under [M3 of the Chamfer ExecPlan](../../plans/CHAMFER_AUT_EXT_EXECPLAN.md#m3-share-rsi-signal-processing-and-the-physical-attempt-owner).
+- The caller creates only `RSI_ProbeMotion.rsi`. The Probe runtime export passed static review. The operator confirms the installed program and context match the repository. Equipment acceptance remains separate (see [hardware setup](../hardware_context/HARDWARE_SETUP.md)).
 - `REMOUNT_SHARE.src`, `READ_POS.src` and `READ_FRAME.src`: the helpers of
   `RSI_Chamfer`.
 
@@ -27,8 +25,8 @@ placements and a connected RSI socket, preparation atomically writes the archive
 *Start Calibration* requires the selected, current measured combined job, its installed RSI table and current PLC Run conditions.
 Preparation opens the execution session, writes the operation, job ID and execution UUID to `scan_in_progress` and checks the live file against its sampled SHA-256 before requesting program 1.
 After a Passive STOP, acknowledge the message on the smartPAD before using
-*Resume*. The PLC sends PGNO 0 and `CELL.SRC` calls `RSI_Probe_Calibration ( )` in CASE 0 (`controller/krl/R1/cell.src`,
-`plans/PLC_AUT_EXT_PROGRAM_START_EXECPLAN.md`). A new start requires `$IN_HOME`, because the program
+*Resume*. The PLC sends PGNO 0 and `CELL.SRC` calls `RSI_Probe_Calibration ( )` in CASE 0 (`controller/krl/R1/cell.src`).
+A new start requires `$IN_HOME`, because the program
 begins with `PTP HOME` and in AUT EXT there is no BCO run; after a `StepLimit` end or a missed search
 the robot can stand near the sphere or gauge (at the search start after a missed touch), so jog it clear in T1, select CELL and
 make its BCO run to HOME before the next Run. CELL runs the program at override 100 %; the PTP velocity comes from
@@ -48,8 +46,8 @@ velocity comes from `INIT_PTP_VEL ( )` (standalone `controller/krl/R1/Program/UT
 called after `BAS (#PTP_PARAMS,20 )` of the first `PTP HOME`, which is plain KRL, not an inline form:
 `$VEL_AXIS[1..6]` = 100 % in T1 (limited by the controller to 250 mm/s) and the local `PtpVelAuto` (10 %) in
 AUT EXT, AUT and T2. Every later PTP, including the final `PTP XHOME`, keeps it. In AUT EXT CELL sets
-the program override to 100 %, so `$VEL.CP` is the real transfer speed
-(`plans/PLC_AUT_EXT_PROGRAM_START_EXECPLAN.md`). XYZ are mm; ABC are principal Z-Y-X Euler angles in
+the program override to 100 %, so `$VEL.CP` specifies the commanded transfer feed (15 mm/s for the current combined job).
+XYZ are mm; ABC are principal Z-Y-X Euler angles in
 degrees. POSCORR1 uses RefCorrSys = World; a search stream carries only X/Y/Z increments.
 
 Each search starts at the touch's start pose, 3 mm outside the nominal contact on the outward
@@ -78,8 +76,8 @@ one Search profile per sampled touch. For the M5 reference route, 1–48 are Cal
 
 - Probe packets require the selected Operation, a positive decimal TouchIndex and a single Touch of 0 or 1. A contact also requires finite actual axes A1–A6.
 - Installing the typed Calibration table enters Prepared. Start high receives zero increments, Stop 1 and Result 0 until the GUI has the matching PLC Start reply and running feedback for program 1. Permission binds the installed operation and ID to the recorder UUID.
-  Passive STOP holds the stream position. Resume restores permission after the matching reply, a non-idle
-  PLC Resume step and RESUMED with the application running. For the same unfinished SEARCH the PC starts
+  With APPL_RUN and `$PERI_RDY` high, `$STOPMESS` high or `$PRO_ACT` low holds the stream position, including at takeover. Repeated stop feedback keeps the hold. After acknowledgement on the smartPAD, Resume requires fresh I/O, step IDLE, `$PRO_ACT` low and `$STOPMESS` clear. Resume restores permission after the matching reply, a non-idle
+  PLC Resume step and RESUMED for program 0 with APPL_RUN, `$PRO_ACT` and `$PERI_RDY` high, PGNO_REQ low and `$STOPMESS` clear. Unrequested continuation fails the attempt. For the same unfinished SEARCH the PC starts
   from rest over the distance remaining after its last successful write. A short remainder uses a triangle.
   A detected touch gets no further inward travel. Holds consume no travel or settle entries.
   Closure revokes the table. Start = 0 keeps a revoked table revoked.
@@ -151,8 +149,8 @@ touch's `search_step` from that job's plan and include its retract. The M5 first
 
 Calibration RSI Sampling saves `plan.csv`, `shared_data.txt` and format-1 `session.json` with outcome `sampled` in its own timestamped calibration folder.
 Each **Start Calibration** opens one execution session. Passive STOP and Resume belong to that session.
-Leaving AUT EXT fails it. ProbeRun must be in its running phase with no command pending when a subsequent PLC I/O frame
-shows PGNO_REQ and PRO_ACT on, APPL_RUN off, step IDLE and IN_HOME on, with the PLC runner reporting Finished. The matched M2 PLC must report program 1 and completion 2 (X1.1 low in that application, then high). At CELL handover it reports ready with X1.1 high. A shortened StepLimit never sets output 2. The KRL program clears it before INI and sets it only after executing the validated final HOME and WAIT SEC 0.
+Leaving AUT EXT or the first stale PLC feedback before confirmed completion fails the session and revokes corrections. Fresh feedback cannot resume a failed attempt. Fresh Start permits drive preparation. From takeover, drive loss or unexplained APPL_RUN loss requires T1 recovery and a new attempt. ProbeRun must be in its running phase with no command pending when a subsequent PLC I/O frame
+shows PGNO_REQ and PRO_ACT on, APPL_RUN off, step IDLE and IN_HOME on, with `$PERI_RDY` high, `$STOPMESS` clear and the PLC runner reporting Finished. P00 can clear APPL_RUN before raising PGNO_REQ. Wait through that frame only if every other handover condition except Finished holds. Recheck all conditions at PGNO_REQ. The PC must observe X1.1 low during the acknowledged application, then high and still high at CELL handover. Resume reports program 0 and preserves the original program 1 and both observations locally. A shortened StepLimit never sets output 2. The KRL program clears it before INI and sets it only after executing the validated final HOME and WAIT SEC 0.
 `calibration_completion.json` preserves the PLC evidence. The fit requires the complete ordered finite detection
 sequence, current sampled sources and the final capture acknowledgement for the same job and execution UUID.
 
@@ -194,7 +192,7 @@ stopped on `$IN[8]`, touch numbers 1–158 once each, detection 770–863 cycles
 
 - Combined execution and recovery. An early return at the last SEARCH can provide all
   planned detections before the final retract, retreat and HOME. Commissioning must establish that terminal HOME feedback
-  plus the M2 completion latch distinguishes that return. Verify full route and last-Search cutoff with the installed revisions.
+  plus the recorded X1.1 transition distinguishes that return. Verify full route and last-Search cutoff with the installed revisions.
 - That the `INIT_PTP_VEL` velocity and `$ACC_AXIS` = 20 % are kept through the RSI calls for the PTP
   moves between passes (the first pass has no such PTP after a search); the full AUT EXT session of
   2026-11-14 showed no visible difference, nothing was measured.

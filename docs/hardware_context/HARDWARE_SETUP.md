@@ -91,14 +91,11 @@ Get-NetAdapterAdvancedProperty -Name "KRC4-Direct" -DisplayName "Energy-Efficien
 
 Automatic External connects the KR C4 to the Delta PLC through `$IN[1..5]` and `$OUT[1..8]` (set by
 the user on the smartPAD, Configuration > Inputs/outputs > Automatic External, 2026-11-13; wiring in
-[ARCHITECTURE.md](../code_context/ARCHITECTURE.md) §1; design and procedure in
-`plans/PLC_AUT_EXT_PROGRAM_START_EXECPLAN.md`). `$IN[1025]` is always TRUE and `$IN[1026]` always
+[ARCHITECTURE.md](../code_context/ARCHITECTURE.md) §1). The operator confirms Y1.5 is wired to EL1809 channel 6 and `$MOVE_ENABLE` is assigned to 1025. `$IN[1025]` is always TRUE and `$IN[1026]` always
 FALSE; outputs above 16 are not mapped to the EL2809. The wiring connects `$OUT[2]` to PLC X1.1. The last documented configuration had this output free. Calibration, Scan and Chamfer reserve it for normal completion after final HOME. Confirm exclusive assignment and observed levels on the installed cell before physical use.
 Outputs 138 (`$PR_MODE`) and 139 (`$SS_MODE`) are taken by other machine-data signals; assigning them
 again causes KSS00251 "Signal allocation conflict". `$CHCK_MOVENA` is FALSE (`$OPTION.DAT`), so
-`$MOVE_ENABLE` on `$IN[1025]` does not block external start. The smartPAD screens with these values
-are transcribed in `docs/plc_project_snapshot/AUT_EXT_DIOs_live.md`; a later change of the interface
-updates that file and this table together.
+`$MOVE_ENABLE` on `$IN[1025]` does not block external start. The remaining smartPAD values below reflect the recorded configuration.
 
 | Inputs | Value | | Outputs | Value |
 |---|---|---|---|---|
@@ -134,12 +131,16 @@ program-2 selection, share access and RSI Visual routing require commissioning. 
   `$VEL_AXIS[1..6]` to 100 % in T1 (subject to the controller’s 250 mm/s limit) and to 10 %
   in AUT EXT, AUT and T2. Standalone Probe Check uses its own inline HOME velocity.
 - CP velocity: `$VEL.CP` in each program (calibration: the Generate transfer feed from the job file,
-  10 mm/s); the RSI search speed is the PC stream.
+  15 mm/s with 100 mm/s² transfer acceleration); the RSI search speed is the PC stream.
 - A motion keeps the velocity planned by the advance run, so after an operating-mode change an
   interrupted program is restarted from CELL, not resumed: the PLC refuses RESUME
   (`ResumeBlocked`), and RoboCrap ends its calibration run as soon as AUT EXT is left.
 
-The separate M2 source proposes PLC Y1.5 through EL1809 channel 6 to KUKA `$IN[6]` for `$MOVE_ENABLE`. The table above records the last inspected mapping. Cold start latches the functional inhibit. Keep `WatchdogLimit` and `QualifiedPrograms` zero until the corresponding authorized qualification. Verify allocation, supply, polarity, actual KSS assignment, T1 BCO/manual recovery and CELL waiting behavior. Measure the longest PLC task scan, PC heartbeat/retry and request delays, output and controller response, and stopping distance against the route's allowed stopping time. Qualify loss of the PC with TCP still open, movement outside RSI and spindle command removal without a PC packet. Record installed settings and timings on the cell. The independent cell safety circuits remain required.
+The operator confirms Y2.0 controls the spindle. In the native [PLC project](../../isp/RoboCrapPLC/), ROBOT_ABORT cancels only a pending start sequence. On each scan with TCP_CONNECTED false, PCHandler blocks dispatch and releases the send state. The normally closed contact in onLostConnection calls FB_RunShutdown, which clears Y2.0, Rx[0] and the green/red lamps before SOPEN if TCP_CLOSED. A matched WRITE_IO reply confirms the output image. Neither that image nor a disconnect proves spindle standstill or stops running KRL.
+
+The operator reports F1–F3 offline acceptance including C++ Debug build and launch, ISPSoft compilation and independent decoded-source review. The accepted project occupies the native directory above. The operator confirms installed Calibration, Scan and Chamfer KRL and both specialized RSI contexts match repository sources, probe mounting is unchanged since applied Calibration, and the saved ER corresponds to the spindle and cutter.
+
+Equipment acceptance still requires installed PLC revision, completion feedback, stop/recovery and spindle response including loss, braking, approach and retreat. Establish the spindle delay before sampling for program 3. Local BlankHoles CAD is available, but its saved measured placement is Rough. Zero-setback External Chamfer passed source review only. Functional acceptance requires measured Precise placement.
 
 Starting CELL requires its BCO run to HOME in T1 before switching to Automatic External (KSS 8.3 SI
 §8.11); CELL's INIT fold also clears a stale APPL_RUN (`$OUT[7]`) during that BCO run. A new job
@@ -151,4 +152,4 @@ external acknowledgement through `KrcExtConfMsg.xml` is described, not applied, 
 a Run cleared `$STOPMESS` during ST_PREP without any smartPAD input, so the PLC's `$CONF_MESS` pulse
 acknowledges that message (stage A test A6, 2026-11-14). The smartPAD cannot acknowledge it in AUT EXT
 (KSS01367 "Active status required", 2026-11-21), and after an EMERGENCY STOP during program 1 APPL_RUN
-falls, so the PLC refuses Resume; recovery: T1, acknowledge on the smartPAD, CELL BCO run to HOME.
+falls. From takeover, observed drive loss or unexplained APPL_RUN loss ends the PC attempt even if the inputs recover. Verify the cell state, switch to T1, acknowledge on the smartPAD and complete the CELL BCO run to HOME. Return to AUT EXT and repeat Sampling before a new Start.

@@ -39,66 +39,11 @@ bool measuredCalibration(const SessionJob& job)
   return job.inputs.value("sphere_source") == "measured" && job.inputs.value("gauge_source") == "measured";
 }
 
-struct BlankHolesLimits
-{
-  ProbeGaugeMount mounting;
-  QString probeName;
-  double stylusLengthMm = 0.0;
-  double ballRadiusMm = 0.0;
-  M4d flangeToTcp = M4d::Identity();
-  std::array<int, 3> faceIndices{};
-  std::array<Eigen::AlignedBox3d, 3> materialRegions; // mm in native XYZ, in pass order.
-  std::array<Eigen::AlignedBox3d, 3> faceTravel; // Clearance-reviewed TCP regions in BASE, mm.
-  std::array<Eigen::AlignedBox3d, 2> betweenFaces; // LIN from one pass exit to the next entry.
-  std::array<Eigen::AlignedBox<double, 6>, 2> homeTravel; // Reviewed joint ranges in degrees, out and back.
-  bool resumeQualified = false;
-
-  StatusMessage routeStatus(const ProbeSamplingSource& source) const
-  {
-    const auto& motion = *source.motion;
-    const auto& plan = motion.plan();
-    if (!(mounting == *plan.gauge))
-      return {QObject::tr("The BlankHoles instance or mounting differs from the qualified mounting."), Status::Error};
-    if (source.probeInputs.value("probe") != probeName || source.probeInputs.value("stylus_length_mm") != stylusLengthMm
-        || plan.scanBallRadius != ballRadiusMm || motion.robot().flangeToTcp != flangeToTcp)
-      return {QObject::tr("The measuring tool differs from the tool used to qualify BlankHoles clearance."), Status::Error};
-    for (size_t i = 0; i < faceIndices.size(); ++i) {
-      const auto& pass = plan.passes[i];
-      const auto& travel = faceTravel[i];
-      if (pass.sourceFace != faceIndices[i] || !travel.contains(pass.entry.topRightCorner<3, 1>())
-          || !travel.contains(pass.exit.topRightCorner<3, 1>()))
-        return {QObject::tr("%1 face, entry or exit is outside the BlankHoles qualification.").arg(pass.role), Status::Error};
-      for (const auto& touch : pass.touches) {
-        const V3d end = touch.contact.topRightCorner<3, 1>() - touch.overtravel * touch.normal;
-        if (!materialRegions[i].contains(touch.localMaterialPoint) || !travel.contains(touch.start.topRightCorner<3, 1>())
-            || !travel.contains(end))
-          return {QObject::tr("%1 cell (%2,%3) is outside the reviewed contact or Search limits.")
-                      .arg(pass.role).arg(touch.cell.x()).arg(touch.cell.y()), Status::Error};
-      }
-      if (i > 0 && (!betweenFaces[i - 1].contains(plan.passes[i - 1].exit.topRightCorner<3, 1>())
-                    || !betweenFaces[i - 1].contains(pass.entry.topRightCorner<3, 1>())))
-        return {QObject::tr("The transfer to %1 leaves its reviewed clearance region.").arg(pass.role), Status::Error};
-    }
-    const auto& phases = motion.timed().phases();
-    const auto& points = motion.points();
-    if (!homeTravel.front().contains(points[phases.front().first].joints)
-        || !homeTravel.front().contains(points[phases.front().last].joints)
-        || !homeTravel.back().contains(points[phases.back().first].joints)
-        || !homeTravel.back().contains(points[phases.back().last].joints))
-      return {QObject::tr("BlankHoles HOME travel exceeds the reviewed joint ranges."), Status::Error};
-    return {};
-  }
-};
-
-double commissionedSpinUp(const SessionJob& job)
+double commissionedSpinUp()
 {
   const auto [settings, error] = ProbeSettingsIo::readObjectFile(QStringLiteral(ROBOCRAP_SETTINGS_DIR "/chamfer_execution.json"));
   const auto seconds = ProbeSettingsIo::positiveNumber(settings, QStringLiteral("spin_up_s"));
-  if (!error.isEmpty() || !seconds || *seconds > 86400.0
-      || settings.value("workpiece_id") != job.inputs.value("cad_edge").toObject().value("workpiece_id")
-      || settings.value("plan_sha256") != job.inputs.value("plan_sha256")
-      || settings.value("shared_data_sha256") != job.inputs.value("shared_data_sha256")) return 0.0;
-  return *seconds;
+  return error.isEmpty() && seconds && *seconds <= 86400.0 ? *seconds : 0.0;
 }
 
 QString jobFileError(const SessionJob& job)
@@ -380,9 +325,9 @@ QString SceneMachiningPreparation::machiningStartReason() const
   if (const auto status = busyStatus(); !status.text.isEmpty()) return status.text;
   if (!m_failedArchives.isEmpty()) return tr("Retry the previous machining archive.");
   if (const auto error = installedChamferReason(); !error.isEmpty()) return error;
-  if (!m_run.plcReady()) return tr("Program 3 requires a qualified PLC at HOME in AUT EXT.");
+  if (!m_run.plcReady()) return tr("Program 3 requires current PLC inputs, idle sequence, AUT EXT, HOME, APPL_RUN low and spindle OFF.");
   if (!(m_recorder->armedJob()->inputs.value("spin_up_s").toDouble() > 0.0))
-    return tr("The sampled route and spindle spin-up time await qualification.");
+    return tr("Set spin_up_s to the established spindle delay in seconds and repeat RSI Sampling.");
   return {};
 }
 
@@ -418,8 +363,8 @@ void SceneMachiningPreparation::dispatchMachining()
 {
   const auto& job = *m_recorder->armedJob();
   auto error = chamferJobError();
-  if (error.isEmpty() && commissionedSpinUp(job) != job.inputs.value("spin_up_s").toDouble())
-    error = tr("Machining qualification changed. Run RSI Sampling again.");
+  if (error.isEmpty() && commissionedSpinUp() != job.inputs.value("spin_up_s").toDouble())
+    error = tr("Spindle spin-up time changed or is invalid. Check spin_up_s and repeat RSI Sampling.");
   m_run.start(error);
 }
 
@@ -729,7 +674,7 @@ QString SceneMachiningPreparation::publishSampling(SamplingResult result)
   }
   if (record.kind != SessionKind::TestLin) {
     if (!m_archive) record.inputs.insert("path_name", m_calibration->selectedObject()->name());
-    if (record.kind == SessionKind::Chamfer && m_archive->promote) record.inputs.insert("spin_up_s", commissionedSpinUp(record));
+    if (record.kind == SessionKind::Chamfer && m_archive->promote) record.inputs.insert("spin_up_s", commissionedSpinUp());
     const auto saved = m_recorder->saveSampledPlan(record);
     if (!saved.error.isEmpty()) return saved.error;
     const QString folder = QDir::toNativeSeparators(saved.folder);
@@ -899,12 +844,6 @@ StatusMessage SceneMachiningPreparation::physicalRouteStatus() const
       for (auto it = expected.begin(); it != expected.end(); ++it)
         if (job->inputs.value(it.key()) != it.value())
           return {tr("BlankHoles sampled input %1 changed. Run RSI Sampling again.").arg(it.key()), Status::Error};
-      static const std::optional<BlankHolesLimits> qualified; // Populated only from workplace qualification.
-      if (!qualified)
-        return {tr("BlankHoles mounting, face regions and travel clearances await physical qualification."), Status::Guidance};
-      if (m_run.active() && !qualified->resumeQualified)
-        return {tr("BlankHoles Resume awaits qualification for this mounting."), Status::Guidance};
-      if (const auto status = qualified->routeStatus(*probe); !status.text.isEmpty()) return status;
     } else if (path->source.target != m_calibration->placement().objectId() || plan.gauge->workpieceId != SceneWorkpiece::GaugeKey
                || path->source.modelSha256 != QStringLiteral("79641b3d7e872f541faec374c214a54008db0667a305e145c513baa32e227271"))
       return {tr("Physical fixture Scan requires the commissioned built-in EG22."), Status::Error};

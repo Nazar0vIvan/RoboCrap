@@ -27,7 +27,7 @@ the entry and exit staging poses. For a hole, both origins lie at the same point
 - At startup the viewport draws the work table from `settings/table.json`. Its centre is given in
   robot base coordinates, with its sides along base X and Y. The table stays visible in every mode.
   Scan Path generation checks the ruby ball against the finite table surface, including its edges.
-- Editable text fields have a dark fill. Read-only and disabled text fields use the panel background.
+- `QxTextInput` uses dp00 fill for editable fields, dp04 fill with medium-contrast text and a dp24 border for read-only fields, and transparent fill when disabled.
 
 ## Workflow
 
@@ -61,7 +61,7 @@ the entry and exit staging poses. For a hole, both origins lie at the same point
 
    Select a compatible EG22 Refine Job to open the Scan Path editor. Generate a G1 or G2 path and select it for
    *Dry Run* or *RSI Sampling*. Sampling saves the numbered searches and exports the archived `shared_data.txt` bytes to `C:/RoboCrapJobs/shared_data.txt` with first row `4;2`.
-   *Start Scan* requires the commissioned measured EG22 G2 route, matching installed RSI job, verified file bytes
+   For EG22, *Start Scan* requires a measured mounting, the verified CAD digest, the current job and three G2 passes at 1 mm/s, matching installed RSI job, verified file bytes
    and fresh PLC feedback for Automatic External, idle and HOME. *Resume* follows the interrupted run from either
    measuring workspace. The status bar shows its progress and the result window presents the archived fit.
    See the [calibration contract](../controller/RSI_Probe_Calibration_CONTRACT.md).
@@ -80,7 +80,7 @@ the entry and exit staging poses. For a hole, both origins lie at the same point
 
    *Refine Frame* creates or opens a planar Refine Job for the external instance. Select the job for
    *Generate Path*, then select its path for *Dry Run* or *RSI Sampling*. Both built-in fixtures may be absent.
-   External physical Start remains unavailable. Reassign associates archived measurements with their original
+   Only verified BlankHoles qualifies for external physical Scan. Start and Resume require the same measured mounting, current job and probe setup, applied EG22 G2 radius and three G2 passes at 1 mm/s. See the [Scan contract](../controller/RSI_Probe_Scan_CONTRACT.md). Reassign associates archived measurements with their original
    instance. Locate Workpiece reopens its retained rough observations.
 
 3. **Generate the animation trajectory (Machining mode).**
@@ -91,7 +91,7 @@ the entry and exit staging poses. For a hole, both origins lie at the same point
    For an external chamfer, pick a convex straight edge between two perpendicular planar faces on the mounted
    workpiece with a measured Precise placement and open *Generate Path*. In *External chamfer*, set one setback (mm) for both faces of the
    fixed 45° bevel, each lead span (mm) and the outward staging clearance (mm). The two switches reverse
-   travel and flip the tool axis independently. Generate checks both face strips and the bevel along the full edge.
+   travel and flip the tool axis independently. Exactly zero setback follows the original edge without constructing strips or a bevel. The tool orientation, leads and placement checks still apply. For positive setback, Generate checks both face strips and the bevel along the full edge.
 
    Both editors set machining speed (mm/s), ramp distance (% of each lead), LIN transfer speed (mm/s)
    and acceleration (mm/s²), and HOME PTP simulation speed (%). *Generate* saves the checked motion as a
@@ -114,16 +114,15 @@ the entry and exit staging poses. For a hole, both origins lie at the same point
    or connected and idle, *RSI Sampling* checks the central motion at 4 ms and accounts for 50 settling cycles.
    The status bar reports the archive folder. It contains `plan.csv`, the v3 `shared_data.txt` with
    complete PsIn and PsOut poses, and `session.json` with the saved inputs and job digest. Internal jobs and disconnected samples end here.
-   With connected idle PLC and RSI feedback throughout an eligible External sample, the application publishes the archived bytes and reports the RSI table confirmation. Start Machining requires a matching commissioned workpiece and route, positive spin-up setting, qualified program 3 at HOME and spindle command off. The supplied qualification settings keep Start disabled. During an attempt the same slot offers Stop machining. After failure inspect the edge and use Release job once the cell returns to idle at HOME. Retry archive writes the captured attempt again. The KRL reader also accepts historical v2 hole jobs.
+   With connected idle PLC and RSI feedback throughout an eligible External sample, the application publishes the archived bytes and reports the RSI table confirmation. Close Locate Workpiece and the chamfer editor. Start Machining requires no busy operation or outstanding failed archive, connected idle PLC and RSI, APPL_RUN low, the current measured Precise placement, matching path, live file and installed table, current AUT EXT inputs at HOME and spindle command off. Set `spin_up_s` in `settings/chamfer_execution.json` to the established spindle delay in seconds before RSI Sampling. The supplied zero disables Start. Changing the delay requires fresh Sampling. During an attempt the same slot offers Stop machining. This revokes PC corrections and requests spindle OFF. It cannot halt running KRL. After failure inspect the edge and use Release job once the cell returns to idle at HOME. Retry archive writes the captured attempt again. The KRL reader also accepts historical v2 hole jobs.
    See the [record format](RECORDS_FORMAT.md).
 
 ## Scope and status
 
 - Physical Chamfer execution belongs to stage 9 in AUT EXT. Probe calibration retains its separate program 1 workflow.
 - Two complete calibration sessions (158 touches each) ran in Automatic External on 2026-11-14 and
-  2026-11-17 (user runs; `plans/PROBE_SPHERE_RSI_CALIBRATION_EXECPLAN.md`).
+  2026-11-17 (historical operator runs with the earlier route).
 - The operator reported matching preview and physical motion with the former T1 Chamfer publication on 2026-10-24.
 - Device panels (PLC, force/torque sensor, network settings) show and control the connected
-  devices; the Network page also starts the *RSI test LIN* probe-stop test
+  devices; the Network page prepares the *RSI test LIN* probe-stop test
   ([RSI_Probe_Check_CONTRACT.md](../controller/RSI_Probe_Check_CONTRACT.md)).
-  *Start Machining* is disabled.

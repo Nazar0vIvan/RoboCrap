@@ -29,8 +29,6 @@ const QStringList StartResultNames{QStringLiteral("-"), QStringLiteral("STARTED"
 QJsonObject probePlcState(const QQmlPropertyMap& data)
 {
   return {{"x1", QJsonArray::fromVariantList(data.value("x1").toList())},
-          {"selected_program", data.value("selectedProgram").toInt()}, {"completion", data.value("completion").toInt()},
-          {"motion_state", data.value("motionState").toInt()}, {"permission", data.value("y1").toList().value(5).toBool()},
           {"spindle_command", data.value("y2").toList().value(0).toBool()},
           {"robot_step", data.value("robotStep").toInt()}, {"robot_program", data.value("robotProgram").toInt()},
           {"robot_result", data.value("robotResult").toInt()}, {"program_state", data.value("robotProgramState").toInt()}};
@@ -94,8 +92,7 @@ bool ProbeRun::hardwareBusy(bool requireRsiFeedback) const
     const auto& data = *m_plc->data();
     const int program = data.value("robotProgramState").toInt();
     const auto x1 = data.value("x1").toList();
-    if (data.value("motionState").toInt() >= PlcMessageManager::Owned
-        || data.value("robotStep").toInt() != 0 || x1.value(X1ApplRun).toBool()
+    if (data.value("robotStep").toInt() != 0 || x1.value(X1ApplRun).toBool()
         || (!x1.value(X1AutExt).toBool() && x1.value(X1ProAct).toBool())
         || program == ProgramRunning || program == ProgramInterrupted) return true;
   }
@@ -111,7 +108,6 @@ bool ProbeRun::controllerIdle() const
       && !hardwareBusy(true);
 }
 
-// The prepared job determines which installed program must be qualified.
 bool ProbeRun::plcReady() const
 {
   if (!m_plc || !m_plc->isConnected() || !m_plc->data()->value("plcIoCurrent").toBool()) return false;
@@ -119,10 +115,7 @@ bool ProbeRun::plcReady() const
   if (!m_recorder || !m_recorder->armedJob()) return false;
   const int program = static_cast<int>(m_recorder->armedJob()->kind);
   if (program < 1 || program > 3) return false;
-  static constexpr int startMask[] = {0, 0x01, 0x02, 0x10};
-  return (m_plc->data()->value("qualifiedPrograms").toInt() & startMask[program])
-      && m_plc->data()->value("motionState").toInt() == PlcMessageManager::Ready
-      && !m_plc->data()->value("y2").toList().value(0).toBool()
+  return !m_plc->data()->value("y2").toList().value(0).toBool()
       && m_plc->data()->value(QStringLiteral("robotStep")).toInt() == 0 && x1.value(X1AutExt).toBool()
       && x1.value(X1InHome).toBool() && !x1.value(X1ApplRun).toBool();
 }
@@ -146,9 +139,8 @@ bool ProbeRun::canResume() const
   const auto& data = *m_plc->data();
   const auto x1 = data.value("x1").toList();
   return data.value("plcIoCurrent").toBool() && data.value("robotProgramState").toInt() == ProgramInterrupted
-      && data.value("motionState").toInt() == PlcMessageManager::ResumeQualified
-      && data.value("selectedProgram").toInt() == m_acknowledgedProgram && x1.value(X1PeriRdy).toBool()
-      && data.value("robotStep").toInt() == 0 && x1.value(X1AutExt).toBool()
+      && data.value("robotProgram").toInt() == m_expectedProgram
+      && data.value("robotStep").toInt() == 0 && x1.value(X1AutExt).toBool() && x1.value(X1PeriRdy).toBool()
       && x1.value(X1ApplRun).toBool() && !x1.value(X1ProAct).toBool() && !x1.value(X1StopMess).toBool();
 }
 
@@ -157,13 +149,10 @@ StatusMessage ProbeRun::interruptionStatus() const
   if (m_phase == Phase::Resuming || m_phase == Phase::ResumeStarting) return {tr("Resuming…")};
   if (m_phase != Phase::Paused) return {};
   const auto x1 = m_plc->data()->value("x1").toList();
-  const bool emergencyStop = !x1.value(X1PeriRdy).toBool();
-  const QString state = emergencyStop ? tr("E-STOP · switch to T1 to end the run")
-      : !x1.value(X1ApplRun).toBool() ? tr("Interrupted · switch to T1 to end the run")
-      : x1.value(X1StopMess).toBool() ? tr("Interrupted · acknowledge the message on the smartPAD")
+  const QString state = x1.value(X1StopMess).toBool() ? tr("Interrupted · acknowledge the message on the smartPAD")
       : tr("Interrupted · press Resume");
   if (!m_resumeError.isEmpty()) return {m_resumeError + QStringLiteral(" · ") + state, Status::Error};
-  return {state, emergencyStop ? Status::Error : Status::Guidance};
+  return {state, Status::Guidance};
 }
 
 bool ProbeRun::open(const std::shared_ptr<const ProbeTouchMotion>& motion, int touchCount)
@@ -181,7 +170,9 @@ bool ProbeRun::open(const std::shared_ptr<const ProbeTouchMotion>& motion, int t
   m_error.clear();
   m_resumeError.clear();
   m_detections.clear();
-  m_acknowledgedProgram = -1;
+  m_expectedProgram = -1;
+  m_low = false;
+  m_high = false;
   m_terminated = false;
   m_machiningPhase = MachiningRunPhase::Approach;
   m_spindleOn = false;
@@ -206,12 +197,13 @@ void ProbeRun::start(const QString& preflightError)
   if (m_phase != Phase::Requested || m_pending != Command::None) return;
   QString error = preflightError;
   if (error.isEmpty() && (!plcReady() || !installed(m_attempt.jobId)))
-    error = tr("Program %1 lacks a qualified PLC start or installed RSI job.").arg(program());
+    error = tr("Program %1 requires a ready PLC and the matching installed RSI job.").arg(program());
   if (!error.isEmpty()) {
     m_terminated = true; // No program request was sent.
     fail(error);
     return;
   }
+  m_phase = Phase::AwaitingStart;
   m_pending = Command::Start;
   m_deadline.start(41000);
   m_plc->invoke(QStringLiteral("runRobotProgram"), {{"program", program()}, {"executionId", m_attempt.executionId}, {"jobId", m_attempt.jobId},
@@ -226,7 +218,8 @@ void ProbeRun::resume()
   m_phase = Phase::Resuming;
   m_pending = Command::Resume;
   m_deadline.start();
-  m_plc->invoke(QStringLiteral("resumeRobot"), {{"plcCommandStamp", m_plc->data()->value("plcCommandStamp")}});
+  m_plc->invoke(QStringLiteral("resumeRobot"), {{"program", program()}, {"executionId", m_attempt.executionId}, {"jobId", m_attempt.jobId},
+                {"plcCommandStamp", m_plc->data()->value("plcCommandStamp")}});
   emit changed();
 }
 
@@ -260,38 +253,45 @@ void ProbeRun::observeReply(Command command, const QVariant& reply)
     m_phase = Phase::Paused;
     m_resumeError = tr("PLC refused Resume. Check the stop acknowledgement.");
     emit changed();
+  } else if (command == Command::Resume) {
+    m_expectedProgram = 0;
   }
 }
 
 void ProbeRun::observePlc(const QVariantHash& values)
 {
-  if (values.contains("plcServiceTick")) {
-    const bool servicing = running() && m_phase != Phase::Closing && m_phase != Phase::Recovering;
-    m_plc->invoke(QStringLiteral("serviceRobot"), {{"tick", values.value("plcServiceTick")},
-                  {"program", servicing ? program() : 0}});
-    return;
-  }
   if (active()) {
-    const auto startReply = values.constFind(QStringLiteral("programStartReply"));
-    const bool matches = values.value("startProgram").toInt() == program() && (!machining()
-        || (values.value("executionId").toUuid() == m_attempt.executionId && values.value("jobId").toString() == m_attempt.jobId));
-    if (machining() && values.contains("spindleReply")) {
-      if (values.value("executionId").toUuid() != m_attempt.executionId || values.value("jobId").toString() != m_attempt.jobId) return;
+    const bool matches = values.value("executionId").toUuid() == m_attempt.executionId
+        && values.value("jobId").toString() == m_attempt.jobId;
+    if (matches && machining() && values.contains("spindleReply")) {
       const bool on = values.value("spindleOn").toBool();
-      if (m_pending != (on ? Command::SpindleOn : Command::SpindleOff) || !values.value("spindleReply").toBool()) {
-        fail(tr("PLC did not confirm spindle %1.").arg(on ? "ON" : "OFF"));
-        return;
+      const bool confirmed = values.value("spindleReply").toBool();
+      if (m_pending == Command::Abort) {
+        if (!on) m_spindleOffConfirmed = confirmed;
+        emit changed();
+      } else if (m_phase == Phase::Running) {
+        m_terminal = probePlcState(*m_plc->data());
+        if (m_pending != (on ? Command::SpindleOn : Command::SpindleOff) || !confirmed) {
+          fail(tr("PLC did not confirm spindle %1.").arg(on ? "ON" : "OFF"));
+          return;
+        }
+        m_pending = Command::None;
+        m_spindleOn = on;
+        m_spindleOffConfirmed = !on;
+        m_rsi->invoke(QStringLiteral("confirmSpindle"), {{"executionId", m_attempt.executionId}, {"jobId", m_attempt.jobId}, {"on", on}});
       }
-      m_pending = Command::None;
-      m_spindleOn = on;
-      m_spindleOffConfirmed = !on;
-      m_rsi->invoke(QStringLiteral("confirmSpindle"), {{"executionId", m_attempt.executionId}, {"jobId", m_attempt.jobId}, {"on", on}, {"verify", values.value("verify")}});
-    } else if (machining() && values.contains("plcIoCurrent") && !values.value("plcIoCurrent").toBool()) {
-      fail(tr("PLC feedback is stale during machining."));
-    } else if (matches && startReply != values.cend()) observeReply(Command::Start, startReply.value());
-    else if (values.contains("resumeReply")) observeReply(Command::Resume, values.value("resumeReply"));
-    else if (values.contains("inhibitReply")) observeReply(Command::Inhibit, values.value("inhibitReply"));
-    else if (m_plc->isConnected() && values.value("plcIoCurrent").toBool()
+    } else if (!m_terminated && values.contains("plcIoCurrent") && !values.value("plcIoCurrent").toBool()) {
+      fail(tr("PLC feedback is stale during program %1.").arg(program()));
+    } else if (matches && values.contains("programStartReply") && values.value("startProgram").toInt() == program())
+      observeReply(Command::Start, values.value("programStartReply"));
+    else if (matches && values.contains("resumeReply")) observeReply(Command::Resume, values.value("resumeReply"));
+    else if (matches && values.contains("abortReply")) observeReply(Command::Abort, values.value("abortReply"));
+    else if (machining() && m_phase != Phase::Closing && m_phase != Phase::Recovering && values.contains("y2")
+             && m_pending != Command::SpindleOn && m_pending != Command::SpindleOff
+             && values.value("y2").toList().value(0).toBool() != m_spindleOn) {
+      m_terminal = probePlcState(*m_plc->data());
+      fail(tr("Spindle command changed outside its acknowledged transition."));
+    } else if (m_plc->isConnected() && values.value("plcIoCurrent").toBool()
              && values.value("x1").toList().size() == 8 && values.contains("robotStep")) observeIo(values);
   }
   emit availabilityChanged();
@@ -303,7 +303,7 @@ void ProbeRun::observeIo(const QVariantHash& values)
     if (m_attempt.numbered() && m_pending == Command::None && !hardwareBusy(true)) release();
     return;
   }
-  if (m_phase == Phase::Closing) return;
+  if (m_phase == Phase::Closing || m_phase == Phase::Requested) return;
   const auto x1 = values.value("x1").toList();
   const int step = values.value("robotStep").toInt();
   const int sequenceProgram = values.value("robotProgram").toInt();
@@ -311,13 +311,12 @@ void ProbeRun::observeIo(const QVariantHash& values)
   const int state = m_plc->data()->value("robotProgramState").toInt();
   const bool applicationActive = x1.at(X1ApplRun).toBool();
   const bool programActive = x1.at(X1ProAct).toBool();
+  const bool stopped = !programActive || x1.at(X1StopMess).toBool();
   const bool cellRequestsProgram = x1.at(5).toBool();
   const int selected = program();
   m_terminal = probePlcState(*m_plc->data());
-  const int motion = values.value("motionState").toInt();
-  const bool owned = motion == PlcMessageManager::Owned || motion == PlcMessageManager::ResumeQualified;
-  if (motion == PlcMessageManager::Tripped) {
-    fail(tr("PLC functional motion inhibit is latched."));
+  if ((applicationActive || m_expectedProgram >= 0) && !x1.at(X1PeriRdy).toBool()) {
+    fail(tr("Drives not ready ($PERI_RDY off). Recover in T1 and return CELL to HOME."));
     return;
   }
   if (!x1.at(X1AutExt).toBool()) {
@@ -325,51 +324,51 @@ void ProbeRun::observeIo(const QVariantHash& values)
     return;
   }
 
-  if (machining() && m_pending != Command::SpindleOn && m_pending != Command::SpindleOff
-      && values.value("y2").toList().value(0).toBool() != m_spindleOn) {
-    fail(tr("Spindle command changed outside its acknowledged transition."));
+  if (step > 3 || result >= StartResultNames.size()) {
+    fail(tr("Unknown PLC sequence step %1 or result %2.").arg(step).arg(result));
     return;
   }
-  if (!m_attempt.numbered() && state == ProgramInterrupted) {
+  if (machining() && applicationActive && stopped) {
     fail(tr("Machining interrupted."));
     return;
   }
   const bool resuming = m_phase == Phase::Resuming || m_phase == Phase::ResumeStarting;
-  if (m_acknowledgedProgram < 0) {
-    if (sequenceProgram != selected || values.value("selectedProgram").toInt() != selected) {
-      if (step != 0 || applicationActive) fail(tr("The PLC selected a different robot program."));
+  if (m_expectedProgram < 0) {
+    if (sequenceProgram != selected) {
+      if (m_phase == Phase::Starting || step != 0 || applicationActive) fail(tr("The PLC selected a different robot program."));
       return;
     }
     if (step != 0) m_phase = Phase::Starting;
     if (m_pending != Command::None) return;
     const bool starting = m_phase == Phase::Starting;
-    if (starting && (result > StartResultResumed || (step == 0 && !applicationActive))) {
+    if (starting && (result >= StartResultResumed || (step == 0 && !applicationActive))) {
       fail(tr("Program %1 did not start: %2.").arg(selected).arg(StartResultNames.value(result, QString::number(result))));
       return;
     }
-    if (!starting || !applicationActive || cellRequestsProgram || (!programActive && state != ProgramInterrupted)
-        || !owned
-        || !values.value("y1").toList().value(5).toBool()) return;
-    m_acknowledgedProgram = selected;
-    m_phase = state == ProgramInterrupted ? Phase::Paused : Phase::Running;
+    if (!starting || !applicationActive || cellRequestsProgram || (!programActive && state != ProgramInterrupted)) return;
+    m_expectedProgram = selected;
+    m_phase = stopped ? Phase::Paused : Phase::Running;
     m_deadline.stop();
     emit motionPermission(m_attempt, m_phase == Phase::Paused);
     emit changed();
-  } else if (values.value("selectedProgram").toInt() != m_acknowledgedProgram || (sequenceProgram != 0 && sequenceProgram != selected)) {
+  } else if (sequenceProgram != m_expectedProgram && !(resuming && sequenceProgram == 0)) {
     fail(tr("The PLC selected a different robot program."));
     return;
   }
 
-  if (!applicationActive && programActive && cellRequestsProgram && step == 0) {
-    // PCHandler can sample CELL inputs one task scan before RobotIo adjudicates the handover.
-    if (owned) return;
-    if (m_pending != Command::None) fail(tr("CELL returned with a robot command still pending."));
-    else if (m_phase != Phase::Running || !x1.at(X1InHome).toBool() || state != ProgramFinished)
-      fail(tr("CELL returned without a running program finishing at HOME."));
-    else if (motion != PlcMessageManager::Ready || values.value("completion").toInt() != 2 || !x1.at(1).toBool())
+  if (applicationActive && !x1.at(1).toBool()) m_low = true;
+  if (m_low && x1.at(1).toBool()) m_high = true;
+  if (!applicationActive) {
+    if (stopped || step != 0 || m_phase != Phase::Running || !x1.at(X1InHome).toBool())
+      fail(tr("APPL_RUN lost outside normal CELL handover. Recover in T1 and return CELL to HOME."));
+    else if (m_pending != Command::None) fail(tr("CELL returned with a robot command still pending."));
+    else if (!m_high || !x1.at(1).toBool())
       fail(tr("CELL returned without fresh PLC completion evidence."));
     else if (machining() && (!m_spindleOffConfirmed || m_spindleOn || m_machiningPhase != MachiningRunPhase::Retreat))
       fail(tr("CELL returned without confirmed spindle OFF and normal RSI exit."));
+    // P00 clears APPL_RUN before raising PGNO_REQ. Only the latter confirms Finished.
+    else if (!cellRequestsProgram) return;
+    else if (state != ProgramFinished) fail(tr("CELL requested a program without confirming completion."));
     else {
       m_terminated = true;
       close();
@@ -377,12 +376,7 @@ void ProbeRun::observeIo(const QVariantHash& values)
     return;
   }
 
-  if (!owned || !values.value("y1").toList().value(5).toBool()) {
-    fail(tr("PLC motion permission was lost."));
-    return;
-  }
-
-  if (state == ProgramInterrupted && m_phase == Phase::Running) {
+  if (stopped && m_phase == Phase::Running) {
     m_phase = Phase::Paused;
     emit motionPermission(m_attempt, true);
     emit changed();
@@ -390,7 +384,7 @@ void ProbeRun::observeIo(const QVariantHash& values)
     if (step != 0) m_phase = Phase::ResumeStarting;
     if (m_pending != Command::None) return;
     if (m_phase == Phase::ResumeStarting && result == StartResultResumed
-        && state == ProgramRunning && applicationActive && programActive && !cellRequestsProgram) {
+        && state == ProgramRunning && !stopped && !cellRequestsProgram) {
       m_phase = Phase::Running;
       m_deadline.stop();
       emit motionPermission(m_attempt);
@@ -401,7 +395,7 @@ void ProbeRun::observeIo(const QVariantHash& values)
       m_resumeError = tr("Resume failed: %1.").arg(StartResultNames.value(result, QString::number(result)));
       emit changed();
     }
-  } else if (state == ProgramRunning && m_phase == Phase::Paused) {
+  } else if (!stopped && m_phase == Phase::Paused) {
     fail(tr("Probe program continued without its acknowledged Resume."));
   }
 }
@@ -418,9 +412,10 @@ void ProbeRun::onPlcSocket()
 QString ProbeRun::machiningStatus() const
 {
   if (!machining()) return {};
+  if (!m_error.isEmpty() && !m_terminated && !m_spindleOffConfirmed) return tr("Spindle OFF unconfirmed. %1").arg(m_error);
   if (!m_error.isEmpty()) return tr("Machining recovery · %1").arg(m_error);
   if (m_phase == Phase::Closing) return tr("Closing machining capture.");
-  return tr("Machining · %1").arg(QString::fromLatin1(machiningRunPhaseName(m_machiningPhase)));
+  return tr("Machining · %1 · PC Stop cannot halt running KRL.").arg(QString::fromLatin1(machiningRunPhaseName(m_machiningPhase)));
 }
 
 bool ProbeRun::canRecoverMachining() const
@@ -447,15 +442,14 @@ void ProbeRun::observeRsi(const QVariantHash& values)
   if (machining() && m_phase == Phase::Running && values.contains("machiningPhase")
       && values.value("executionId").toUuid() == m_attempt.executionId && values.value("jobId").toString() == m_attempt.jobId) {
     m_machiningPhase = static_cast<MachiningRunPhase>(values.value("machiningPhase").toInt());
-    const bool verify = m_machiningPhase == MachiningRunPhase::CheckingOn;
-    const bool on = verify || m_machiningPhase == MachiningRunPhase::WaitingOn;
+    const bool on = m_machiningPhase == MachiningRunPhase::WaitingOn;
     if (on || m_machiningPhase == MachiningRunPhase::WaitingOff) {
-      if (m_pending != Command::None || (verify ? !m_spindleOn : m_spindleOn == on) || m_spindleOffConfirmed) {
+      if (m_pending != Command::None || m_spindleOn == on || m_spindleOffConfirmed) {
         fail(tr("Unexpected spindle command order."));
         return;
       }
       m_pending = on ? Command::SpindleOn : Command::SpindleOff;
-      m_plc->invoke(QStringLiteral("commandSpindle"), {{"on", on}, {"verify", verify}, {"jobId", m_attempt.jobId}, {"executionId", m_attempt.executionId},
+      m_plc->invoke(QStringLiteral("commandSpindle"), {{"on", on}, {"jobId", m_attempt.jobId}, {"executionId", m_attempt.executionId},
                     {"plcCommandStamp", m_plc->data()->value("plcCommandStamp")}});
     }
     emit changed();
@@ -495,24 +489,27 @@ void ProbeRun::fail(const QString& reason)
 {
   if (!running() || m_phase == Phase::Recovering || reason.isEmpty() || !m_error.isEmpty()) return;
   m_error = reason;
-  if (!m_terminated && m_plc && m_plc->isConnected()) {
-    m_pending = Command::Inhibit;
-    m_plc->invoke(QStringLiteral("inhibitRobot"));
+  if (m_phase == Phase::Requested) m_terminated = true;
+  if (!m_terminated) {
+    m_error += tr(" Robot motion unknown. PC Stop cannot halt running KRL. Use the cell stop.");
+    m_spindleOffConfirmed = false;
+    if (m_plc && m_plc->isConnected()) {
+      m_pending = Command::Abort;
+      m_plc->invoke(QStringLiteral("abortRobot"), {{"jobId", m_attempt.jobId}, {"executionId", m_attempt.executionId}});
+    }
   }
   if (m_phase != Phase::Closing) close();
   else {
     m_recorder->failProbe(reason);
     emit changed();
   }
-  if (scan()) emit diagnostic(reason);
+  if (scan()) emit diagnostic(m_error);
 }
 
 QJsonObject ProbeRun::completionEvidence() const
 {
-  const int completion = m_terminal.value("selected_program").toInt() == m_acknowledgedProgram
-      ? m_terminal.value("completion").toInt() : 0;
-  return {{"acknowledged", m_acknowledgedProgram >= 0}, {"terminated", m_acknowledgedProgram >= 0 && m_terminated},
-          {"observed_low", completion == 1 || completion == 2}, {"observed_high_after_low", completion == 2},
+  return {{"program", program()}, {"acknowledged", m_expectedProgram >= 0}, {"terminated", m_expectedProgram >= 0 && m_terminated},
+          {"observed_low", m_low}, {"observed_high_after_low", m_high},
           {"terminal_plc", m_terminal}, {"error", m_error}};
 }
 

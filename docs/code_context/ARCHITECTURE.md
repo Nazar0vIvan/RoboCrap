@@ -85,23 +85,24 @@ Supplied by the user. Delta expansion modules:
 | AS16AP11P-A | X1.0–X1.7; sourcing; S/S to 0 V | Y1.0–Y1.7; sourcing; C0 to +24 V |
 | AS16AP11T-A | X2.0–X2.7; sinking; S/S to +24 V, which suits the NPN WP-500 output pulling the input to 0 V | Y2.0–Y2.7; sinking; C0 to 0 V |
 
-All connected PLC terminals (2026-11-13; every other terminal, including the onboard X0.x/Y0.x, is
+Recorded PLC wiring (2026-11-13, with subsequent operator confirmations). Other terminals, including onboard X0.x/Y0.x, were recorded as
 unconnected):
 
 | PLC terminal | Connected to |
 |---|---|
 | X1.0, X1.2 … X1.7 | EL2809 outputs 1, 3 … 8: `$I_O_ACTCONF`, `$PERI_RDY`, `$STOPMESS`, `$PRO_ACT`, PGNO_REQ, APPL_RUN, `$IN_HOME` |
-| X1.1 | EL2809 output 2 (`$OUT[2]`), reserved in scan source for normal completion. Installed assignment awaits confirmation. |
+| X1.1 | EL2809 output 2 (`$OUT[2]`), reserved in all three programs for normal completion. Installed assignment awaits confirmation. |
 | X2.0 | WP-500 NPN output |
 | Y1.0 … Y1.4 | EL1809 inputs 1–5: `$EXT_START`, `$DRIVES_ON`, `$CONF_MESS`, PGNO bits 0 and 1 |
+| Y1.5 | EL1809 channel 6 (`$IN[6]`), operator-confirmed. `$MOVE_ENABLE` is assigned to 1025. |
 | Y1.7 | EL1809 input 8 (`$IN[8]`); the PLC program copies X2.0 to Y1.7 |
-| Y2.0 | VFD terminal X1 |
+| Y2.0 | VFD terminal X1, operator-confirmed spindle control |
 | Y2.3, Y2.4, Y2.5, Y2.6, Y2.7 | Door panel lamps LED_RUN, LED_GREEN, LED_RED3, LED_RED2, LED_RED1 |
 
 WorkVisual maps EL1809 input n to `$IN[n]` and EL2809 output n to `$OUT[n]` for n = 1–16. EL1809
-inputs 1–5 and 8 and EL2809 outputs 1–8 are wired; inputs 1–5 and outputs 1 and 3–8 carry the
+inputs 1–6 and 8 and EL2809 outputs 1–8 are wired; inputs 1–5 and outputs 1 and 3–8 carry the
 Automatic External signals listed in [HARDWARE_SETUP.md](../hardware_context/HARDWARE_SETUP.md). The PLC programs
-`RobotIo` and `RobotHandler` (text snapshot in `docs/plc_project_snapshot/ISPSoft project.md`) drive
+`RobotIo` and `RobotHandler` in `isp/RoboCrapPLC/` drive
 Y1.0 … Y1.4 only while X1.0 (`$I_O_ACTCONF`) is ON; RoboCrap's panel shows them display-only and the
 PLC refuses WRITE_IO for module 1.
 
@@ -115,9 +116,9 @@ Automatic External is configured on `$IN[1..5]` and `$OUT[1..8]` (2026-11-13); i
 assignments, `CELL.SRC` (override 100 %, PTP velocity by operating mode through `INIT_PTP_VEL`) and the
 PC power settings that RSI needs are in [HARDWARE_SETUP.md](../hardware_context/HARDWARE_SETUP.md).
 
-Starting a KRL program from RoboCrap in Automatic External: design and PLC sequence in
-`plans/PLC_AUT_EXT_PROGRAM_START_EXECPLAN.md`, PLC program `RobotHandler` in
-`docs/plc_project_snapshot/ISPSoft project.md`. Running, finished and interrupted are derived on the
+For Automatic External, export the native project per [ISPSoft.md](../../isp/ISPSoft.md).
+`src/Sections/TASK.txt` orders PCHandler, onLostConnection, ProbeMap, RobotIo and RobotHandler.
+Running, finished and interrupted are derived on the
 PC from X1; the PLC does not supervise a running program (`$MOVE_ENABLE` and `$DRIVES_OFF` stay on
 `$IN[1025]`).
 
@@ -154,11 +155,11 @@ AGENT_CONTRACTS.md. `old_imp/` is not built; `python/` holds analysis scripts.
 - `PlcDevice`: `disconnectDevice` sets `SO_LINGER` {1, 0} and aborts, so the close sends RST and the
   fixed source port has no TIME_WAIT that would make the next connect fail with "The bound address is
   already in use". Requests are queued and sent one at a time (the PLC has one receive buffer); a
-  reply must arrive within 1 s, otherwise "PLC reply timeout" is logged and the next request is
-  sent; requests while not connected are dropped. A SNAPSHOT heartbeat every 2 s while idle keeps
+  reply must arrive within 1 s, otherwise "PLC reply timeout" is logged and the queue advances if still connected. Requests are
+  dropped while disconnected. A SNAPSHOT heartbeat every 2 s while idle keeps
   the PLC socket below its 10 s keep-alive; no request is sent at connect (the PLC never answered
-  it) because the PLC sends an IO change frame on every new connection. The framing is defined by
-  the PLC program (snapshot `docs/plc_project_snapshot/ISPSoft project.md`).
+  it) because the PLC sends an IO change frame on every new connection. The framing is defined by the
+  native project’s exported `src/FunctionBlocks/`. A SNAPSHOT timeout or matched error marks I/O stale and queues one immediate retry with a new transaction ID and the same 1 s timeout. The retry goes to the front unless a spindle or ROBOT_ABORT request heads the queue, in which case it goes to the back. Valid change or SNAPSHOT feedback restores freshness and resets the allowance. A second failure without valid I/O disconnects. The first stale status before confirmed completion fails the attempt and revokes corrections. Recovery cannot resume it. SET_VAR is never retried.
 - `RsiDevice` behavior: RSI_Chamfer_CONTRACT.md "PC behavior".
 - OCCT viewport: rendering is coalesced by a 0 ms single-shot `QTimer` on the GUI thread, except
   robot installation (`OccViewport::setRobot`), drawn immediately so the robot shows before
@@ -178,8 +179,8 @@ AGENT_CONTRACTS.md. `old_imp/` is not built; `python/` holds analysis scripts.
 | FTS save (`std::async`) | JSON write of a copied buffer | `FtsDevice` |
 | CAD (`QThread` subclasses) | Robot job (seven links, two tools) and `DrawingModel` jobs; reads serialized by a static mutex | `OccController` |
 
-- ProbeRun owns the selected operation, sampled job ID and recorder execution UUID on the GUI thread. Typed table installation queues to ControlIO. PLC selection, permission and the matched Start reply control the separate permission signal. ControlIO stamps ordinary and final capture chunks with the acquisition UUID. Test LIN retains its standalone capture lifecycle.
-- For program 3, ControlIO owns the 4 ms cursor, spindle wait phases and Result/Stop exchange. GeneralIO owns the tagged WRITE_IO and confirmation SNAPSHOT. The GUI correlates both with the active execution. SessionRecorder waits for a drain from each producer before publishing the terminal record.
+- ProbeRun owns the selected operation, sampled job ID and recorder execution UUID on the GUI thread. Typed table installation queues to ControlIO. PLC program, application takeover and the matched Start reply control the separate permission signal. ControlIO stamps ordinary and final capture chunks with the acquisition UUID. Test LIN retains its standalone capture lifecycle.
+- For program 3, ControlIO owns the 4 ms cursor, spindle wait phases and Result/Stop exchange. GeneralIO owns the masked WRITE_IO. Its matched reply must report the requested Y2.0 bit. The GUI correlates the reply with the active execution. SessionRecorder waits for a drain from each producer before publishing the terminal record.
 - On the GUI thread, SessionRecorder retains the completed probe acquisition for archive retry.
   SceneScan or SceneMachiningPreparation holds the corresponding fit. The writer returns the kind,
   job ID and execution UUID with its folder or error. The GUI requests the final ControlIO capture with the
@@ -209,7 +210,7 @@ AGENT_CONTRACTS.md. `old_imp/` is not built; `python/` holds analysis scripts.
    and joins the I/O threads. A queued table clear reaches `RsiDevice` before its stop.
    `FtsDevice::stopDevice` waits for its own saves.
 3. `SessionRecorder::shutdown` delivers pending queued calls to itself, including final RSI and PLC
-   records. It closes any outstanding calibration with a missing-capture error and joins its writers.
+   records. It closes any outstanding attempt with a missing-capture error and joins its writers.
 4. After `app.exec()`, stack destruction starts with the QML engine. Robot and viewport controllers
    release scene resources, and `OccController` waits for its CAD workers. Preparation and recorder
    are destroyed before calibration and machining. The device hub is destroyed before `QApplication`.
@@ -226,17 +227,14 @@ Controller-side RSI items are listed in the RSI contracts.
 - **Net F/T.** The manual confirms header 0x1234, commands 0x0000 stop / 0x0002 streaming / 0x0042
   bias, UDP 49152, internal 7000 Hz with RDT output 1–7000 Hz, and calibration-defined counts per
   unit. Unverified: the configured RDT rate (code assumes 7000 Hz) and counts (hard-coded 1e6).
-- **PLC change frames.** Frames the PLC sends right after another frame are often lost (the
-  DRIVES_ON pulse after a command reply is rarely logged); the 2 s SNAPSHOT heartbeat repairs the
-  state. Likely cause, unverified: `PCHandler` takes a send as complete from socket flags that are
-  refreshed only by socket instructions (AS manual).
+- **PLC change frames.** Historical logs sometimes missed the DRIVES_ON pulse after a reply. A later SNAPSHOT restores current levels but cannot recover a missed transition. Delivery and latency with the installed PLC revision remain unverified.
 - **VFD endpoint.** `db.json` names the 192.168.1.4 device "VFD ATV320U40N4C" (`driver: "vfd"`,
   Modbus TCP) with no device class, while the spindle inverter is the H100-1.5S2-1B.
 - **Not exercised at runtime:** binding notification for every key of
   `QQmlPropertyMap::insert(QVariantHash)`; ControlIO latency with RSI and FTS sharing one event loop;
   shutdown blocking durations (Generate, sampling, BREP reads); Felgo hot reload with the one-engine
   `qFatal` checks; OccScene outline reuse, picking, replacement, partial OCCT failures and replay.
-- **Calibration clearance.** Generate checks only the ball centre against sphere and strut; links are
+- **Calibration clearance.** Generate checks probe clearance against the reference fixtures; links are
   not checked against the fixture. The fixed probe orientations never point the stylus upward; link
   clearance to the table and stand is not computed, only seen in Dry Run (user reported it works,
   2026-11-11) and in the full robot sessions of 2026-11-14 and 2026-11-17 (158 touches each).

@@ -22,7 +22,7 @@ const QByteArray TimingHeader = "ipoc;t_s;entry_us;sleep_us;wake_us;prev_done_us
 const QByteArray PlcHeader =
     "t_s;event;x1_0_aut_ext;x1_2_peri_rdy;x1_3_stopmess;x1_4_pro_act;x1_5_pgno_req;x1_6_appl_run;x1_7_in_home;"
     "y1_0_ext_start;y1_1_drives_on;y1_2_conf_mess;y1_3_pgno0;y1_4_pgno1;y1_7_probe;y2_0_spindle;step;program;result;"
-    "x1_1_completion;y1_5_permission;selected_program;completion;motion_state;qualified_programs\n";
+    "x1_1_completion\n";
 
 // Request columns ipoc ... a6_deg of rsi.csv: element text or Element.Attribute of the request XML.
 constexpr const char* RequestColumns[] = {
@@ -160,9 +160,7 @@ QByteArray plcCsv(const QVector<PlcIoRecord>& rows, qint64 startNs)
     for (const int bit : X1Bits) cells.append(bitCell(row.x1, bit));
     for (const int bit : Y1Bits) cells.append(bitCell(row.y1, bit));
     cells << bitCell(row.y2, 0) << codeName(row.step, StepNames) << QByteArray::number(row.program)
-          << codeName(row.result, ResultNames) << bitCell(row.x1, 1) << bitCell(row.y1, 5)
-          << QByteArray::number(row.selected) << QByteArray::number(row.completion) << QByteArray::number(row.motionState)
-          << QByteArray::number(row.qualifiedPrograms);
+          << codeName(row.result, ResultNames) << bitCell(row.x1, 1);
     contents += cells.join(';') + '\n';
   }
   return contents;

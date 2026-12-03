@@ -23,10 +23,6 @@ struct PlcIoRecord
   int step = 0; // PLC E_RSTEP code.
   int program = 0;
   int result = 0; // PLC E_RRESULT code.
-  int selected = 0;
-  int completion = 0;
-  int motionState = 0;
-  int qualifiedPrograms = 0;
 };
 
 class PlcDevice : public AbstractDevice
@@ -43,8 +39,7 @@ public:
   Q_INVOKABLE void runRobotProgram(const QVariantMap& args);
   Q_INVOKABLE void commandSpindle(const QVariantMap& args);
   Q_INVOKABLE void resumeRobot(const QVariantMap& args);
-  Q_INVOKABLE void inhibitRobot();
-  Q_INVOKABLE void serviceRobot(const QVariantMap& args);
+  Q_INVOKABLE void abortRobot(const QVariantMap& args);
 
 public slots:
   void flushRecords(const QString& jobId, const QUuid& executionId);
@@ -101,6 +96,5 @@ private:
   QHash<quint8, QVariantMap> m_pend;
   quint8 m_nextTid = 1;
   bool m_snapshotRetry = false;
-  qint64 m_serviceTick = 0; // One GUI response to this connection's latest heartbeat.
   ProgramState m_programState = ProgramState::Unknown;
 };

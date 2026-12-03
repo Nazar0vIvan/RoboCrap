@@ -18,7 +18,7 @@ QxPropertiesPanel {
   property bool draftFlipAxis: false
   property var drafts: ({})
   readonly property var fields: ([
-    {key: "chamferSize", label: qsTr("Chamfer size, mm"), min: root.external ? 0.00000001 : 0},
+    {key: "chamferSize", label: qsTr("Chamfer size, mm"), min: 0},
     {key: "chamferAngle", label: qsTr("Chamfer angle, deg"), min: 0.000001, max: 89.999999, readOnly: root.external},
     {key: "stagingDistance", label: root.external ? qsTr("Staging clearance, mm") : qsTr("Axial distance from the hole, mm"), min: 0.000001}
   ].concat(root.external ? [

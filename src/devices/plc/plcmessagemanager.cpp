@@ -49,7 +49,7 @@ std::optional<quint8> readUInt8(const QVariant& value)
 
 // Payload lengths in bytes; each reply's length is checked before it is decoded.
 constexpr int WriteIoReplyLength = 6;  // cmd, status, dev (2), module, state
-constexpr int IoStateLength = 11;
+constexpr int IoStateLength = 7;
 constexpr int SnapshotReplyLength = 2 + IoStateLength;
 constexpr int SetVarReplyLength = 4;   // cmd, status, var, attr
 constexpr int ErrorReplyLength = 4;    // cmd, err, code (2)
@@ -152,9 +152,7 @@ PlcMessageManager::ParseResult PlcMessageManager::buildReqPayload(const QVariant
   if (!cmd)
     return {QVariant(), BAD_CMD, req.value("cmd")};
 
-  const quint8 flags = *cmd == CMD::SNAPSHOT ? req.value("owner").value<quint8>()
-      : *cmd == CMD::WRITE_IO && req.contains("executionId") ? 1 : 0;
-  ds << *cmd << flags;
+  ds << *cmd << quint8(0);
 
   switch (*cmd) {
     case CMD::WRITE_IO: {
@@ -395,7 +393,7 @@ QVariantList PlcMessageManager::byteToBits(quint8 value) {
   return bits;
 }
 
-// The sequencer uses program zero for Resume. SelectedProgram retains the original number.
+// The sequencer uses program zero for Resume.
 QVariantMap PlcMessageManager::ioState(const QByteArray& bytes) {
   QDataStream ds(bytes);
   ds.setByteOrder(QDataStream::BigEndian);
@@ -406,8 +404,7 @@ QVariantMap PlcMessageManager::ioState(const QByteArray& bytes) {
   quint8 step = 0;
   quint8 program = 0;
   quint8 result = 0;
-  quint8 selected = 0, completion = 0, motion = 0, qualified = 0;
-  ds >> x1 >> y1 >> x2 >> y2 >> step >> program >> result >> selected >> completion >> motion >> qualified;
+  ds >> x1 >> y1 >> x2 >> y2 >> step >> program >> result;
   return {
     {"x1", byteToBits(x1)},
     {"y1", byteToBits(y1)},
@@ -415,7 +412,6 @@ QVariantMap PlcMessageManager::ioState(const QByteArray& bytes) {
     {"y2", byteToBits(y2)},
     {"robotStep", step},
     {"robotProgram", program},
-    {"robotResult", result}, {"selectedProgram", selected}, {"completion", completion}, {"motionState", motion},
-    {"qualifiedPrograms", qualified}
+    {"robotResult", result}
   };
 }

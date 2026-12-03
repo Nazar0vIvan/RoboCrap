@@ -113,7 +113,7 @@ in [ARCHITECTURE.md](ARCHITECTURE.md); this file states only constraints.
   (DrawingSphere: seam and pole edges not drawn) gets no outline; a hidden DrawingPart is not
   installed; a transparent part gets its own Selected/LocalDynamic style copies with its transparency.
 - RobotViewport.qml hosts a native QWindow; no Qt Quick item draws over it; busy state goes to the
-  status bar (docs/OCCT_SCENE_OVERLAY.md records the verified overlay method). CadLoadWorker parses
+  status bar (docs/solutions/OCCT_SCENE_OVERLAY.md records the verified overlay method). CadLoadWorker parses
   CAD; robot state, QML properties and OCCT presentation stay on the GUI thread. viewportReady means
   viewer initialization; ready means robot-preview readiness for kinematics.
 - main.cpp requests the single robot load once after console wiring; QML recreation does not. There
@@ -164,7 +164,8 @@ in [ARCHITECTURE.md](ARCHITECTURE.md); this file states only constraints.
   the selected owner on that instance. Straight-chamfer admission separately checks two distinct vertices,
   two planar trimmed faces and the inside/outside material classification. The absolute dot product must
   be at most 1e-9 for both the pair of outward unit normals and the pair of inward section directions. Resolve the saved index
-  on command. Before Generate, subtract each trimmed face from its full setback strip and the solid from the full
+  on command. At Generate, skip strip construction only for exactly zero setback. For positive setbacks,
+  require both setback and bevel width to exceed the CAD tolerance. Subtract each trimmed face from its full setback strip and the solid from the full
   bevel strip using non-destructive OCCT booleans. Reject an unresolved operation or any uncovered area.
 - RobotController owns the stable model/solver and accepted pose. Keep the checked initial HOME
   candidate unpublished until graphics acceptance; publish the model to ScenePlayback once; commit
@@ -214,20 +215,21 @@ src/application/main.cpp; for QML registration also Build and modules.
 - PLC: keep one request in flight with the reply timeout and the idle SNAPSHOT heartbeat (below the
   PLC socket keep-alive), and send nothing at connect. The PC builds and decodes only WRITE_IO,
   SET_VAR and SNAPSHOT requests; writeMessage is private. The IO change frame and the SNAPSHOT reply both
-  use protocol v3 and carry the start-sequence step/program/result, original program, completion latch, motion state and qualification mask; `VAR_TYPE` and the step/result codes equal the PLC
-  DUTs. A PLC protocol or check change updates `docs/plc_project_snapshot/ISPSoft project.md`, and
-  ProbeRun's plcReady and canResume repeat the PLC's FB_RunSetVar Run and
-  Resume checks; change both sides together. The PLC panel never drives module 1 outputs and starts no
-  program. Start Scan admits the commissioned program 2 route. Start Calibration requires the prepared measured combined program 1 job.
-  Start, Resume and spindle ON carry the GUI's PLC state stamp through queued dispatch. Inhibit retires the queue. An active program renews PLC supervision through owner-tagged SNAPSHOTs. Program 3 qualifies on mask 0x10. Tagged spindle writes affect only Y2.0. Each transition requires a matched WRITE_IO reply and a later owned SNAPSHOT with the requested output. An untagged retry restores visibility. Only a new qualified Start admits motion after supervised recovery from a local trip.
+  use protocol v1 and carry X1, Y1, X2, Y2, start-sequence step, program and result. Match the
+  version-1 framing of `isp/RoboCrapPLC/`, exported per `isp/ISPSoft.md`.
+  `onLostConnection` calls `FB_RunShutdown`, which clears Y2.0 and discards pending requests on every disconnected scan before reopening the socket.
+  Start and probe Resume repeat the applicable checks in FB_RunSetVar. The panel never drives module 1 or starts a program.
+  Start, Resume and spindle ON carry the GUI's local PLC state stamp through queued dispatch.
+  Match SET_VAR by transaction, variable and attribute, and spindle WRITE_IO by transaction, device Y, module 2 and bit 0.
+  Bind replies to the local job and execution. Record the returned output image. ROBOT_ABORT only cancels a start sequence.
   The PC clears the latched robotProgramState to Unknown when AUT EXT, APPL_RUN and PRO_ACT are all off.
   A SNAPSHOT timeout or matched error marks PLC I/O stale and queues one immediate SNAPSHOT with a new
-  transaction ID and the same 1 s reply timeout. A valid I/O change frame or matched SNAPSHOT success
-  restores freshness and resets the retry allowance. A second failure without intervening valid I/O
+  transaction ID and the same 1 s reply timeout. Append the retry if a spindle or ROBOT_ABORT request heads the queue, otherwise prepend it. A valid I/O change frame or matched SNAPSHOT success
+  restores freshness and resets the retry allowance. The first stale frame before confirmed completion fails programs 1–3 and revokes corrections. Fresh feedback cannot revive the attempt. A second failure without intervening valid I/O
   disconnects the PLC. All Start actions and probe Resume require current I/O. SET_VAR commands are never retried.
-- RSI: the typed sampled job selects the operation. Calibration and Scan profile tables and Chamfer stream zero enter Prepared on installation. Program 3 requires its matching execution and commissioned route. Test LIN uses the standalone legacy packet contract.
+- RSI: the typed sampled job selects the operation. Calibration and Scan profile tables and Chamfer stream zero enter Prepared on installation. Program 3 requires the matching execution and installed External job. At Start verify the current source and live file digest against the sampled job. The sampled `spin_up_s` must match `settings/chamfer_execution.json` and be finite, positive and at most 86,400 s. Test LIN uses the standalone legacy packet contract.
   A malformed payload clears the installed ID and enters Revoked. A Start-high request in Prepared
-  or Revoked receives zero corrections and Result 0. Stop is 1 unless a machining Result may already be held. In that case inhibit motion and wait for a fresh zero echo before the failure Stop. Only permission for the installed ID on a
+  or Revoked receives zero corrections and Result 0. Stop is 1 unless a machining Result may already be held. In that case revoke corrections and wait for a fresh zero echo before the failure Stop. Only permission for the installed ID on a
   bound socket can admit a prepared table. Bind this permission to the recorder's execution UUID.
   Combined calibration preparation grants no permission.
   With permission, `RsiDevice` evaluates `profiles[TouchIndex - 1]` from the first Start = 1
@@ -392,8 +394,10 @@ Apply Geometry and scene to numerical changes.
   Request stagingPose separately for entry and exit. The hole geometry owns the angular wrap,
   ellipse and lead calculations, and coincident staging origins. Historical v2 jobs take both staging origins from the entry row.
   Straight phases extend the trimmed line by independent mm spans at fixed orientation with zero curvature.
-  Apply the same positive setback to both incident faces for a 45° bevel. Place the TCP at the midpoint
-  between shoulders, ER Y from the lower-index face's shoulder toward the other's before flipping, and the TCP radial direction opposite the
+  Apply the same finite, nonnegative setback to both incident faces. For a positive setback the TCP
+  follows the midpoint between shoulders of the 45° bevel. At zero it follows the original CAD edge.
+  In both cases, orient ER Y before flipping along the higher-index face's inward direction minus the
+  lower-index face's inward direction. Point the TCP radial direction opposite the
   outward normal. Offset each free end outward for its own staging pose. V3 Sampling reads each saved staging TCP and its own joints for either geometry.
 - Lead evaluation may skip overwritten machining transform composition only after the existing
   axis-sign/basis, positive-depth and finite-position checks. Preserve the final lead basis checks and
@@ -486,7 +490,7 @@ Apply Geometry and scene to numerical changes.
   ChamferTcpSolver::solveTcp.
 - Calibration Generate calls createProbeTouchPlan with the sphere parameters alone to retain the Calibration and Verification passes.
   The combined plan stores one finite positive Search feed (default 1.0 mm/s) for every Calibration, Verification and Gauge touch.
-  The sphere centre, radii, strut and placed gauge define the geometry (see plans/PROBE_SPHERE_TOUCH_PLAN_EXECPLAN.md).
+  The sphere centre, radii, strut and placed gauge define the geometry.
   Each pass keeps a fixed probe orientation. G1 is stylus down
   (A 180, B 0, C 180), G2 stylus along +X (A 0, B 90, C 0), G3 stylus down turned 180° (A 0, B 0,
   C 180); calibration visits G1, G2, G3 with six directions each, then G3, G2, G1 with ten each in
@@ -559,7 +563,7 @@ Apply Geometry and scene to numerical changes.
     regenerated paths on the measured built-in EG22 with the commissioned CAD digest and three G2 planar Scan passes
     at a search feed of 1 mm/s. Each path must match its current Refine Job UUID and revision. The historical job
     UUID, revision, touch count and command count describe the commissioning run only.
-    For external Scan, check the on-disk primary and compare the regenerated native contacts with the saved motion at Sampling, including cell order and exclusions. BlankHoles Start and Resume require its bound STEP and native revision, current EG22 G2 compensation, and a qualified measured mounting and tool. Check native face regions, BASE travel through overtravel and face transfers, and HOME joint ranges against that qualification. An absent qualification or out-of-range route keeps physical admission closed. Resume also requires evidence for that mounting.
+    For external Scan, check the on-disk primary and compare the regenerated native contacts with the saved motion at Sampling, including cell order and exclusions. Only BlankHoles is eligible. Start and Resume require the verified STEP digest and native revision, the same measured instance, mounting and probe setup, three G2 passes at 1 mm/s and the current applied EG22 G2 radius. The sampled commands must fit the controller arrays. The operator reviews tool and fixture clearance for the mounted route, including Search overtravel, face transfers and travel to and from HOME.
     Installing a scan table grants no correction permission. ControlIO requires the admitted job ID and
     acknowledged program 2. Passive STOP freezes commanded progress and remaining settle entries.
     Acknowledged Resume restarts the remaining distance from zero speed on the same touch and execution. Abort or invalidation revokes permission
@@ -614,18 +618,18 @@ Apply Geometry and scene to numerical changes.
     Start requires step IDLE, X1.0 and X1.7 on and X1.6 off. DeviceRunner::dataUpdated delivers the
     matched PLC reply and fresh I/O. After observing the requested program's non-idle start sequence,
     grant correction permission only with the reply accepted, APPL_RUN on, PGNO_REQ off and execution
-    running or interrupted. Passive STOP holds the stream position. Unrequested continuation fails the attempt.
+    running with X1.2 on and X1.3 off. For probes, X1.3 on or X1.4 off holds the stream position even at takeover. Repeated stops keep the hold. Chamfer fails on either stop. Unrequested continuation fails the attempt.
     The recorder receives first-contact joint angles in order. Missing, restarted, skipped or non-finite
-    detections fail acquisition. Program 1 terminal success requires a subsequent fresh frame with no
-    pending command, running phase, Finished, PRO_ACT and PGNO_REQ on, APPL_RUN off, step IDLE and IN_HOME.
-    Both probe programs require the PLC's fresh X1.1 low/high latch for the original selected program, X1.1 high and PLC handover to ready. Resume preserves that identity and evidence. A failed session retains ownership while the PLC inhibit is latched. Record the terminal PLC evidence before recovery can change it.
+    detections fail acquisition. Terminal success for programs 1–3 requires a subsequent fresh frame with no
+    pending command, running phase, Finished, PRO_ACT and PGNO_REQ on, APPL_RUN off, step IDLE, IN_HOME, X1.2 on and X1.3 off. With APPL_RUN low, wait for PGNO_REQ and Finished only if all other handover checks pass. Recheck them at PGNO_REQ.
+    All three programs require the PC to observe X1.1 low during the acknowledged application, then high and still high at CELL handover. Resume reports program 0 and retains the original probe identity and observations locally. Freeze terminal evidence before recovery.
     A failed start, disconnect, invalidation or leaving AUT EXT revokes permission and requests final capture.
     A failed attempt holds its job until capture closure and the same idle recovery conditions as Scan.
     Every released job requires fresh Sampling. resumeCalibration sends PLC
-    resumeRobot only when canResumeCalibration holds (program interrupted, step IDLE, X1.0, X1.6 on,
+    resumeRobot only when canResumeCalibration holds (program interrupted, step IDLE, X1.0, X1.2, X1.6 on,
     X1.4 and X1.3 off). After a Passive STOP the operator acknowledges the message on the smartPAD
     before Resume. An observed resume sequence returning to IDLE without success keeps the same run
-    and shows its error. With X1.2 off, calibrationInterruption directs the operator to T1.
+    and shows its error. Only a matched Resume, non-idle step and RESUMED with running feedback and X1.3 clear restore motion. From takeover, loss of X1.2 or unexplained APPL_RUN loss fails the attempt and requires T1 recovery.
     Leaving AUT EXT closes the session. When detections exist, the recorder retains `touches.csv`
     even on failure. A final capture matching both the job ID and execution UUID seals touch admission
     after earlier queued detections. With current sampled sources and all expected finite, ordered detections, fitProbeCalibration

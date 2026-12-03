@@ -70,9 +70,6 @@ public:
   };
   Q_ENUM(VAR_TYPE)
 
-  // RobotIo motion ownership in the matched version-2 PLC project.
-  enum MotionState { Locked, Ready, Owned, ResumeQualified, Tripped };
-
   enum CHG_TYPE : quint8 { // D
     IOs        = 0xD0  // IO bytes and the start-sequence step/program/result
   };
@@ -125,7 +122,7 @@ private:
   static QVariantMap ioState(const QByteArray& bytes);
 
   static constexpr quint16 MAGIC = 0xAA55;
-  static constexpr quint8  VER   = 0x03;
+  static constexpr quint8  VER   = 0x01;
   static constexpr int HEADER_SIZE = 6; // bytes actually written
 
 };

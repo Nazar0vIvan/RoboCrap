@@ -242,7 +242,8 @@ QString ChamferPath::initializeStraight()
   if (!rigid(straight.modelInBase) || !rigid(m_parameters.erInFlange) || !rigid(m_parameters.tcpInEr))
     return QStringLiteral("Invalid workpiece, spindle ER or TCP transform.");
   const V3d tangent = delta / m_edgeLength;
-  if (!positiveFinite(m_parameters.chamferSize)) return QStringLiteral("The chamfer setback must be positive and finite.");
+  if (!std::isfinite(m_parameters.chamferSize) || m_parameters.chamferSize < 0.0)
+    return QStringLiteral("Chamfer size must be finite and nonnegative.");
   const auto section = straight.section(m_parameters.chamferSize);
   if (!section) return QStringLiteral("Cannot construct a symmetric 45-degree chamfer on these incident faces.");
   const auto rotation = straight.modelInBase.topLeftCorner<3, 3>();
