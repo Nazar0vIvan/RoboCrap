@@ -252,11 +252,13 @@ void PlcDevice::sendNext()
     }
 
     m_nextTid = tid;
-    const QByteArray data = built.data.toByteArray();
-    const qint64 count = m_sock->write(swapBytes(data));
+    const QByteArray data = swapBytes(built.data.toByteArray());
+    m_submittedNs = recordClockNs();
+    const qint64 count = m_sock->write(data);
     if (count != data.size()) {
       qInfo().noquote() << "[ERROR]" << objectName() + ":"
-          << QString("Incomplete PLC write: %1 of %2 bytes queued").arg(count).arg(data.size());
+          << QString("Incomplete PLC write: %1 of %2 bytes queued").arg(count).arg(data.size())
+          << "submit ns" << m_submittedNs << "tid" << int(tid) << "cmd" << msg.value("cmd").toUInt();
       // A partially queued frame cannot safely be followed by another request. The RST close
       // clears the pending replies, and onStateChanged clears the queue, which ends this loop.
       publishProgramReply(msg, count > 0 ? QVariant{} : QVariant(false));
@@ -264,14 +266,11 @@ void PlcDevice::sendNext()
       else if (msg.value("cmd").toUInt() == PlcMessageManager::SNAPSHOT) snapshotFailed();
       continue;
     }
-
-    // SNAPSHOT is the 2 s heartbeat: logging it would flood the console.
-    if (msg.value("cmd").toUInt() != PlcMessageManager::SNAPSHOT) {
-      qInfo().noquote() << "[WRITE]" << objectName() + ":"
-          << QString("TX: %1 (%2 bytes)").arg(QString(data.toHex(' ').toUpper())).arg(count);
-    }
     m_pend.insert(tid, msg);
     m_replyTimer->start();
+    qInfo().noquote() << "[WRITE]" << objectName() + ":" << "submit ns" << m_submittedNs
+        << "tid" << int(tid) << "cmd" << msg.value("cmd").toUInt() << "acceptedBytes" << count
+        << "bytesToWrite" << m_sock->bytesToWrite() << "wireHex" << data.toHex();
   }
   if (!m_drain.second.isNull() && m_pend.isEmpty() && m_queue.isEmpty()) {
 		if (m_drain.second == m_executionId && m_drain.first == m_jobId) m_executionId = QUuid{};
@@ -293,8 +292,12 @@ void PlcDevice::abortRobot(const QVariantMap& args)
 
 void PlcDevice::onReplyTimeout()
 {
+  const qint64 now = recordClockNs();
   qInfo().noquote() << "[ERROR]" << objectName() + ":"
-      << QString("PLC reply timeout for transaction %1").arg(static_cast<uint>(m_nextTid));
+      << "PLC reply timeout for transaction" << int(m_nextTid) << "ns" << now
+      << "elapsedUs" << (now - m_submittedNs) / 1000 << "cmd" << m_pend.value(m_nextTid).value("cmd").toUInt()
+      << "bytesToWrite" << m_sock->bytesToWrite() << "bytesAvailable" << m_sock->bytesAvailable()
+      << "bufferedBytes" << m_rx.size();
   recordIo(QString("reply timeout %1").arg(static_cast<uint>(m_nextTid)));
   const auto request = m_pend.take(m_nextTid);
   publishProgramReply(request, {});
@@ -304,6 +307,8 @@ void PlcDevice::onReplyTimeout()
 
 void PlcDevice::snapshotFailed()
 {
+  qInfo().noquote() << "[INFO]" << objectName() + ":" << "SNAPSHOT ns" << recordClockNs()
+      << "failedTid" << int(m_nextTid) << (m_snapshotRetry ? "retry exhausted, disconnect" : "queue retry");
   m_logged.remove("plcCommandStamp");
   emit stateReady({{"plcIoCurrent", false}});
   if (m_snapshotRetry) {
@@ -413,6 +418,10 @@ void PlcDevice::onReadyRead()
 
 void PlcDevice::processIncoming(const QByteArray& bytes)
 {
+  const qint64 receivedNs = recordClockNs();
+  qInfo().noquote() << "[READ]" << objectName() + ":" << "chunk ns" << receivedNs
+      << "bytes" << bytes.size() << "bufferedBefore" << m_rx.size()
+      << "prefixHex" << bytes.left(PlcMessageManager::RESP_SIZE).toHex();
   m_rx.append(bytes);
 
   while (m_rx.size() >= PlcMessageManager::RESP_SIZE) {
@@ -423,7 +432,8 @@ void PlcDevice::processIncoming(const QByteArray& bytes)
     const PlcMessageManager::ParseResult parsed = m_mgr.parseMessage(frame);
 
     if (!parsed.ok()) {
-      qInfo().noquote() << "[ERROR]" << objectName() + ":" << "READ ERROR: " + QString::number(parsed.error);
+      qInfo().noquote() << "[ERROR]" << objectName() + ":" << "READ ERROR" << int(parsed.error)
+          << "chunkNs" << receivedNs << "frameHex" << frame.toHex();
       recordIo(QString("read error %1 frame %2")
                    .arg(static_cast<int>(parsed.error)).arg(QString(frame.toHex(' ').toUpper())));
       continue;
@@ -432,8 +442,14 @@ void PlcDevice::processIncoming(const QByteArray& bytes)
     const QVariantMap data = parsed.data.toMap();
 
     if (data.contains("tid")) {
-      if (!matchResponse(data)) {
-        qInfo().noquote() << "[ERROR]" << objectName() + ":" << "Unmatched PLC response for transaction " + data.value("tid").toString();
+      const int pendingTid = m_pend.isEmpty() ? -1 : int(m_nextTid);
+      const int tid = data.value("tid").toInt();
+      const qint64 elapsedUs = tid == pendingTid ? (receivedNs - m_submittedNs) / 1000 : -1;
+      const bool matched = matchResponse(data);
+      qInfo().noquote() << (matched ? "[READ]" : "[ERROR]") << objectName() + ":" << "reply chunkNs" << receivedNs
+          << "type" << data.value("type").toUInt() << "cmd" << data.value("cmd").toUInt() << "tid" << tid
+          << "pendingTid" << pendingTid << "matched" << matched << "elapsedUs" << elapsedUs;
+      if (!matched) {
         recordIo("unmatched reply " + data.value("tid").toString());
         continue;
       }
@@ -450,7 +466,12 @@ void PlcDevice::processIncoming(const QByteArray& bytes)
       continue;
     }
 
-    if (!data.contains("tid")) publishData(data);
+    if (!data.contains("tid")) {
+      qInfo().noquote() << "[READ]" << objectName() + ":" << "change chunkNs" << receivedNs
+          << "type" << data.value("type").toUInt() << "chg" << data.value("chg").toUInt()
+          << "headerTid" << int(quint8(frame.at(4))) << "unsolicited";
+      publishData(data);
+    }
   }
 
   sendNext();

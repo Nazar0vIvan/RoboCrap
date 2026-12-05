@@ -1,0 +1,24 @@
+&ACCESS RV
+&PARAM EDITMASK = *
+&PARAM TEMPLATE = C:\KRC\Roboter\Template\vorgabe
+DEF JOB_IO_STATUS(LabelMsg:IN,IoState:IN,WithHits:IN)
+   DECL KrlMsg_T LabelMsg, Report
+   DECL STATE_T IoState, FormatState
+   DECL BOOL WithHits
+   DECL INT Offset
+
+   Offset=0
+   Report.Msg_txt[]=" "
+   SWRITE(Report.Msg_txt[],FormatState,Offset,"%s RET1=%d",LabelMsg.Msg_txt[],IoState.RET1)
+   IF IoState.RET1<>#DATA_OK THEN
+      SWRITE(Report.Msg_txt[],FormatState,Offset," MSG_NO=%d",IoState.MSG_NO)
+   ENDIF
+   IF WithHits THEN
+      IF VARSTATE("IOSTATE.HITS")==#INITIALIZED THEN
+         SWRITE(Report.Msg_txt[],FormatState,Offset," HITS=%d",IoState.HITS)
+      ELSE
+         SWRITE(Report.Msg_txt[],FormatState,Offset,"%s"," HITS unavailable")
+      ENDIF
+   ENDIF
+   JOB_NOTIFY(Report,0,0)
+END

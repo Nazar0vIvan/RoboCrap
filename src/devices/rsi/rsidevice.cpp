@@ -285,8 +285,7 @@ void RsiDevice::permitMotion(const ProbeAttempt& attempt, bool paused)
 {
   if (m_scanAccess == ScanAccess::LegacyTest || m_scanAccess == ScanAccess::Revoked) return;
   if (!m_attempt.executionId.isNull() && attempt.executionId != m_attempt.executionId) return;
-  const bool invalidChamfer = m_attempt.kind == SessionKind::Chamfer && (paused || !(attempt.spinUpSeconds > 0.0)
-      || !std::isfinite(attempt.spinUpSeconds) || attempt.spinUpSeconds > 86400.0);
+  const bool invalidChamfer = m_attempt.kind == SessionKind::Chamfer && paused;
   if (invalidChamfer || (m_attempt.kind == SessionKind::Chamfer && m_attempt.executionId.isNull())
       || attempt.kind != m_attempt.kind || attempt.jobId.isEmpty() || attempt.jobId != m_attempt.jobId || attempt.executionId.isNull()
       || !m_sock || m_sock->state() != QAbstractSocket::BoundState) {
@@ -556,7 +555,7 @@ void RsiDevice::onCaptureTimer()
 
 const char* machiningRunPhaseName(MachiningRunPhase phase)
 {
-  static constexpr const char* names[] = {"approach", "waiting for spindle ON", "spin-up", "cutting",
+  static constexpr const char* names[] = {"approach", "waiting for spindle ON", "cutting",
       "waiting for spindle OFF", "sending Result", "waiting for Result echo", "stopping RSI", "waiting for HOME"};
   return names[static_cast<int>(phase)];
 }
@@ -586,7 +585,7 @@ void RsiDevice::confirmSpindle(const QVariantMap& confirmation)
     failChamfer(tr("Unexpected or expired spindle confirmation."));
     return;
   }
-  if (on) setMachiningRunPhase(MachiningRunPhase::SpinUp, now + qint64(std::ceil(m_attempt.spinUpSeconds * 1e9)));
+  if (on) setMachiningRunPhase(MachiningRunPhase::Cutting);
   else setMachiningRunPhase(MachiningRunPhase::SendingResult, now + EchoTimeoutNs);
 }
 
@@ -603,7 +602,7 @@ RsiDevice::Reply RsiDevice::chamferReply(const Request& request)
   }
   if (m_chamferPhase == MachiningRunPhase::Retreat && !request.start) return reply;
   if (!request.start || m_chamferPhase == MachiningRunPhase::Retreat
-      || (m_phaseDeadlineNs >= 0 && now >= m_phaseDeadlineNs && m_chamferPhase != MachiningRunPhase::SpinUp)
+      || (m_phaseDeadlineNs >= 0 && now >= m_phaseDeadlineNs)
       || (m_chamferPhase < MachiningRunPhase::WaitingEcho && request.result != 0)
       || (m_chamferPhase == MachiningRunPhase::Stopping && request.result != 1)
       || (request.result != 0 && request.result != 1)) {
@@ -614,8 +613,6 @@ RsiDevice::Reply RsiDevice::chamferReply(const Request& request)
   if (m_chamferPhase == MachiningRunPhase::Approach) {
     setState(RunState::Streaming);
     setMachiningRunPhase(MachiningRunPhase::WaitingOn, now + SpindleCommandNs);
-  } else if (m_chamferPhase == MachiningRunPhase::SpinUp && now >= m_phaseDeadlineNs) {
-    setMachiningRunPhase(MachiningRunPhase::Cutting);
   }
   if (m_chamferPhase == MachiningRunPhase::Cutting) reply.correction = m_streams.constFirst().at(m_index);
   if (m_chamferPhase == MachiningRunPhase::WaitingEcho && request.result == 1)

@@ -207,18 +207,29 @@ QVector<ProbeMotionStep> probeMotionSteps(const ProbeTouchPlan& plan)
   QVector<ProbeMotionStep> steps;
   for (int index = 0; index < plan.passes.size(); ++index) {
     const ProbeTouchPass& pass = plan.passes[index];
+    const auto* previous = index > 0 ? &plan.passes[index - 1] : nullptr;
     const M4d& first = pass.touches.front().start;
     const auto transfer = pass.face == ProbeFace::Sphere ? ProbeRsiStepKind::Circ : ProbeRsiStepKind::Lin;
-    if (index == 0 || pass.group != plan.passes[index - 1].group || pass.face != plan.passes[index - 1].face
-        || pass.sourceFace != plan.passes[index - 1].sourceFace) {
-      if (index > 0)
-        steps.append(ProbeMotionStep{{index - 1, 0, ProbeSegment::Retreat}, ProbeRsiStepKind::Lin,
-                                     plan.passes[index - 1].exit});
-      const auto toEntry = index > 0 && pass.face == ProbeFace::Refine
+    if (!previous || pass.group != previous->group || pass.face != previous->face || pass.sourceFace != previous->sourceFace) {
+      if (previous)
+        steps.append(ProbeMotionStep{{index - 1, 0, ProbeSegment::Retreat}, ProbeRsiStepKind::Lin, previous->exit});
+      const auto toEntry = previous && pass.face == ProbeFace::Refine
           ? ProbeRsiStepKind::Lin : ProbeRsiStepKind::Ptp;
-      steps.append(ProbeMotionStep{{index, 0, ProbeSegment::ToEntry}, toEntry, pass.entry});
+      const ProbeMotionPhase entryPhase{index, 0, ProbeSegment::ToEntry};
+      const bool betweenRefineFaces = previous && pass.face == ProbeFace::Refine
+          && previous->face == pass.face && previous->group == pass.group;
+      if (betweenRefineFaces) {
+        const V3d& normal = previous->touches.back().normal;
+        const V3d entryToExit = (previous->exit - pass.entry).topRightCorner<3, 1>();
+        M4d intermediate = pass.entry;
+        intermediate.topRightCorner<3, 1>() += normal * normal.dot(entryToExit);
+        if (!samePose(previous->exit, intermediate) && !samePose(intermediate, pass.entry))
+          steps.append(ProbeMotionStep{entryPhase, ProbeRsiStepKind::Lin, intermediate});
+      }
+      if (!betweenRefineFaces || !samePose(steps.constLast().target, pass.entry))
+        steps.append(ProbeMotionStep{entryPhase, toEntry, pass.entry});
       steps.append(ProbeMotionStep{{index, 0, ProbeSegment::Descend}, ProbeRsiStepKind::Lin, first});
-    } else if (first != plan.passes[index - 1].touches.back().start) {
+    } else if (first != previous->touches.back().start) {
       steps.append(ProbeMotionStep{{index, 1, ProbeSegment::Transfer}, transfer, first});
     }
     int number = 0;

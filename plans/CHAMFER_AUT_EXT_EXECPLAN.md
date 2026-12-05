@@ -25,7 +25,7 @@ Maintain this living ExecPlan under `PLANS.md` and `AGENTS.md`. Paths start at t
 - [ ] M5. Generate, preview and sample one straight External edge on the measured Precise placement. Confirm publication and installation.
 - [x] 2026-12-02. M6 protocol change. Confirm both spindle commands from matched WRITE_IO replies.
 - [x] 2026-12-03. M6 software implemented and statically reviewed. Spindle timing is independent of the workpiece and job digests.
-- [ ] M6. Establish the spindle delay before Sampling, resolve the commissioning issues below, run the reviewed cycle and inspect the edge.
+- [ ] M6. Verify that the selected Lead-in provides enough acceleration time before first possible material contact, resolve the commissioning issues below, run the reviewed cycle and inspect the edge.
 
 ## Surprises & Discoveries
 
@@ -40,7 +40,7 @@ Extract the entire archived `isp/RoboCrapPLC/` into a separate directory. From t
 
 `FB_RunWriteIo` and `FB_WriteModuleIoMask` return the applied image. For module 2, AND 254 clears bit 0 and OR 1 sets it for ON. OR 0 leaves it cleared for OFF. The other seven bits survive. `FB_IOMonitor` can suppress the corresponding change event. In the archived baseline, `Programs/onLostConnection/LD-Networks.txt` calls `FB_RunShutdown`, which leaves the spindle output unchanged.
 
-The supplied `settings/chamfer_execution.json` contains only `spin_up_s` at zero. Sampling can still archive and install an eligible External job, but Start remains disabled until the operator records the established delay for the installed spindle and repeats Sampling.
+In the 2026-12-03 implementation the supplied spindle delay was zero. Sampling could archive and install an eligible External job, but Start required a positive delay and fresh Sampling.
 
 ## Decision Log
 
@@ -136,24 +136,24 @@ Keep the workpiece fixed when changing to the spindle. Verify the cutter, tool c
 ### M6. Run program 3 once
 
 
-**Software review, 2026-12-03.** In `src/application/scene/scenemachiningpreparation.cpp:42–47`, `commissionedSpinUp()` takes no job argument and returns seconds by value. It reuses `ProbeSettingsIo::positiveNumber()` and retains the RSI limit of 86,400 s. An unreadable file or a missing, nonnumeric, nonfinite or out-of-range delay yields zero. No state, output parameter or public API changed.
+**Historical software review, 2026-12-03 (before the Lead-in change).** In `src/application/scene/scenemachiningpreparation.cpp:42–47`, `commissionedSpinUp()` takes no job argument and returns seconds by value. It reuses `ProbeSettingsIo::positiveNumber()` and retains the RSI limit of 86,400 s. An unreadable file or a missing, nonnumeric, nonfinite or out-of-range delay yields zero. No state, output parameter or public API changed.
 
 Eligible External Sampling records the delay before archiving (line 677). Start rejects a nonpositive sample (lines 329–330). After capture arming, dispatch checks the installed job, current source and live file digest, then rereads the delay (lines 334–368). A mismatch prevents `RUN_PROG` and requires fresh Sampling. Both digests remain in the job (lines 580–584). Physical/nonblank lines fell from 980/913 to 976/909 in one C++ file and from 6/6 to 3/3 in one JSON setting file. Four Markdown files grew from 1,307/1,148 to 1,313/1,152 to record acceptance and review. No QML, build inputs, tooling or assets changed. Ordinary polling continues independently of spindle confirmation.
 
 1. With Y2.0 off, arm capture for the installed job and issue `RUN_PROG` with program 3. CELL selects PGNO 2. KRL moves through PsIn to LeadStart with the spindle off.
-2. At the first matching Start-high request with Result 0, send `WRITE_IO` for Y module 2, bit 0 ON. Preserve all other bits. Match the transaction, device, module, returned bit and active attempt. From confirmed ON, wait the established spin-up time. Reply with zero corrections without advancing the stream during both waits.
-3. Execute the sampled Lead-in, straight cut and Lead-out in order, including the saved settling entries. Advance the cursor once per successful, timely stream reply.
+2. At the first matching Start-high request with Result 0, send `WRITE_IO` for Y module 2, bit 0 ON. Preserve all other bits. Match the transaction, device, module, returned bit and active attempt. Reply with zero corrections and keep the cursor at zero while waiting for matched ON confirmation.
+3. Send entry zero on the first eligible RSI request after confirmation. Execute the sampled Lead-in, straight cut and Lead-out in order, including the saved settling entries. Advance the cursor once per successful, timely stream reply.
 4. After the final entry at LeadEnd, send the same masked `WRITE_IO` for OFF. Hold zero corrections and Result 0 until the matching reply confirms bit 0 low. Then send Result 1, wait for its fresh echo and issue the Stop edge. KRL clears Start, ends RSI, retreats to PsOut and returns HOME.
 5. Require normal RSI exit, confirmed OFF, fresh X1.1 and CELL handover at HOME. Drain both PLC and RSI captures. `src/application/records/sessionrecorder.cpp` checks the complete ordered stream before sealing the execution.
 
-**Acceptance.** In an authorized non-cutting check, observe the command order, elapsed spin-up and unchanged cursor during waits. Check that the PC sees terminal Start low before RSI packets cease. A missing ON confirmation must prevent Lead-in. A missing OFF confirmation must withhold Result 1. Before machining, run the M5 zero-setback job as a separately authorized positioning trial in AUT EXT. Program 3 still commands the spindle ON. Zero setback provides no clearance and does not guarantee zero material removal. Check cutter alignment along the original edge and inspect the edge for unintended cutting. Proceed only after the trial passes. Repeat M5 with the required positive setback and confirm the newly installed job ID. Run M6 on one authorized edge and record the inspected dimensions against the agreed requirement. Y2.0 reports the spindle command only. It measures neither speed nor standstill.
+**Acceptance.** In an authorized non-cutting check, verify that the cursor stays at zero until ON confirmation and the first eligible RSI request then sends entry zero. Verify that the time from the start of Lead-in to first possible cutter contact covers the measured time to operating speed. Check that the PC sees terminal Start low before RSI packets cease. A missing ON confirmation must prevent Lead-in. A missing OFF confirmation must withhold Result 1. Before machining, run the M5 zero-setback job as a separately authorized positioning trial in AUT EXT. Program 3 still commands the spindle ON. Zero setback provides no clearance and does not guarantee zero material removal. Check cutter alignment along the original edge and inspect the edge for unintended cutting. Proceed only after the trial passes. Repeat M5 with the required positive setback and confirm the newly installed job ID. Run M6 on one authorized edge and record the inspected dimensions against the agreed requirement. Y2.0 reports the spindle command only. It measures neither speed nor standstill.
 
 ## Open commissioning issues and recovery
 
 
 **ROBOT_ABORT cannot stop an executing program.** In the pre-M2 `FB_RunSetVar`, `ROBOT_ABORT` cancels a pending start sequence and returns `NOT_ALLOWED` when the sequence is idle. The sequence can already be idle while KRL is moving. PC Stop and RSI Stop cannot be assumed to halt approach or retreat, including after Result 1 has reached KRL. Keep this limitation visible to the operator. No replacement stop architecture is planned.
 
-M6 requires installed evidence that the F1 shutdown holds Y2.0 OFF throughout disconnect and that a pending ON cannot execute on reconnect. Check spindle standstill separately. The archived baseline lacks this shutdown. Before motion, verify the existing cell stop and spindle shutdown procedures with the operator, including loss of PC communication. Confirm installed AUT EXT wiring, exclusive X1.1 use, the spindle delay and route clearance. Leave the trial pending if safe stopping or spindle shutdown is unresolved.
+M6 requires installed evidence that the F1 shutdown holds Y2.0 OFF throughout disconnect and that a pending ON cannot execute on reconnect. Check spindle standstill separately. The archived baseline lacks this shutdown. Before motion, verify the existing cell stop and spindle shutdown procedures with the operator, including loss of PC communication. Confirm installed AUT EXT wiring, exclusive X1.1 use, the available acceleration time during Lead-in and route clearance. Leave the trial pending if safe stopping or spindle shutdown is unresolved.
 
 **E-STOP during Chamfer.** Program 3 uses the existing [Calibration/Scan PLC feedback and T1 recovery procedure](../docs/hardware_context/HARDWARE_SETUP.md#L138-L154) and adds a spindle OFF request. An E-STOP drops `$PERI_RDY` (X1.2). If `APPL_RUN` (X1.6) falls, the PLC refuses Resume. After releasing the E-STOP and verifying the robot and spindle state, switch to T1, acknowledge the message on the smartPAD and complete the CELL BCO run to HOME. Return to AUT EXT with `$IN_HOME` ON and `APPL_RUN` OFF before starting a new attempt.
 
@@ -162,6 +162,10 @@ M6 requires installed evidence that the F1 shutdown holds Y2.0 OFF throughout di
 **M2/M6 failure and recovery.** Fresh Start may prepare the drives. From application takeover, drive loss or unexplained APPL_RUN loss ends the attempt and requires T1 recovery as above. Drive loss alone does not identify an E-STOP. Leaving AUT EXT or the first stale SNAPSHOT before confirmed completion fails all three programs. A successful retry restores feedback for recovery only. Chamfer also fails on `$STOPMESS` high or `$PRO_ACT` low. These conditions take priority over completion. For active Chamfer with the PLC connected, `ProbeRun::fail()` invokes `PlcDevice::abortRobot()`, which discards unsent commands including spindle ON and queues a masked `WRITE_IO` for Y2.0 OFF before `ROBOT_ABORT`. An in-flight write must finish first. Even a confirmed Y2.0 OFF does not establish spindle standstill.
 
 On failure, revoke the PC stream and report unconfirmed OFF or unknown motion explicitly. Preserve the failed attempt and recovery marker. Reconcile the actual robot and spindle state before release. Retry an archive write from captured data without repeating the cut. Preserve the working native project, settings and historical records for recovery.
+
+**Release job after interruption or restart.** A Chamfer attempt opened in this process must finish capture and receive the PLC and RSI acquisition acknowledgements for its execution UUID. After restart, the marker identifies the Chamfer by operation, sampled job ID and execution UUID. Both paths retain ownership until the operator chooses Release job. Release requires no pending command, connected and current PLC feedback, idle PLC sequence and connected idle RSI, program state neither Running nor Interrupted, AUT EXT and IN_HOME high, and APPL_RUN and Y2.0 low. PRO_ACT, PGNO_REQ and PERI_RDY may each be high or low. Check physical spindle standstill separately.
+
+The status shows the current blocker. When eligible it reads “Previous machining job awaits release. Press Release job.” The action rechecks eligibility, removes the marker and retires the prepared job. The next Start requires fresh RSI Sampling. Release preserves the recorded completion evidence and spindle acknowledgements.
 
 ## Concrete steps and evidence
 
@@ -178,7 +182,7 @@ For a separately authorized build, verify the source root, compiler and Qt paths
 
 After an authorized launch, verify disconnected Start refusal and the existing Stop/Release controls for the active attempt. Compilation, launch, deployment, live I/O and motion each require applicable authorization. The plan grants none.
 
-Keep sampled and executed folders distinct. Record the installed versions, workpiece and edge, job and execution IDs, Scan fit and Reassign, spindle setting and inspection result. For the cut retain `session.json`, `machining_completion.json`, `plc.csv`, `rsi.csv` and `rsi_timing.csv` with the sampled plan and shared-file digest. Missing evidence leaves the corresponding acceptance item open.
+Keep sampled and executed folders distinct. Record the installed versions, workpiece and edge, job and execution IDs, Scan fit and Reassign, measured spindle acceleration time, selected Lead-in parameters and inspection result. For the cut retain `session.json`, `machining_completion.json`, `plc.csv`, `rsi.csv` and `rsi_timing.csv` with the sampled plan and shared-file digest. Missing evidence leaves the corresponding acceptance item open.
 
 Revision 2026-12-02. Replaced the previous PLC implementation and qualification requirements throughout with the snapshot protocol and one BlankHoles trial. The existing commands cover program selection and spindle control. The current controller interfaces and fresh completion evidence remain in scope.
 
@@ -189,3 +193,7 @@ Revision 2026-12-03. Recorded M2 offline acceptance and M3 source compatibility.
 Revision 2026-12-03. Recorded M4 offline acceptance and removed the M6 workpiece and digest settings because the sampled job already binds the source and live bytes. The spindle delay remains unset.
 
 Revision 2026-12-03. F1–F3 retain version 1 and normal drive preparation while preventing stale spindle requests and rejecting observed interruptions at handover. Earlier offline acceptance predates these corrections.
+
+Revision 2026-12-04. M6 uses Lead-in for spindle acceleration. The matched ON reply clears the transition deadline and permits entry zero on the next eligible RSI request. Static review traced the three-field attempt from `sessionrecorder.cpp:57`, the eight phase names in `rsidevice.cpp:556`, and the timely-write cursor advance at line 429. Physical/nonblank lines across four C++ files fell from 2,199/2,041 to 2,181/2,024. The removed JSON setting occupied 3/3 lines. Six Markdown files changed from 1,949/1,580 to 1,951/1,581 to record this decision and update the operating instructions.
+
+Revision 2026-12-05. Release now uses current PLC and RSI feedback because a restart marker carries no spindle acknowledgement and a failed attempt retains its original completion evidence. Static review traced marker restoration and capture closure to the shared blocker in `proberun.cpp:425`, the existing Release job caller in `Main.qml:587` and cleanup in `scenemachiningpreparation.cpp:954`. Capture closure and late drains now update availability without waiting for another PLC frame. The specific blocker messages and notifications increased five C++ files from 1,991/1,835 to 2,014/1,858 physical/nonblank lines. The two recovery documents changed from 986/878 to 993/882.

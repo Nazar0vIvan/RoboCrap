@@ -123,7 +123,7 @@
         {
             "coordinateConvention": "workpiece-metric-grid-v1",
             "id": "3a938711-76d2-463a-a866-dde60e89a3b2",
-            "includedCount": 26,
+            "includedCount": 20,
             "method": "byThreePlanes",
             "modelInBase": [
                 [
@@ -163,7 +163,7 @@
                     ],
                     "countsUV": [
                         3,
-                        3
+                        4
                     ],
                     "faceIndex": 9,
                     "includedCount": 9,
@@ -176,10 +176,22 @@
                     "reversed": false,
                     "role": "XPlane",
                     "skippedUV": [
+                        [
+                            3,
+                            4
+                        ],
+                        [
+                            2,
+                            4
+                        ],
+                        [
+                            1,
+                            4
+                        ]
                     ],
                     "spacingMmUV": [
                         8.666,
-                        24.75
+                        16.5
                     ]
                 },
                 {
@@ -188,11 +200,11 @@
                         false
                     ],
                     "countsUV": [
-                        3,
-                        4
+                        4,
+                        7
                     ],
                     "faceIndex": 1,
-                    "includedCount": 8,
+                    "includedCount": 5,
                     "marginsMmLeftTopBottomRight": [
                         0,
                         0,
@@ -203,25 +215,101 @@
                     "role": "YPlane",
                     "skippedUV": [
                         [
-                            2,
+                            4,
+                            1
+                        ],
+                        [
+                            3,
+                            1
+                        ],
+                        [
+                            4,
                             4
                         ],
                         [
+                            4,
+                            5
+                        ],
+                        [
+                            3,
+                            5
+                        ],
+                        [
                             2,
-                            1
+                            5
+                        ],
+                        [
+                            1,
+                            5
+                        ],
+                        [
+                            1,
+                            4
+                        ],
+                        [
+                            4,
+                            6
+                        ],
+                        [
+                            1,
+                            6
+                        ],
+                        [
+                            1,
+                            7
+                        ],
+                        [
+                            2,
+                            7
+                        ],
+                        [
+                            3,
+                            7
+                        ],
+                        [
+                            4,
+                            7
+                        ],
+                        [
+                            4,
+                            2
+                        ],
+                        [
+                            4,
+                            3
+                        ],
+                        [
+                            3,
+                            3
+                        ],
+                        [
+                            2,
+                            4
                         ],
                         [
                             3,
                             4
                         ],
                         [
-                            1,
-                            4
+                            3,
+                            6
+                        ],
+                        [
+                            2,
+                            6
+                        ],
+                        [
+                            3,
+                            2
+                        ],
+                        [
+                            2,
+                            2
                         ]
                     ],
                     "spacingMmUV": [
-                        9,
-                        26
+                        8,
+                        13.5
                     ]
                 },
                 {
@@ -234,7 +322,7 @@
                         4
                     ],
                     "faceIndex": 10,
-                    "includedCount": 9,
+                    "includedCount": 6,
                     "marginsMmLeftTopBottomRight": [
                         0,
                         0,
@@ -255,6 +343,18 @@
                         [
                             1,
                             1
+                        ],
+                        [
+                            3,
+                            2
+                        ],
+                        [
+                            2,
+                            2
+                        ],
+                        [
+                            1,
+                            2
                         ]
                     ],
                     "spacingMmUV": [
@@ -263,7 +363,7 @@
                     ]
                 }
             ],
-            "revision": 2,
+            "revision": 7,
             "workpieceId": "39becfd0-9611-4138-a4db-a384e89b7134",
             "workpieceName": "BlankHoles",
             "workpieceSceneId": 2

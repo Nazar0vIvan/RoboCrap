@@ -99,7 +99,7 @@ DEFFCT BOOL READ_JOB()
       RETURN FALSE
    ENDIF
    CWRITE($FCT_CALL,State,Mode,"krl_fscanf",File,"%d",Version)
-   Ok=(State.RET1==#DATA_OK) AND (State.HITS==1) AND ((Version==2) OR (Version==3))
+   Ok=(State.RET1==#DATA_OK) AND ((Version==2) OR (Version==3))
    IF Ok THEN
       PsIn=READ_POS(File,Ok)
       LeadStart=READ_POS(File,Ok)
@@ -114,13 +114,13 @@ DEFFCT BOOL READ_JOB()
          PsOut.S=-1
          PsOut.T=-1
          CWRITE($FCT_CALL,State,Mode,"krl_fscanf",File,"%d;%d",PsOut.S,PsOut.T)
-         Ok=Ok AND (State.RET1==#DATA_OK) AND (State.HITS==2) AND (PsOut.S>=0) AND (PsOut.S<=7) AND (PsOut.T>=0) AND (PsOut.T<=63)
+         Ok=Ok AND (State.RET1==#DATA_OK) AND (PsOut.S>=0) AND (PsOut.S<=7) AND (PsOut.T>=0) AND (PsOut.T<=63)
       ENDIF
       ToolFrame=READ_FRAME(File,Ok)
       CWRITE($FCT_CALL,State,Mode,"krl_fscanf",File,"%f",TransferVelocity)
-      Ok=Ok AND (State.RET1==#DATA_OK) AND (State.HITS==1) AND (TransferVelocity>0.0) AND (TransferVelocity<=$VEL_MA.CP)
+      Ok=Ok AND (State.RET1==#DATA_OK) AND (TransferVelocity>0.0) AND (TransferVelocity<=$VEL_MA.CP)
       CWRITE($FCT_CALL,State,Mode,"krl_fscanf",File,"%f",TransferAcceleration)
-      Ok=Ok AND (State.RET1==#DATA_OK) AND (State.HITS==1) AND (TransferAcceleration>0.0) AND (TransferAcceleration<=$ACC_MA.CP)
+      Ok=Ok AND (State.RET1==#DATA_OK) AND (TransferAcceleration>0.0) AND (TransferAcceleration<=$ACC_MA.CP)
    ENDIF
    CWRITE($FCT_CALL,State,Mode,"krl_fclose",File)
    RETURN Ok AND (State.RET1==#DATA_OK)

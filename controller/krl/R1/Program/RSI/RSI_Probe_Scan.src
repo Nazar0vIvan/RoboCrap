@@ -3,7 +3,7 @@
 &PARAM TEMPLATE = C:\KRC\Roboter\Template\vorgabe
 DEF RSI_Probe_Scan( )
 DECL INT Step
-DECL INT SearchResult
+DECL INT SearchResult, RsiStatus
 DECL E6POS SearchStart
 
 $OUT[2]=FALSE
@@ -20,7 +20,9 @@ $OUT[2]=FALSE
 ;ENDFOLD (INI)
 
 $ADVANCE=0
-IF RSI_RESET()<>RSIOK THEN
+RsiStatus=RSI_RESET()
+IF RsiStatus<>RSIOK THEN
+   JOB_NOTIFY({KRLMSG_T: MSG_TXT[] "Scan RSI_RESET returned %1"},RsiStatus,0)
    RETURN
 ENDIF
 $SEN_PINT[1]=0
@@ -51,7 +53,9 @@ $ACC.CP=TransferAcceleration
 FOR Step=1 TO 6
    $ACC_AXIS[Step]=20
 ENDFOR
-IF RSI_CREATE("RSI_ProbeMotion.rsi")<>RSIOK THEN
+RsiStatus=RSI_CREATE("RSI_ProbeMotion.rsi")
+IF RsiStatus<>RSIOK THEN
+   JOB_NOTIFY({KRLMSG_T: MSG_TXT[] "Scan RSI_CREATE ProbeMotion returned %1"},RsiStatus,0)
    RETURN
 ENDIF
 
@@ -97,6 +101,8 @@ DEFFCT BOOL READ_JOB()
    DECL INT File, Version, Operation, Step, Kind, Offset, LineCodes
    DECL CHAR LineEnds[4], Tail
    DECL BOOL Ok
+   DECL KrlMsg_T Report
+   DECL STATE_T FormatState
 
    Mode=#SYNC
    File=0
@@ -108,28 +114,48 @@ DEFFCT BOOL READ_JOB()
    Offset=0
    CAST_TO(LineEnds[],Offset,LineCodes)
    IF NOT REMOUNT_SHARE() THEN
+      JOB_NOTIFY({KRLMSG_T: MSG_TXT[] "Scan READ_JOB remount failed"},0,0)
       RETURN FALSE
    ENDIF
    CWRITE($FCT_CALL,State,Mode,"krl_fopen","/RoboCrapJobs/shared_data.txt","r",File)
    IF State.RET1<>#DATA_OK THEN
+      JOB_IO_STATUS({KRLMSG_T: MSG_TXT[] "Scan fopen shared_data"},State,FALSE)
       RETURN FALSE
    ENDIF
 
    Version=0
    Operation=0
    CWRITE($FCT_CALL,State,Mode,"krl_fscanf",File,"%d;%d",Version,Operation)
-   Ok=(State.RET1==#DATA_OK) AND (State.HITS==2) AND (Version==4) AND (Operation==2)
+   Ok=(State.RET1==#DATA_OK) AND (Version==4) AND (Operation==2)
    IF NOT Ok THEN
+      JOB_IO_STATUS({KRLMSG_T: MSG_TXT[] "Scan header needs 4;2"},State,TRUE)
+      JOB_NOTIFY({KRLMSG_T: MSG_TXT[] "Scan header Version=%1 Operation=%2"},Version,Operation)
       CWRITE($FCT_CALL,State,Mode,"krl_fclose",File)
+      IF State.RET1<>#DATA_OK THEN
+         JOB_IO_STATUS({KRLMSG_T: MSG_TXT[] "Scan cleanup fclose"},State,FALSE)
+      ENDIF
       RETURN FALSE
    ENDIF
    ToolFrame=READ_FRAME(File,Ok)
+   IF NOT Ok THEN
+      JOB_NOTIFY({KRLMSG_T: MSG_TXT[] "Scan ToolFrame read failed"},0,0)
+   ENDIF
    CWRITE($FCT_CALL,State,Mode,"krl_fscanf",File,"%f",TransferVelocity)
-   Ok=Ok AND (State.RET1==#DATA_OK) AND (TransferVelocity>0) AND (TransferVelocity<=$VEL_MA.CP)
+   IF Ok THEN
+      Ok=SCAN_RATE_OK({KRLMSG_T: MSG_TXT[] "Scan velocity m/s"},State,TransferVelocity,$VEL_MA.CP)
+   ENDIF
    CWRITE($FCT_CALL,State,Mode,"krl_fscanf",File,"%f",TransferAcceleration)
-   Ok=Ok AND (State.RET1==#DATA_OK) AND (TransferAcceleration>0) AND (TransferAcceleration<=$ACC_MA.CP)
+   IF Ok THEN
+      Ok=SCAN_RATE_OK({KRLMSG_T: MSG_TXT[] "Scan acceleration m/s2"},State,TransferAcceleration,$ACC_MA.CP)
+   ENDIF
    CWRITE($FCT_CALL,State,Mode,"krl_fscanf",File,"%d",StepCount)
-   Ok=Ok AND (State.RET1==#DATA_OK) AND (StepCount>=6) AND (StepCount<=600)
+   IF Ok THEN
+      Ok=(State.RET1==#DATA_OK) AND (StepCount>=6) AND (StepCount<=600)
+      IF NOT Ok THEN
+         JOB_IO_STATUS({KRLMSG_T: MSG_TXT[] "Scan StepCount"},State,TRUE)
+         JOB_NOTIFY({KRLMSG_T: MSG_TXT[] "Scan StepCount=%1 requires 6..600"},StepCount,0)
+      ENDIF
+   ENDIF
    Step=1
    WHILE Ok AND (Step<=StepCount)
       ; Invalid defaults also reject an incomplete conversion.
@@ -138,11 +164,21 @@ DEFFCT BOOL READ_JOB()
       CWRITE($FCT_CALL,State,Mode,"krl_fscanf",File,"%d;%d",StepKind[Step],StepTouch[Step])
       Kind=StepKind[Step]
       Ok=(State.RET1==#DATA_OK) AND (Kind>=1) AND (Kind<=5)
+      IF NOT Ok THEN
+         JOB_IO_STATUS({KRLMSG_T: MSG_TXT[] "Scan command header"},State,TRUE)
+         JOB_NOTIFY({KRLMSG_T: MSG_TXT[] "Scan step %1 header kind=%2 requires 1..5"},Step,Kind)
+      ENDIF
       IF Ok AND (Kind==3) THEN
          StepAux[Step]=READ_POS(File,Ok)
+         IF NOT Ok THEN
+            JOB_NOTIFY({KRLMSG_T: MSG_TXT[] "Scan step %1 auxiliary pose read failed"},Step,0)
+         ENDIF
       ENDIF
       IF Ok AND (Kind<=3) THEN
          StepTarget[Step]=READ_POS(File,Ok)
+         IF NOT Ok THEN
+            JOB_NOTIFY({KRLMSG_T: MSG_TXT[] "Scan step %1 target pose read failed"},Step,0)
+         ENDIF
       ENDIF
       Step=Step+1
    ENDWHILE
@@ -157,11 +193,27 @@ DEFFCT BOOL READ_JOB()
       CWRITE($FCT_CALL,State,Mode,"krl_fgetc",File,Tail)
       IF State.RET1<>#DATA_OK THEN
          Ok=(State.MSG_NO==-4)
+         IF NOT Ok THEN
+            JOB_IO_STATUS({KRLMSG_T: MSG_TXT[] "Scan tail krl_fgetc"},State,FALSE)
+         ENDIF
          EXIT
       ENDIF
       Ok=(Tail==LineEnds[1]) OR (Tail==LineEnds[2])
+      IF NOT Ok THEN
+         Offset=0
+         Report.Msg_txt[]=" "
+         SWRITE(Report.Msg_txt[],FormatState,Offset,"Scan unexpected trailing character code %d",Tail)
+         JOB_NOTIFY(Report,0,0)
+      ENDIF
    ENDWHILE
    CWRITE($FCT_CALL,State,Mode,"krl_fclose",File)
+   IF State.RET1<>#DATA_OK THEN
+      IF Ok THEN
+         JOB_IO_STATUS({KRLMSG_T: MSG_TXT[] "Scan final fclose"},State,FALSE)
+      ELSE
+         JOB_IO_STATUS({KRLMSG_T: MSG_TXT[] "Scan cleanup fclose"},State,FALSE)
+      ENDIF
+   ENDIF
    RETURN Ok AND (State.RET1==#DATA_OK)
 ENDFCT
 
@@ -171,11 +223,29 @@ DEFFCT BOOL VALID_ROUTE()
    DECL POS StartPos, RetractPos
 
    ; The reader has loaded 6..600 complete steps.
-   IF (StepKind[1]<>1) OR (StepKind[StepCount]<>5) OR (StepTouch[1]<>0) OR (StepTouch[StepCount]<>0) THEN
+   IF StepKind[1]<>1 THEN
+      JOB_NOTIFY({KRLMSG_T: MSG_TXT[] "Scan step 1 requires PTP, got kind=%1"},StepKind[1],0)
+      RETURN FALSE
+   ENDIF
+   IF StepKind[StepCount]<>5 THEN
+      JOB_NOTIFY({KRLMSG_T: MSG_TXT[] "Scan final step %1 requires HOME, got kind=%2"},StepCount,StepKind[StepCount])
+      RETURN FALSE
+   ENDIF
+   IF StepTouch[1]<>0 THEN
+      JOB_NOTIFY({KRLMSG_T: MSG_TXT[] "Scan step 1 requires touch 0, got %1"},StepTouch[1],0)
+      RETURN FALSE
+   ENDIF
+   IF StepTouch[StepCount]<>0 THEN
+      JOB_NOTIFY({KRLMSG_T: MSG_TXT[] "Scan final step %1 requires touch 0, got %2"},StepCount,StepTouch[StepCount])
       RETURN FALSE
    ENDIF
    ; The last four steps are SEARCH, retract, retreat, HOME.
-   IF (StepKind[StepCount-3]<>4) OR (StepKind[StepCount-1]<>2) THEN
+   IF StepKind[StepCount-3]<>4 THEN
+      JOB_NOTIFY({KRLMSG_T: MSG_TXT[] "Scan tail step %1 requires SEARCH, got kind=%2"},StepCount-3,StepKind[StepCount-3])
+      RETURN FALSE
+   ENDIF
+   IF StepKind[StepCount-1]<>2 THEN
+      JOB_NOTIFY({KRLMSG_T: MSG_TXT[] "Scan retreat step %1 requires LIN, got kind=%2"},StepCount-1,StepKind[StepCount-1])
       RETURN FALSE
    ENDIF
    Searches=0
@@ -183,25 +253,39 @@ DEFFCT BOOL VALID_ROUTE()
    FOR Step=2 TO StepCount-1
       IF StepKind[Step]==4 THEN
          Searches=Searches+1
-         IF (StepTouch[Step]<>Searches) OR (StepKind[Step+1]<>2) THEN
+         IF StepTouch[Step]<>Searches THEN
+            JOB_NOTIFY({KRLMSG_T: MSG_TXT[] "Scan SEARCH step %1 needs consecutive touch %2"},Step,Searches)
+            RETURN FALSE
+         ENDIF
+         IF StepKind[Step+1]<>2 THEN
+            JOB_NOTIFY({KRLMSG_T: MSG_TXT[] "Scan retract step %1 requires LIN, got kind=%2"},Step+1,StepKind[Step+1])
             RETURN FALSE
          ENDIF
          IF (StepKind[Step-1]<>2) AND (StepKind[Step-1]<>3) THEN
+            JOB_NOTIFY({KRLMSG_T: MSG_TXT[] "Scan approach step %1 needs LIN/CIRC, got kind=%2"},Step-1,StepKind[Step-1])
             RETURN FALSE
          ENDIF
          StartPos=StepTarget[Step-1]
          RetractPos=StepTarget[Step+1]
          IF (StartPos.X<>RetractPos.X) OR (StartPos.Y<>RetractPos.Y) OR (StartPos.Z<>RetractPos.Z) THEN
+            JOB_NOTIFY({KRLMSG_T: MSG_TXT[] "Scan SEARCH step %1 start/retract XYZ mismatch"},Step,0)
             RETURN FALSE
          ENDIF
          IF (StartPos.A<>RetractPos.A) OR (StartPos.B<>RetractPos.B) OR (StartPos.C<>RetractPos.C) THEN
+            JOB_NOTIFY({KRLMSG_T: MSG_TXT[] "Scan SEARCH step %1 start/retract ABC mismatch"},Step,0)
             RETURN FALSE
          ENDIF
          IF (StartPos.S<>RetractPos.S) OR (StartPos.T<>RetractPos.T) THEN
+            JOB_NOTIFY({KRLMSG_T: MSG_TXT[] "Scan SEARCH step %1 start/retract ST mismatch"},Step,0)
             RETURN FALSE
          ENDIF
       ELSE
-         IF (StepKind[Step]==5) OR (StepTouch[Step]<>0) THEN
+         IF StepKind[Step]==5 THEN
+            JOB_NOTIFY({KRLMSG_T: MSG_TXT[] "Scan unexpected interior HOME at step %1"},Step,0)
+            RETURN FALSE
+         ENDIF
+         IF StepTouch[Step]<>0 THEN
+            JOB_NOTIFY({KRLMSG_T: MSG_TXT[] "Scan non-SEARCH step %1 requires touch 0, got %2"},Step,StepTouch[Step])
             RETURN FALSE
          ENDIF
          IF StepKind[Step]<>2 THEN
@@ -216,26 +300,55 @@ DEFFCT BOOL VALID_ROUTE()
    Step=1
    FOR Pass=1 TO 2
       IF Step>=StepCount THEN
+         JOB_NOTIFY({KRLMSG_T: MSG_TXT[] "Scan pass %1 has no entry before HOME at step %2"},Pass,Step)
          RETURN FALSE
       ENDIF
-      IF (StepKind[Step]<>1) OR (StepKind[Step+1]<>2) THEN
+      IF StepKind[Step]<>1 THEN
+         JOB_NOTIFY({KRLMSG_T: MSG_TXT[] "Scan pass %1 requires entry PTP at step %2"},Pass,Step)
+         RETURN FALSE
+      ENDIF
+      IF StepKind[Step+1]<>2 THEN
+         JOB_NOTIFY({KRLMSG_T: MSG_TXT[] "Scan pass %1 requires approach LIN at step %2"},Pass,Step+1)
          RETURN FALSE
       ENDIF
       Step=Step+1
       ; Step is the LIN or CIRC to a search start. Its retract was checked above.
       REPEAT
          IF Step+3>=StepCount THEN
+            JOB_NOTIFY({KRLMSG_T: MSG_TXT[] "Scan pass %1 lacks room for SEARCH/retract after step %2"},Pass,Step)
             RETURN FALSE
          ENDIF
          IF StepKind[Step+1]<>4 THEN
+            JOB_NOTIFY({KRLMSG_T: MSG_TXT[] "Scan pass %1 requires SEARCH at step %2"},Pass,Step+1)
             RETURN FALSE
          ENDIF
          Step=Step+3
       UNTIL StepKind[Step]<>3
       IF StepKind[Step]<>2 THEN
+         JOB_NOTIFY({KRLMSG_T: MSG_TXT[] "Scan pass %1 requires LIN retreat at step %2"},Pass,Step)
          RETURN FALSE
       ENDIF
       Step=Step+1
    ENDFOR
+   IF Step<>StepCount THEN
+      JOB_NOTIFY({KRLMSG_T: MSG_TXT[] "Scan after pass 2 reached step %1, expected HOME step %2"},Step,StepCount)
+   ENDIF
    RETURN Step==StepCount
+ENDFCT
+
+DEFFCT BOOL SCAN_RATE_OK(LabelMsg:IN,IoState:IN,Rate:IN,MaxRate:IN)
+   DECL KrlMsg_T LabelMsg, Report
+   DECL STATE_T IoState, FormatState
+   DECL REAL Rate, MaxRate
+   DECL INT Offset
+
+   IF (IoState.RET1==#DATA_OK) AND (Rate>0) AND (Rate<=MaxRate) THEN
+      RETURN TRUE
+   ENDIF
+   JOB_IO_STATUS(LabelMsg,IoState,TRUE)
+   Offset=0
+   Report.Msg_txt[]=" "
+   SWRITE(Report.Msg_txt[],FormatState,Offset,"%s value=%.8e max=%.8e",LabelMsg.Msg_txt[],Rate,MaxRate)
+   JOB_NOTIFY(Report,0,0)
+   RETURN FALSE
 ENDFCT

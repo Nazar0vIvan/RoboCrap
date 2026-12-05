@@ -227,7 +227,7 @@ src/application/main.cpp; for QML registration also Build and modules.
   transaction ID and the same 1 s reply timeout. Append the retry if a spindle or ROBOT_ABORT request heads the queue, otherwise prepend it. A valid I/O change frame or matched SNAPSHOT success
   restores freshness and resets the retry allowance. The first stale frame before confirmed completion fails programs 1–3 and revokes corrections. Fresh feedback cannot revive the attempt. A second failure without intervening valid I/O
   disconnects the PLC. All Start actions and probe Resume require current I/O. SET_VAR commands are never retried.
-- RSI: the typed sampled job selects the operation. Calibration and Scan profile tables and Chamfer stream zero enter Prepared on installation. Program 3 requires the matching execution and installed External job. At Start verify the current source and live file digest against the sampled job. The sampled `spin_up_s` must match `settings/chamfer_execution.json` and be finite, positive and at most 86,400 s. Test LIN uses the standalone legacy packet contract.
+- RSI: the typed sampled job selects the operation. Calibration and Scan profile tables and Chamfer stream zero enter Prepared on installation. Program 3 requires the matching execution and installed External job. At Start verify the current source and live file digest against the sampled job. Hold the stream cursor at zero until the matched spindle ON confirmation. Send entry zero on the first eligible RSI request after confirmation. The selected Lead-in parameters must allow the spindle to reach operating speed before first possible material contact. Test LIN uses the standalone legacy packet contract.
   A malformed payload clears the installed ID and enters Revoked. A Start-high request in Prepared
   or Revoked receives zero corrections and Result 0. Stop is 1 unless a machining Result may already be held. In that case revoke corrections and wait for a fresh zero echo before the failure Stop. Only permission for the installed ID on a
   bound socket can admit a prepared table. Bind this permission to the recorder's execution UUID.
@@ -573,7 +573,8 @@ Apply Geometry and scene to numerical changes.
     capture closure with no pending Start/Resume, connected idle RSI, step IDLE, APPL_RUN off and program state
     neither Running nor Interrupted. Outside AUT EXT, PRO_ACT must also be off. Both Sampling actions use the
     same controller availability checks in either mode. Start Scan additionally requires plcReady().
-    The owner writes operation, sampled job ID and execution UUID to scan_in_progress. Startup recognizes older job-ID-only probe markers. Only identified probes use automatic idle recovery and passive Resume. An identified Chamfer requires explicit release with fresh idle feedback, Y2.0 off and CELL requesting a program at HOME. An unknown marker retains ownership. See the scan module contract
+    The owner writes operation, sampled job ID and execution UUID to scan_in_progress. Startup recognizes older job-ID-only probe markers. Only identified probes use automatic idle recovery and passive Resume. An unknown marker retains ownership.
+    A recovering, identified Chamfer requires explicit Release job. Require no pending command, connected PLC with current I/O, idle PLC sequence, connected idle RSI, program state neither Running nor Interrupted, AUT EXT and IN_HOME high, and APPL_RUN and Y2.0 low. An attempt opened in this process also requires both acquisition drains for its execution UUID. PRO_ACT, PGNO_REQ and PERI_RDY may each be high or low at release. Y2.0 reports the spindle command. See the scan module contract
     for recovery and the completion levels at X1.1.
     At capture closure, resolve each detected touch through the installed job's in-memory SEARCH
     table. The sampler uses the same command, pass and local touch numbers for plan.csv. Reconstruct
@@ -624,7 +625,7 @@ Apply Geometry and scene to numerical changes.
     pending command, running phase, Finished, PRO_ACT and PGNO_REQ on, APPL_RUN off, step IDLE, IN_HOME, X1.2 on and X1.3 off. With APPL_RUN low, wait for PGNO_REQ and Finished only if all other handover checks pass. Recheck them at PGNO_REQ.
     All three programs require the PC to observe X1.1 low during the acknowledged application, then high and still high at CELL handover. Resume reports program 0 and retains the original probe identity and observations locally. Freeze terminal evidence before recovery.
     A failed start, disconnect, invalidation or leaving AUT EXT revokes permission and requests final capture.
-    A failed attempt holds its job until capture closure and the same idle recovery conditions as Scan.
+    A failed attempt holds its job through capture closure and the recovery conditions for its operation.
     Every released job requires fresh Sampling. resumeCalibration sends PLC
     resumeRobot only when canResumeCalibration holds (program interrupted, step IDLE, X1.0, X1.2, X1.6 on,
     X1.4 and X1.3 off). After a Passive STOP the operator acknowledges the message on the smartPAD
@@ -766,8 +767,9 @@ registration, module names or resources.
   and its source, and the three touch counts. Reserve space for errors and wrap the confirmation beside the buttons.
   Scan Path, Refine Frame and the result window use the dark Cancel style independently of button checked state.
   A capture or fit error opens the OK-only Calibration failed dialog. Scan and Calibration archive errors use
-  the native Retry/Cancel dialog for the owning candidate. The same result window presents an archived scan
-  with signed XYZ and principal KUKA ABC in the previous workpiece frame. Reassign publishes the
+  the native Retry/Cancel dialog for the owning candidate. A separate 460 × 228 Scan instance of the same
+  component presents archived scans. Each instance keeps its mode and size for its lifetime. Workpiece scans
+  show signed XYZ and principal KUKA ABC in the previous workpiece frame. Reassign publishes the
   candidate. Cancel or native close leaves the archive and authoritative placement intact. A settings
   write error for probe calibration opens the native "Probe
   settings" dialog at start and on every failed write, never a status message. With nothing selected,

@@ -163,7 +163,7 @@ ApplicationWindow {
     const spindleError = App.EndEffectors.spindleSettingsError()
     if (spindleError.length > 0) sceneError.showMessage(qsTr("Spindle settings"), spindleError)
     if (calibrationFailedDialog.archive) calibrationFailedDialog.open()
-    else if (App.MachiningPreparation.scanDisplacement.length > 0) calibrationResultWindow.present(true)
+    else if (App.MachiningPreparation.scanDisplacement.length > 0) scanResultWindow.present()
   }
 
   // Native dialog: a separate window, so it neither hides behind the viewport nor moves the layout.
@@ -247,30 +247,37 @@ ApplicationWindow {
   CalibrationResultWindow {
     id: calibrationResultWindow
     transientParent: root
+    scan: false
     rows: App.Calibration.lastCalibrationRows
+    fittedCentre: []
+    displacement: []
+    error: App.Calibration.settingsError || App.MachiningPreparation.calibrationRunError
+    onReassignRequested: if (App.Calibration.reassignPrimaryCentres()) close()
+  }
+
+  CalibrationResultWindow {
+    id: scanResultWindow
+    transientParent: root
+    scan: true
+    rows: []
     fittedCentre: App.MachiningPreparation.scanFittedCentre
     displacement: App.MachiningPreparation.scanDisplacement
-    error: scan ? App.MachiningPreparation.error : App.Calibration.settingsError || App.MachiningPreparation.calibrationRunError
+    error: App.MachiningPreparation.error
     onScanDismissed: App.MachiningPreparation.discardScanResult()
-    onReassignRequested: {
-      if (scan) {
-        if (!App.MachiningPreparation.reassignScan()) return
-      } else if (!App.Calibration.reassignPrimaryCentres()) return
-      close()
-    }
+    onReassignRequested: if (App.MachiningPreparation.reassignScan()) close()
   }
 
   Connections {
     target: App.MachiningPreparation
     function onScanResultChanged() {
       if (App.MachiningPreparation.scanArchiveFailed) calibrationFailedDialog.open()
-      else if (App.MachiningPreparation.scanDisplacement.length > 0) calibrationResultWindow.present(true)
+      else if (App.MachiningPreparation.scanDisplacement.length > 0) scanResultWindow.present()
     }
     function onCalibrationArchiveErrorChanged() {
       if (App.MachiningPreparation.calibrationArchiveError.length > 0) calibrationFailedDialog.open()
     }
     function onCalibrationRunFinished(error) {
-      if (error.length === 0) calibrationResultWindow.present(false)
+      if (error.length === 0) calibrationResultWindow.present()
       else {
         calibrationFailedDialog.runError = error
         calibrationFailedDialog.open()
@@ -554,7 +561,8 @@ ApplicationWindow {
     id: modeTools
 
     placementAvailable: !App.Calibration.calculating && !App.Playback.active && !App.MachiningPreparation.preparing
-                             && !App.MachiningPreparation.calibrationRunning && !App.MachiningPreparation.scanRunning && !calibrationResultWindow.visible
+                        && !App.MachiningPreparation.calibrationRunning && !App.MachiningPreparation.scanRunning
+                        && !calibrationResultWindow.visible && !scanResultWindow.visible
     onLocateRequested: gauge => root.openLocate(gauge ? "EG22" : "SPH25")
     onLocateWorkpieceRequested: root.openLocate("Workpiece")
     mode: root.workflowMode
@@ -605,7 +613,7 @@ ApplicationWindow {
     }
     onStopRequested: App.Playback.stop()
     generationAvailable: root.measuring ? !root.locateModel && !App.MachiningPreparation.calibrationRunning
-                         && !calibrationResultWindow.visible && (root.selectedRefineJob
+                         && !calibrationResultWindow.visible && !scanResultWindow.visible && (root.selectedRefineJob
                          ? !App.Calibration.calculating && !App.Playback.active : App.Calibration.canGenerate)
                          : !App.MachiningPreparation.preparing && !App.Playback.active && !App.Machining.calculating
                          && (App.Machining.inputId !== 0 || App.WorkspaceController.edgeSelected)

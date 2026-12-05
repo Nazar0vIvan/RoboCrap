@@ -54,7 +54,7 @@ std::optional<ProbeAttempt> SessionRecorder::openAttempt()
 {
   if (!m_job || m_job->kind == SessionKind::TestLin || m_session) return std::nullopt;
   m_session = createSession(*m_job, recordClockNs());
-  m_session->attempt = {m_job->kind, m_job->jobId, QUuid::createUuid(), m_job->inputs.value("spin_up_s").toDouble()};
+  m_session->attempt = {m_job->kind, m_job->jobId, QUuid::createUuid()};
   if (m_job->kind == SessionKind::Chamfer) emit machiningCaptureRequested(m_session->attempt);
   return m_session->attempt;
 }
@@ -95,7 +95,10 @@ void SessionRecorder::shutdown()
 
 void SessionRecorder::addRsiCapture(const RsiCapture& capture)
 {
-  if (capture.finalFlush) m_rsiDrain = capture.executionId;
+  if (capture.finalFlush) {
+    m_rsiDrain = capture.executionId;
+    if (!m_session) emit acquisitionDrainChanged();
+  }
   if (m_session && capture.diagnosticId == m_session->job.jobId) {
     if (capture.executionId != m_session->attempt.executionId || m_session->state == CaptureState::Finalizing
         || (capture.finalFlush && m_session->state != CaptureState::AwaitingFlush)) return;
@@ -120,6 +123,7 @@ void SessionRecorder::addRsiCapture(const RsiCapture& capture)
 void SessionRecorder::plcCaptureDrained(const QString& jobId, const QUuid& executionId, qint64 endNs)
 {
   m_plcDrain = executionId;
+  if (!m_session) emit acquisitionDrainChanged();
   if (!m_session || m_session->state != CaptureState::AwaitingFlush || m_session->attempt.jobId != jobId
       || m_session->attempt.executionId != executionId) return;
   if (!m_session->error.isEmpty()) m_session->endNs = endNs;

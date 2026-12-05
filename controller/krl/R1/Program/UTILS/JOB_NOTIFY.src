@@ -1,0 +1,25 @@
+&ACCESS RV
+&PARAM EDITMASK = *
+&PARAM TEMPLATE = C:\KRC\Roboter\Template\vorgabe
+DEF JOB_NOTIFY(Notice:IN,First:IN,Second:IN)
+   DECL KrlMsg_T Notice
+   DECL INT First, Second, Ticket
+   DECL KrlMsgPar_T Par[3]
+   DECL KrlMsgOpt_T Opt
+
+   Notice.Modul[]="RoboCrap job"
+   Notice.Nr=1
+   Par[1]={Par_type #EMPTY}
+   Par[2]={Par_type #EMPTY}
+   Par[3]={Par_type #EMPTY}
+   IF StrFind(1,Notice.Msg_txt[],"%1",#CASE_SENS)>0 THEN
+      Par[1]={Par_type #VALUE,Par_int 0}
+      Par[1].Par_int=First
+   ENDIF
+   IF StrFind(1,Notice.Msg_txt[],"%2",#CASE_SENS)>0 THEN
+      Par[2]={Par_type #VALUE,Par_int 0}
+      Par[2].Par_int=Second
+   ENDIF
+   Opt={VL_STOP FALSE,CLEAR_P_RESET TRUE,CLEAR_P_SAW FALSE,LOG_TO_DB TRUE}
+   Ticket=Set_KrlMsg(#Notify,Notice,Par[],Opt)
+END

@@ -163,6 +163,7 @@
   and `vorgabe.dat`: keep the header lines and the DAT EXTERNAL DECLARATIONS folds, replace `MODULE_NAME`.
   The INI fold and the PTP HOME folds belong only to programs that are started (selected, or called by
   CELL as a program); omit them in subprograms called from other programs.
+- Before writing, changing or reviewing KRL code, read and follow `../manuals/KUKA/KRL_IO_NOTES.md`.
 - Edit source inputs, not generated outputs. Change vendored libs/eigen-5.0.0 or local IDE settings
   CMakeLists.txt.user* only when specifically required.
 - Live PLC/FTS/RSI connections, outputs, sensor bias or motion require explicit authorization
@@ -191,14 +192,14 @@ power and Automatic External setup or controller-side work.
 Update only affected constraints in their owning document. Do not add completion reports, task
 history, tutorials or repeated implementation descriptions.
 
-| Work area | Required contract sections |
-| --- | --- |
-| CMake, target ownership, dependencies, QML registration, modules or resources | [Build and modules](docs/code_context/AGENT_CONTRACTS.md#build-and-modules) |
-| OCCT viewport, CAD loading, robot assets or presentation | [Viewport and CAD](docs/code_context/AGENT_CONTRACTS.md#viewport-and-cad) |
-| Devices, protocols, device UI or thread/shutdown changes | [Devices and protocols](docs/code_context/AGENT_CONTRACTS.md#devices-and-protocols) |
-| Numerical geometry, kinematics, scene objects/imports/intersections or tool transforms | [Geometry and scene](docs/code_context/AGENT_CONTRACTS.md#geometry-and-scene) |
+| Work area                                                                                  | Required contract sections                                                                                                                                              |
+| ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CMake, target ownership, dependencies, QML registration, modules or resources              | [Build and modules](docs/code_context/AGENT_CONTRACTS.md#build-and-modules)                                                                                             |
+| OCCT viewport, CAD loading, robot assets or presentation                                   | [Viewport and CAD](docs/code_context/AGENT_CONTRACTS.md#viewport-and-cad)                                                                                               |
+| Devices, protocols, device UI or thread/shutdown changes                                   | [Devices and protocols](docs/code_context/AGENT_CONTRACTS.md#devices-and-protocols)                                                                                     |
+| Numerical geometry, kinematics, scene objects/imports/intersections or tool transforms     | [Geometry and scene](docs/code_context/AGENT_CONTRACTS.md#geometry-and-scene)                                                                                           |
 | Machining generation, trajectory preparation, playback, diagnostics or authorized RSI work | [Machining and playback](docs/code_context/AGENT_CONTRACTS.md#machining-and-playback) and [Geometry and scene](docs/code_context/AGENT_CONTRACTS.md#geometry-and-scene) |
-| QML controls/layouts, delegates, settings UI or component exports | [QML](docs/code_context/AGENT_CONTRACTS.md#qml) |
+| QML controls/layouts, delegates, settings UI or component exports                          | [QML](docs/code_context/AGENT_CONTRACTS.md#qml)                                                                                                                         |
 
 ## Validation and handoff
 

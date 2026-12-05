@@ -94,6 +94,7 @@ private:
   QByteArray m_rx;
   QQueue<QVariantMap> m_queue;
   QHash<quint8, QVariantMap> m_pend;
+  qint64 m_submittedNs = 0;
   quint8 m_nextTid = 1;
   bool m_snapshotRetry = false;
   ProgramState m_programState = ProgramState::Unknown;

@@ -23,9 +23,10 @@ public:
   void attachRecorder(SessionRecorder* recorder);
   bool active() const { return m_phase != Phase::Idle; }
   bool machining() const { return active() && m_attempt.kind == SessionKind::Chamfer; }
+  bool recoveringMachining() const { return m_phase == Phase::Recovering && m_attempt.kind == SessionKind::Chamfer; }
   QString machiningStatus() const;
   bool canStopMachining() const { return machining() && running() && !m_terminated && m_error.isEmpty(); }
-  bool canRecoverMachining() const;
+  bool canRecoverMachining() const { return recoveringMachining() && machiningRecoveryBlocker().isEmpty(); }
   void recoverMachining();
   bool scan() const { return active() && m_attempt.kind == SessionKind::Scan; }
   bool running() const { return active() && !m_terminal.isEmpty(); }
@@ -61,6 +62,7 @@ private:
   enum class Phase { Idle, Requested, AwaitingStart, Starting, Running, Paused, Resuming, ResumeStarting, Closing, Recovering };
   enum class Command { None, Start, Resume, Abort, SpindleOn, SpindleOff };
   int program() const { return static_cast<int>(m_attempt.kind); }
+  QString machiningRecoveryBlocker() const;
   void close();
   void release();
   void observePlc(const QVariantHash& values);

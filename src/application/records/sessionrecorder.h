@@ -53,6 +53,7 @@ signals:
   void captureRequested(const QString& jobId, const QUuid& executionId);
   void probeClosing(const QString& jobId, const QString& error);
   void probeClosed(const QString& jobId);
+  void acquisitionDrainChanged();
   void probeArchiveWritten(const RecordWriteResult& result);
   void probeTouch(const QString& jobId, const QUuid& attempt, const ProbeTouchDetection& detection);
   void scanSearchFailed(const QString& jobId, const QUuid& attempt, const QString& reason);

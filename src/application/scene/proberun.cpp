@@ -412,19 +412,32 @@ void ProbeRun::onPlcSocket()
 QString ProbeRun::machiningStatus() const
 {
   if (!machining()) return {};
+  if (recoveringMachining()) {
+    if (const auto blocker = machiningRecoveryBlocker(); !blocker.isEmpty()) return blocker;
+    return tr("Previous machining job awaits release. Press Release job.");
+  }
   if (!m_error.isEmpty() && !m_terminated && !m_spindleOffConfirmed) return tr("Spindle OFF unconfirmed. %1").arg(m_error);
   if (!m_error.isEmpty()) return tr("Machining recovery · %1").arg(m_error);
   if (m_phase == Phase::Closing) return tr("Closing machining capture.");
   return tr("Machining · %1 · PC Stop cannot halt running KRL.").arg(QString::fromLatin1(machiningRunPhaseName(m_machiningPhase)));
 }
 
-bool ProbeRun::canRecoverMachining() const
+QString ProbeRun::machiningRecoveryBlocker() const
 {
-  if (!machining() || m_phase != Phase::Recovering || m_pending != Command::None || !controllerIdle()) return false;
-  if (!m_terminal.isEmpty() && !m_recorder->acquisitionDrained(m_attempt.executionId)) return false;
-  const auto x1 = m_plc->data()->value("x1").toList();
-  return x1.size() == 8 && x1.at(X1AutExt).toBool() && x1.at(X1ProAct).toBool() && x1.at(5).toBool()
-      && !x1.at(X1ApplRun).toBool() && x1.at(X1InHome).toBool();
+  if (m_pending != Command::None) return tr("Waiting for the pending PLC command.");
+  if (!m_plc || !m_plc->isConnected() || !m_plc->data()->value("plcIoCurrent").toBool())
+    return tr("Waiting for current PLC feedback.");
+  const auto& data = *m_plc->data();
+  const auto x1 = data.value("x1").toList();
+  const auto y2 = data.value("y2").toList();
+  if (x1.size() != 8 || y2.isEmpty()) return tr("PLC I/O feedback is incomplete.");
+  if (y2.first().toBool()) return tr("Spindle command Y2.0 is ON.");
+  if (!rsiConnected() || m_rsi->data()->value("rsiState").toString().isEmpty()) return tr("Waiting for RSI feedback.");
+  if (!x1.at(X1AutExt).toBool()) return tr("Select AUT EXT to release the machining job.");
+  if (hardwareBusy(true)) return tr("Waiting for the PLC program, start sequence and RSI to be idle.");
+  if (!x1.at(X1InHome).toBool()) return tr("Waiting for the robot to reach HOME.");
+  if (running() && !m_recorder->acquisitionDrained(m_attempt.executionId)) return tr("Waiting for PLC and RSI acquisition to finish.");
+  return {};
 }
 
 void ProbeRun::recoverMachining()
@@ -536,6 +549,7 @@ void ProbeRun::captureClosed(const QString& id)
   const QString calibrationError = m_attempt.kind == SessionKind::Calibration ? m_error : QString{};
   m_phase = Phase::Recovering;
   if (m_terminated && m_pending == Command::None && m_error.isEmpty()) release();
+  if (recoveringMachining()) emit changed();
   if (!calibrationError.isEmpty()) {
     qInfo().noquote() << "Probe calibration run:" << calibrationError;
     emit calibrationFailed(calibrationError);

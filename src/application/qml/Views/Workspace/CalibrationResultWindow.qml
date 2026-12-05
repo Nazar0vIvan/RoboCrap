@@ -5,9 +5,7 @@ import QtQuick.Layouts
 import Components 1.0
 import Styles 1.0
 
-// Result of a successful calibration run and the choice to make its centres primary. A top-level
-// window, so the native 3D viewport cannot cover it; its fixed size keeps the buttons in place
-// when an error text appears.
+// Each result uses its own fixed-size window above the native 3D viewport.
 Window {
   id: root
 
@@ -16,13 +14,12 @@ Window {
   required property var fittedCentre
   readonly property bool sphere: scan && fittedCentre.length === 3
   required property var displacement // XYZ in the previous workpiece frame, then relative KUKA ABC.
-  property bool scan: false
+  required property bool scan
 
   signal reassignRequested()
   signal scanDismissed()
 
-  function present(scanResult: bool) {
-    scan = scanResult
+  function present() {
     show()
     raise()
     requestActivate()

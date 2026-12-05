@@ -152,18 +152,18 @@ DEFFCT BOOL READ_JOB()
       RETURN FALSE
    ENDIF
    CWRITE($FCT_CALL,State,Mode,"krl_fscanf",File,"%d;%d",Version,Operation)
-   Ok=(State.RET1==#DATA_OK) AND (State.HITS==2) AND (Version==4) AND (Operation==1)
+   Ok=(State.RET1==#DATA_OK) AND (Version==4) AND (Operation==1)
    IF NOT Ok THEN
       CWRITE($FCT_CALL,State,Mode,"krl_fclose",File)
       RETURN FALSE
    ENDIF
    ToolFrame=READ_FRAME(File,Ok)
    CWRITE($FCT_CALL,State,Mode,"krl_fscanf",File,"%f",TransferVelocity)
-   Ok=Ok AND (State.RET1==#DATA_OK) AND (State.HITS==1)
+   Ok=Ok AND (State.RET1==#DATA_OK)
    CWRITE($FCT_CALL,State,Mode,"krl_fscanf",File,"%f",TransferAcceleration)
-   Ok=Ok AND (State.RET1==#DATA_OK) AND (State.HITS==1)
+   Ok=Ok AND (State.RET1==#DATA_OK)
    CWRITE($FCT_CALL,State,Mode,"krl_fscanf",File,"%d",StepCount)
-   Ok=Ok AND (State.RET1==#DATA_OK) AND (State.HITS==1) AND (StepCount>=1) AND (StepCount<=600)
+   Ok=Ok AND (State.RET1==#DATA_OK) AND (StepCount>=1) AND (StepCount<=600)
    Step=1
    NextTouch=1
    WHILE Ok AND (Step<=StepCount)
@@ -171,7 +171,7 @@ DEFFCT BOOL READ_JOB()
       StepKind[Step]=0
       StepTouch[Step]=-1
       CWRITE($FCT_CALL,State,Mode,"krl_fscanf",File,"%d;%d",StepKind[Step],StepTouch[Step])
-      Ok=(State.RET1==#DATA_OK) AND (State.HITS==2) AND (StepKind[Step]>=1) AND (StepKind[Step]<=5)
+      Ok=(State.RET1==#DATA_OK) AND (StepKind[Step]>=1) AND (StepKind[Step]<=5)
       IF Step==StepCount THEN
          Ok=Ok AND (StepKind[Step]==5)
       ELSE

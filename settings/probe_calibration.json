@@ -1,70 +1,70 @@
 {
     "lastCalibration": {
         "ballCentreF": [
-            -0.009831433602470184,
-            -0.04818727015024801,
-            126.9746562564339
+            0.00046502583810808216,
+            -0.027400612141763987,
+            126.98704773284162
         ],
         "calibrationTouches": 48,
-        "contactHorizontal": 13.851350327524218,
-        "contactVertical": 13.834605107210148,
+        "contactHorizontal": 13.863070474103752,
+        "contactVertical": 13.837861265635667,
         "gauge": {
-            "jobId": "calibration_20261201_171920_512",
-            "radiusG1Mm": 1.372583216701594,
-            "radiusG2Mm": 1.3675143900367246,
+            "jobId": "calibration_20261205_142101_236",
+            "radiusG1Mm": 1.3733140554304395,
+            "radiusG2Mm": 1.366908044400903,
             "reference": "nominal",
             "referenceLengthMm": 22,
             "touches": 32
         },
-        "id": "2026-12-01_20-19-40_calibration",
-        "quantile95": 0.1035482832412633,
+        "id": "2026-12-05_17-21-23_calibration",
+        "quantile95": 0.07734979102972162,
         "referenceSphereRadiusMm": 12.5,
-        "repeatability": 0.010975820165451565,
+        "repeatability": 0.010616708599425578,
         "setCount": 27,
-        "setsOutsideBound": 19,
-        "smallestSingularValue": 1.4296430697134468,
+        "setsOutsideBound": 15,
+        "smallestSingularValue": 1.408078044859928,
         "sphereCentreB": [
-            1053.9107453214738,
-            -331.8649426043576,
-            453.93846239516904
+            1054.3504045388195,
+            -332.2785925731767,
+            453.6185236523752
         ],
         "verificationSphereCentreB": [
-            1053.9390724184634,
-            -331.8519657447907,
-            453.9454714535209
+            1054.3784168968027,
+            -332.2641599602474,
+            453.62685366377826
         ],
         "verificationTouches": 44
     },
     "primary": {
         "ballCentreF": [
-            -0.009831433602470184,
-            -0.04818727015024801,
-            126.9746562564339
+            0.00046502583810808216,
+            -0.027400612141763987,
+            126.98704773284162
         ],
-        "contactHorizontal": 13.851350327524218,
-        "contactVertical": 13.834605107210148,
+        "contactHorizontal": 13.863070474103752,
+        "contactVertical": 13.837861265635667,
         "gauge": {
-            "jobId": "calibration_20261201_171920_512",
-            "radiusG1Mm": 1.372583216701594,
-            "radiusG2Mm": 1.3675143900367246,
+            "jobId": "calibration_20261205_142101_236",
+            "radiusG1Mm": 1.3733140554304395,
+            "radiusG2Mm": 1.366908044400903,
             "reference": "nominal",
             "referenceLengthMm": 22,
             "touches": 32
         },
         "referenceSphereRadiusMm": 12.5,
-        "source": "2026-12-01_20-19-40_calibration",
+        "source": "2026-12-05_17-21-23_calibration",
         "sphereCentreB": [
-            1053.9107453214738,
-            -331.8649426043576,
-            453.93846239516904
+            1054.3504045388195,
+            -332.2785925731767,
+            453.6185236523752
         ]
     },
     "spherePlacement": {
-        "calibrationId": "2026-12-01_20-19-40_calibration",
+        "calibrationId": "2026-12-05_17-21-23_calibration",
         "centerB": [
-            1053.9107453214738,
-            -331.8649426043576,
-            453.93846239516904
+            1054.3504045388195,
+            -332.2785925731767,
+            453.6185236523752
         ],
         "file": "SPH25_rough.json",
         "observations": {

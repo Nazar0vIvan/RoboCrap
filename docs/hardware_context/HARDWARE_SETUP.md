@@ -140,7 +140,7 @@ The operator confirms Y2.0 controls the spindle. In the native [PLC project](../
 
 The operator reports F1–F3 offline acceptance including C++ Debug build and launch, ISPSoft compilation and independent decoded-source review. The accepted project occupies the native directory above. The operator confirms installed Calibration, Scan and Chamfer KRL and both specialized RSI contexts match repository sources, probe mounting is unchanged since applied Calibration, and the saved ER corresponds to the spindle and cutter.
 
-Equipment acceptance still requires installed PLC revision, completion feedback, stop/recovery and spindle response including loss, braking, approach and retreat. Establish the spindle delay before sampling for program 3. Local BlankHoles CAD is available, but its saved measured placement is Rough. Zero-setback External Chamfer passed source review only. Functional acceptance requires measured Precise placement.
+Equipment acceptance still requires installed PLC revision, completion feedback, stop/recovery and spindle response including loss, braking, approach and retreat. For program 3, measure the installed spindle’s time to operating speed and select Lead-in parameters that provide at least that time before the cutter can first contact material. Streaming starts on the first eligible RSI request after matched ON confirmation. Local BlankHoles CAD is available, but its saved measured placement is Rough. Zero-setback External Chamfer passed source review only. Functional acceptance requires measured Precise placement.
 
 Starting CELL requires its BCO run to HOME in T1 before switching to Automatic External (KSS 8.3 SI
 §8.11); CELL's INIT fold also clears a stale APPL_RUN (`$OUT[7]`) during that BCO run. A new job

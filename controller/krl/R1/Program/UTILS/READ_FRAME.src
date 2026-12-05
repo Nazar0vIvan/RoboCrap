@@ -11,6 +11,11 @@ DEFFCT FRAME READ_FRAME(File:IN,Ok:OUT)
    Mode=#SYNC
    Target=$NULLFRAME
    CWRITE($FCT_CALL,State,Mode,"krl_fscanf",File,"%f;%f;%f;%f;%f;%f",Target.X,Target.Y,Target.Z,Target.A,Target.B,Target.C)
-   Ok=Ok AND (State.RET1==#DATA_OK) AND (State.HITS==6)
+   IF Ok THEN
+      Ok=(State.RET1==#DATA_OK)
+      IF NOT Ok THEN
+         JOB_IO_STATUS({KRLMSG_T: MSG_TXT[] "READ_FRAME needs 6 fields"},State,TRUE)
+      ENDIF
+   ENDIF
    RETURN Target
 ENDFCT

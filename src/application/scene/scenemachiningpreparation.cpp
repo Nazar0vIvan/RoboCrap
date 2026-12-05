@@ -39,13 +39,6 @@ bool measuredCalibration(const SessionJob& job)
   return job.inputs.value("sphere_source") == "measured" && job.inputs.value("gauge_source") == "measured";
 }
 
-double commissionedSpinUp()
-{
-  const auto [settings, error] = ProbeSettingsIo::readObjectFile(QStringLiteral(ROBOCRAP_SETTINGS_DIR "/chamfer_execution.json"));
-  const auto seconds = ProbeSettingsIo::positiveNumber(settings, QStringLiteral("spin_up_s"));
-  return error.isEmpty() && seconds && *seconds <= 86400.0 ? *seconds : 0.0;
-}
-
 QString jobFileError(const SessionJob& job)
 {
   const auto& name = job.files.constLast().name;
@@ -289,6 +282,7 @@ StatusMessage SceneMachiningPreparation::replacementStatus() const
   if (m_scan.reviewing()) return {tr("Scan result awaiting archive or operator acceptance."),
                                  m_scan.resultArchived() ? Status::Guidance : Status::Info};
   if (m_candidate) return {tr("Calibration result awaiting archive.")};
+  if (m_run.recoveringMachining()) return {m_run.machiningStatus(), Status::Guidance};
   if (m_run.active() || m_run.hardwareBusy(false)) return {tr("Controller program in progress.")};
   if (!m_recorder) return {tr("RSI recorder unavailable."), Status::Error};
   return {};
@@ -326,8 +320,6 @@ QString SceneMachiningPreparation::machiningStartReason() const
   if (!m_failedArchives.isEmpty()) return tr("Retry the previous machining archive.");
   if (const auto error = installedChamferReason(); !error.isEmpty()) return error;
   if (!m_run.plcReady()) return tr("Program 3 requires current PLC inputs, idle sequence, AUT EXT, HOME, APPL_RUN low and spindle OFF.");
-  if (!(m_recorder->armedJob()->inputs.value("spin_up_s").toDouble() > 0.0))
-    return tr("Set spin_up_s to the established spindle delay in seconds and repeat RSI Sampling.");
   return {};
 }
 
@@ -361,11 +353,7 @@ void SceneMachiningPreparation::startMachining()
 
 void SceneMachiningPreparation::dispatchMachining()
 {
-  const auto& job = *m_recorder->armedJob();
-  auto error = chamferJobError();
-  if (error.isEmpty() && commissionedSpinUp() != job.inputs.value("spin_up_s").toDouble())
-    error = tr("Spindle spin-up time changed or is invalid. Check spin_up_s and repeat RSI Sampling.");
-  m_run.start(error);
+  m_run.start(chamferJobError());
 }
 
 StatusMessage SceneMachiningPreparation::chamferPathStatus(bool verifySource) const
@@ -674,7 +662,6 @@ QString SceneMachiningPreparation::publishSampling(SamplingResult result)
   }
   if (record.kind != SessionKind::TestLin) {
     if (!m_archive) record.inputs.insert("path_name", m_calibration->selectedObject()->name());
-    if (record.kind == SessionKind::Chamfer && m_archive->promote) record.inputs.insert("spin_up_s", commissionedSpinUp());
     const auto saved = m_recorder->saveSampledPlan(record);
     if (!saved.error.isEmpty()) return saved.error;
     const QString folder = QDir::toNativeSeparators(saved.folder);
@@ -777,6 +764,7 @@ void SceneMachiningPreparation::attachRecorder(SessionRecorder* recorder)
   m_recorder = recorder;
   m_run.attachRecorder(recorder);
   m_scan.attachRecorder(recorder, &m_run);
+  connect(recorder, &SessionRecorder::acquisitionDrainChanged, this, &SceneMachiningPreparation::availabilityChanged);
   connect(recorder, &SessionRecorder::probeArchiveWritten, this, &SceneMachiningPreparation::onCalibrationArchiveWritten);
 }
 

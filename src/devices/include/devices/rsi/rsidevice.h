@@ -15,7 +15,7 @@ class QUdpSocket;
 
 enum class SessionKind { TestLin = 0, Calibration = 1, Scan = 2, Chamfer = 3 };
 
-enum class MachiningRunPhase { Approach, WaitingOn, SpinUp, Cutting, WaitingOff, SendingResult, WaitingEcho, Stopping, Retreat };
+enum class MachiningRunPhase { Approach, WaitingOn, Cutting, WaitingOff, SendingResult, WaitingEcho, Stopping, Retreat };
 const char* machiningRunPhaseName(MachiningRunPhase phase);
 
 struct ProbeAttempt
@@ -23,7 +23,6 @@ struct ProbeAttempt
   SessionKind kind = SessionKind::Calibration;
   QString jobId;
   QUuid executionId;
-  double spinUpSeconds = 0.0;
   bool numbered() const { return kind == SessionKind::Calibration || kind == SessionKind::Scan; }
   bool operator==(const ProbeAttempt& other) const
   {
