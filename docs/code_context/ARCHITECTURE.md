@@ -4,6 +4,7 @@ Hardware, design notes the code does not show, and open questions for new sessio
 files are authoritative. Not repeated here: binding constraints ([AGENT_CONTRACTS.md](AGENT_CONTRACTS.md)),
 controller/PC protocols ([RSI_Chamfer_CONTRACT.md](../controller/RSI_Chamfer_CONTRACT.md),
 [RSI_Probe_Calibration_CONTRACT.md](../controller/RSI_Probe_Calibration_CONTRACT.md),
+[RSI_Probe_Scan_CONTRACT.md](../controller/RSI_Probe_Scan_CONTRACT.md),
 [RSI_Probe_Check_CONTRACT.md](../controller/RSI_Probe_Check_CONTRACT.md)) and operator
 procedures ([HARDWARE_SETUP.md](../hardware_context/HARDWARE_SETUP.md)). Unverified items are in §7; this document
 verifies neither compilation nor runtime behavior.
@@ -91,7 +92,7 @@ unconnected):
 | PLC terminal | Connected to |
 |---|---|
 | X1.0, X1.2 … X1.7 | EL2809 outputs 1, 3 … 8: `$I_O_ACTCONF`, `$PERI_RDY`, `$STOPMESS`, `$PRO_ACT`, PGNO_REQ, APPL_RUN, `$IN_HOME` |
-| X1.1 | EL2809 output 2 (`$OUT[2]`), reserved in all three programs for normal completion. Installed assignment awaits confirmation. |
+| X1.1 | EL2809 output 2 (`$OUT[2]`), reserved in all three programs for normal completion. Execution records show X1.1 low then high at normal completion; they do not prove that no other installed function drives output 2. Confirm exclusive assignment on the cell. |
 | X2.0 | WP-500 NPN output |
 | Y1.0 … Y1.4 | EL1809 inputs 1–5: `$EXT_START`, `$DRIVES_ON`, `$CONF_MESS`, PGNO bits 0 and 1 |
 | Y1.5 | EL1809 channel 6 (`$IN[6]`), operator-confirmed. `$MOVE_ENABLE` is assigned to 1025. |
@@ -117,7 +118,7 @@ assignments, `CELL.SRC` (override 100 %, PTP velocity by operating mode through 
 PC power settings that RSI needs are in [HARDWARE_SETUP.md](../hardware_context/HARDWARE_SETUP.md).
 
 For Automatic External, export the native project per [ISPSoft.md](../../isp/ISPSoft.md).
-`src/Sections/TASK.txt` orders PCHandler, onLostConnection, ProbeMap, RobotIo and RobotHandler.
+Within the export workspace, `src/Sections/TASK.txt` orders PCHandler, onLostConnection, ProbeMap, RobotIo and RobotHandler.
 Running, finished and interrupted are derived on the
 PC from X1; the PLC does not supervise a running program (`$MOVE_ENABLE` and `$DRIVES_OFF` stay on
 `$IN[1025]`).
@@ -154,13 +155,13 @@ AGENT_CONTRACTS.md. `old_imp/` is not built; `python/` holds analysis scripts.
   Generate uses one setback for both shoulders of the 45° bevel and passes the copied geometry to the same worker.
 - `PlcDevice`: `disconnectDevice` sets `SO_LINGER` {1, 0} and aborts, so the close sends RST and the
   fixed source port has no TIME_WAIT that would make the next connect fail with "The bound address is
-  already in use". Requests are queued and sent one at a time (the PLC has one receive buffer); a
-  reply must arrive within 1 s, otherwise "PLC reply timeout" is logged and the queue advances if still connected. Requests are
-  dropped while disconnected. A SNAPSHOT heartbeat every 2 s while idle keeps
-  the PLC socket below its 10 s keep-alive; no request is sent at connect (the PLC never answered
-  it) because the PLC sends an IO change frame on every new connection. The framing is defined by the
-  native project’s exported `src/FunctionBlocks/`. A SNAPSHOT timeout or matched error marks I/O stale and queues one immediate retry with a new transaction ID and the same 1 s timeout. The retry goes to the front unless a spindle or ROBOT_ABORT request heads the queue, in which case it goes to the back. Valid change or SNAPSHOT feedback restores freshness and resets the allowance. A second failure without valid I/O disconnects. The first stale status before confirmed completion fails the attempt and revokes corrections. Recovery cannot resume it. SET_VAR is never retried.
-- `RsiDevice` behavior: RSI_Chamfer_CONTRACT.md "PC behavior".
+  already in use". While connected, the PC sends one request at a time because the PLC has one receive buffer; it drops requests while disconnected. The idle
+  SNAPSHOT heartbeat (every 2 s) keeps the socket below its 10 s keep-alive. The PC sends no
+  request on connect: the PLC sends an I/O change frame and did not answer an initial request.
+  The framing is defined in `src/FunctionBlocks/` inside the [ISPSoft export workspace](../../isp/ISPSoft.md).
+  For reply matching, timeouts, retry order, freshness and attempt failure, see
+  [Devices and protocols](AGENT_CONTRACTS.md#devices-and-protocols).
+- For the Chamfer RSI exchange, see [Program 3 in AUT EXT](../controller/RSI_Chamfer_CONTRACT.md#program-3-in-aut-ext).
 - OCCT viewport: rendering is coalesced by a 0 ms single-shot `QTimer` on the GUI thread, except
   robot installation (`OccViewport::setRobot`), drawn immediately so the robot shows before
   `ready`. No render thread, no `QOpenGLContext`.
@@ -236,8 +237,7 @@ Controller-side RSI items are listed in the RSI contracts.
   `qFatal` checks; OccScene outline reuse, picking, replacement, partial OCCT failures and replay.
 - **Calibration clearance.** Generate checks probe clearance against the reference fixtures; links are
   not checked against the fixture. The fixed probe orientations never point the stylus upward; link
-  clearance to the table and stand is not computed, only seen in Dry Run (user reported it works,
-  2026-11-11) and in the full robot sessions of 2026-11-14 and 2026-11-17 (158 touches each).
+  clearance to the table and stand is not computed. Dry Run permits visual inspection, not a clearance measurement.
 - **Data and units.** Imported files carry no validated unit; coordinates and probe radius must be mm.
   The fallback `FLANGE_ER` uses the CMM ER y-axis and origin, with provisional roll from projecting
   the flange z-axis. A saved spindle pose pair supplies the ER reference and its TCP at startup.

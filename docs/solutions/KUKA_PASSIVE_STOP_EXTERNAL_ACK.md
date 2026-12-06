@@ -1,6 +1,6 @@
 # External acknowledgement of "KSS01370 Passive STOP" in Automatic External
 
-This document describes how to let the PLC acknowledge the KUKA message "KSS01370 Passive STOP" through the Automatic External input `$CONF_MESS`, so that a program stopped with the smartPAD STOP key can be continued from RoboCrap with one Resume. It also records why this is needed, what is verified and what is not, the safety consequence, and the alternative without any controller change.
+The proposal investigated here would allow the PLC to request acknowledgement of the KUKA message "KSS01370 Passive STOP" through the Automatic External input `$CONF_MESS`. The current PC still requires the stop message to be clear before it sends Resume.
 
 Status (2026-11-14): **proposed, not applied, not verified on the controller.** The mechanism (`KrcExtConfMsg.xml`) comes from forum posts and third-party articles, not from the KUKA manuals available in this project. Applying it is the user's decision (see "Safety consequence").
 
@@ -9,8 +9,8 @@ Status (2026-11-14): **proposed, not applied, not verified on the controller.** 
 - Robot: KUKA KR10 R1420 with a KR C4 smallsize-2 controller, KUKA System Software (KSS) 8.3.
 - PLC: Delta AS332T with expansion module 1, AS16AP11P-A (inputs X1.0 … X1.7, outputs Y1.0 … Y1.7), wired to the KR C4 EtherCAT terminals EL1809 (`$IN[1]` … `$IN[16]`) and EL2809 (`$OUT[1]` … `$OUT[16]`).
 - Automatic External (AUT EXT): a KR C4 operating mode in which a higher-level controller, here the PLC, starts programs through digital signals. In AUT EXT the controller runs `CELL.SRC`, which reads a program number from the PLC and calls the matching program (repository copy `controller/krl/R1/cell.src`).
-- The November 14 experiment used the former PLC Run/Resume/Abort panel. The current Measuring / Calibration toolbar starts program 1 and resumes an interrupted calibration.
-- The live AUT EXT signal assignment is recorded in `docs/plc_project_snapshot/AUT_EXT_DIOs_live.md`. The work around it is planned in `plans/PLC_AUT_EXT_PROGRAM_START_EXECPLAN.md`.
+- The November 14 experiment used the former PLC Run/Resume/Abort panel. The current [Calibration](../controller/RSI_Probe_Calibration_CONTRACT.md) and [Scan](../controller/RSI_Probe_Scan_CONTRACT.md) workflows can resume interrupted program 1 and 2 attempts respectively. Chamfer has no Resume.
+- The [hardware setup](../hardware_context/HARDWARE_SETUP.md#kr-c4-automatic-external-configuration) records the Automatic External signal assignments.
 
 Signals used here (direction from the KR C4's point of view):
 
@@ -28,7 +28,7 @@ Signals used here (direction from the KR C4's point of view):
 
 ## What Resume does
 
-Resume continues a stopped program from the point where it stopped; it does not start the program again.
+In the November 14 experiment, Resume continued the stopped program from the point where it stopped; it did not start the program again. The current admission checks are described [below](#alternative-without-a-controller-change).
 
 1. The smartPAD STOP key triggers a STOP 2 (KSS 8.3 SI §3.4): the robot brakes along its programmed path, the drives stay on, and the program pointer stays on the interrupted motion instruction.
 2. RoboCrap's Resume sends the PLC the command ROBOT_RESUME. The PLC accepts it only while APPL_RUN is TRUE and `$PRO_ACT` is FALSE (an interrupted program).
@@ -118,9 +118,13 @@ Forum users explicitly warn against allowing remote acknowledgement of collision
 
 The operator acknowledges KSS01370 on the smartPAD, as today, and RoboCrap shows whether that has happened. The acknowledgement status is already available to RoboCrap: `$STOPMESS` is wired to PLC input X1.3 and travels to the PC in every IO change frame and every 2 s heartbeat reply (key `x1`, bit 3). Acknowledging KSS01370 sets `$STOPMESS` FALSE (15:30:26.090 in the log above), provided no other stop message (for example a pressed EMERGENCY STOP) is pending.
 
-The current **Resume** control requires an active calibration, a connected PLC reporting an interrupted program, step IDLE, AUT EXT and APPL_RUN on, and `$PRO_ACT` and `$STOPMESS` off. While `$STOPMESS` is on after a Passive STOP, the status directs the operator to acknowledge the message on the smartPAD. With drives off, the status directs the operator to T1. Leaving AUT EXT ends the calibration and closes its session. The PLC also checks `$STOPMESS` in `FB_RunSetVar`.
+For Calibration and Scan, **Resume** requires a paused attempt and its armed job ID and operation installed on the connected RSI device. The PLC must be connected with fresh I/O, report Interrupted for the expected program, and be at step IDLE. AUT EXT, drives ready (`$PERI_RDY`) and APPL_RUN must be on; `$PRO_ACT` and `$STOPMESS` must be off. Acknowledging KSS01370 clears one condition; it does not by itself enable Resume.
 
-Identifying the message itself would need KUKA's error-number transmission (KSS 8.3 SI §6.17.3, `PLC_ENABLE=TRUE` in `P00.DAT`, which writes the number of a configured `$STOPMESS` message to 8 outputs). The PLC's module 1 has only one free input (X1.1, wired from `$OUT[2]`), so this is not possible with the current wiring.
+No Scan result may be under review. The PC rechecks physical route eligibility and the sampled source, then checks the live file against the sampled digest before sending Resume. Chamfer has no Resume. An external-acknowledgement configuration alone would not make the current PC issue Resume while `$STOPMESS` is set.
+
+Drive loss from takeover or leaving AUT EXT ends the attempt; recovery requires T1 and a new Start, not Resume. The PLC also checks `$STOPMESS` in `FB_RunSetVar`.
+
+Identifying the message itself would require KUKA's error-number transmission (KSS 8.3 SI §6.17.3, `PLC_ENABLE=TRUE` in `P00.DAT`), which uses eight outputs. The current module 1 wiring has no eight spare inputs. X1.1, wired from `$OUT[2]`, is reserved for normal completion in the repository implementation, not available for a message-number bit.
 
 ## Open points
 

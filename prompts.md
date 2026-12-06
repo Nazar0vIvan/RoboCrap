@@ -56,7 +56,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\Export-RoboCrapSnapsh
 
 ```
 cd "$env:USERPROFILE\Downloads"
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\Show-RoboCrapTree.ps1"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\Show-RoboCrapTree.ps1" -ProjectRoot "E:\Qt\QtProjects\RoboCrap"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\Show-RoboCrapTree.ps1" -ProjectRoot "D:\Qt\QtProjects\RoboCrap"
 ```
 
 ---

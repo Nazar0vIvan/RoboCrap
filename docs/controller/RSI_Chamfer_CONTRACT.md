@@ -1,6 +1,6 @@
 # RSI_Chamfer nominal run: controller/PC contract
 
-The application archives nominal hole and straight-edge jobs. The repository reader accepts job versions 2 and 3. The T1 exchange below describes historical operation.
+The application archives nominal hole and straight-edge jobs. The repository reader accepts job versions 2 and 3.
 The KRL sequence is HOME, PTP PsIn, LIN LeadStart, lead-in / machining / lead-out
 under RSI, LIN PsOut and HOME. Only completed RSI permits return. Force correction is disabled.
 
@@ -33,7 +33,7 @@ ABC are Z-Y-X Euler angles in degrees. POSCORR1 uses RefCorrSys = World. Each re
 A/B/C offset defines a rotation in WORLD axes at the TCP. Compose its rotation matrix
 before the preceding TCP rotation matrix; do not add the offset to absolute TCP Euler angles.
 
-## Historical T1 signals
+## RSI signals
 
 ETHERNET1 exchanges these signals with the PC at 172.31.1.47:5555 (sensor type
 ImFree). The KR C4 RSI interface is 172.31.1.147/24 on the KLI, cabled directly to the PC's
@@ -72,23 +72,9 @@ CELL acknowledges binary PGNO 2 and calls `RSI_Chamfer`. The program clears norm
 
 At LeadStart, Start high with Operation 3, TouchIndex 0 and Result 0 requests spindle ON. Each masked Y2.0 write requires the matching version-1 WRITE_IO reply for the active attempt with the requested bit. While waiting for ON confirmation the PC replies with zero corrections and holds the cursor at zero. The first eligible RSI request after matched confirmation sends entry zero. The selected Lead-in parameters must allow the spindle to reach operating speed before first possible material contact. Each complete, timely UDP write advances the cursor by one entry through the archived increments and settling zeros. At the end, confirmed OFF precedes Result 1, a later Result 1 echo precedes Stop, and Start falling closes the exchange. A 3 s transition deadline and 1 s echo/exit deadline bound the waits. Missing or late cycles fail the attempt. After success may have reached the graph, failure revokes PC corrections and requires a fresh zero echo before a failure Stop. Program 3 has no Resume. From takeover, drive loss, `$STOPMESS`, loss of `$PRO_ACT` or unexplained APPL_RUN loss fails the attempt even at HOME. The first stale PLC feedback before confirmed completion also fails it. With APPL_RUN low, wait for PGNO_REQ and Finished only if all other handover checks already pass, including fresh X1.1, confirmed OFF and normal RSI exit. Recheck them at PGNO_REQ. The native `isp/RoboCrapPLC/` project clears Y2.0 and discards pending requests while disconnected. An output image records the command to the H100. Installed spindle response, braking, loss and retreat require commissioning.
 
-## Historical stream-zero PC behavior
+## Sampling and correction tables
 
-The PC excludes Chamfer from the standalone Test LIN sender. An eligible External sample installs a typed Chamfer table in Prepared. The following handshake describes the archived T1 exchange.
-
-The controller sends one `<Rob>` packet per 4 ms cycle. The PC echoes the IPOC of the newest
-valid request read in each receive callback. A reply can miss the controller's deadline.
-For numbered probe jobs the capture additionally identifies successful writes, Search progress, restart replies
-and the phase preceding a first detection. The Calibration and Scan contracts define those fields for numbered SEARCH.
-The receive/reply path writes no console output. The 2026-10-21 captures
-showed log lines delaying replies past the controller's acceptance time, so the controller
-used zero while the PC had already advanced to the next correction.
-
-- **Start = 0:** zero corrections, Stop 0, Result 0, and the stream index returns to the first correction.
-- **Start = 1 with a stream:** one correction per packet, Result 0, Stop 0. The stream ends with 50 zero corrections so the robot settles.
-- **After the last correction:** zero corrections with Result 1, until a packet echoes Result = 1.
-- **Then:** zero corrections with Result 1 and Stop 1, until Start returns to 0.
-- **Start = 1 without a stream:** zero corrections with Stop 1 and Result 0. RSI_MOVECORR ends, and KRL performs no return motion.
+Chamfer and standalone Test LIN use separate tables. An eligible External sample installs a typed Chamfer table in Prepared. The receive callback answers the newest valid request and echoes its IPOC; it must not write console output in the 4 ms receive/reply path.
 
 Chamfer Sampling retains the checked nominal increments for eligible External promotion. Internal and disconnected samples leave the idle sender and its recorder in place.
 For an independently installed test LIN table, the first accepted Start = 1 request sends increments[0].
@@ -162,8 +148,7 @@ floats and decimal integer S/T. XYZ is mm; ABC is principal Z-Y-X in degrees.
 
 Generate accepts only transfer speeds in (0, 3000] mm/s and accelerations in
 (0, `cartesianAcceleration`] mm/s², that is at most `$VEL_MA.CP` = 3 m/s and `$ACC_MA.CP`
-= 10 m/s² from the archived `$machine.dat`. The controller additionally rejects an
-assignment above its live `$VEL_MA`/`$ACC_MA` ("Value assignment inadmissible") and stops.
+= 10 m/s² from the archived `$machine.dat`.
 
 S/T comes from saved animation joints at boundaries 1, 2, 5 and 6 respectively,
 using the existing configuration classifier and one local FK per boundary. Turn
@@ -172,25 +157,22 @@ TCP poses against their saved boundary TCPs with 0.0001 mm / 0.000001 rotation-e
 tolerances before writing the archive. A rejected target returns its diagnostic.
 
 `READ_JOB()` (local to the SRC) accepts versions 2 and 3 and accumulates one success flag:
-READ_POS and READ_FRAME combine it with their own result (`Ok=Ok AND ...`).
-READ_POS reads six REAL and two INT components into a POS initialized with S/T = -1;
-#DATA_OK and S in 0-7 / T in 0-63 are required, so a truncated row fails. READ_FRAME
-reads ToolFrame's six components. In v3 READ_POS reads all eight fields for each target, including PsOut.
+READ_POS and READ_FRAME preserve a previous failure. READ_POS requests six REAL and two INT
+components into a POS initialized with S/T = -1. It checks `#DATA_OK`, S in 0–7 and T in 0–63,
+not the conversion count; these checks do not guarantee rejection of every truncated row.
+READ_FRAME requests the six ToolFrame components and checks `#DATA_OK`. In v3 READ_POS reads
+all four target poses, including PsOut.
 In v2 PsOut copies PsIn XYZ, takes ABC from LeadEnd and reads its own S/T pair from row 5.
-Both CP rows require #DATA_OK, one conversion, and a positive value within the corresponding live controller limit.
+Both CP reads require `#DATA_OK`: velocity must be positive and no greater than `$VEL_MA.CP`, acceleration positive and no greater than `$ACC_MA.CP`.
 All four motion targets are POS in DAT. The file is closed before READ_JOB returns,
 including after a wrong version; a failed `krl_fclose` also fails the job, and the next
-run's REMOUNT_SHARE closes any file left open. Every input failure returns before the initial HOME and
-before `RSI_CREATE`. `$VEL.CP`/`$ACC.CP` are assigned before PTP PsIn, so a controller
-limit violation also stops before PsIn. A matching app export, SRC/DAT and UTILS
+run's REMOUNT_SHARE closes any file left open. A detected read or range error returns before the initial HOME and
+before `RSI_CREATE`. The accepted `$VEL.CP`/`$ACC.CP` are assigned before PTP PsIn. A matching app export, SRC/DAT and UTILS
 helpers are required together. S/T selects the configuration for PTP; LIN ignores these
 fields. No live configuration comparison before RSI_ON is required.
 
 Live-owner cleanup retires an obsolete shared job file at startup, live replacement, invalidation or shutdown,
 subject to attempt ownership and recovery. Archive-only requests preserve the idle live job. Missing table confirmation or loss of idle device feedback revokes an idle External job and requires fresh Sampling.
-
-For the historical T1 run, the operator confirmed on 2026-11-21 that the approach matched the preview and the robot retreated
-through PsOut and returned to HOME. The RSI capture covers only the streamed part of that run.
 
 ## Not yet verified on the controller
 
@@ -199,7 +181,5 @@ through PsOut and returned to HOME. The RSI capture covers only the streamed par
 - The BOOL spelling the controller sends for Start. The PC accepts `0`/`1` (the 2026-10-21 captures
   contain only these); a packet it cannot decode is kept in the packet capture and not answered.
 - Whether a direct `$TOOL` assignment updates the smartPAD active-tool display (`$ACT_TOOL`); it does not affect motion.
-- Releasing the T1 Start key during RSI_MOVECORR is not supported. Cancel the program and restart from HOME.
 - Whether `krl_fscanf` reports a partially converted FRAME or REAL row as `#DATA_OK`
-  (`STATE_T.HITS` would show the converted count), and that `$VEL.CP`/`$ACC.CP` keep their
-  assigned values through the RSI calls up to LIN PsOut.
+  and whether `$VEL.CP`/`$ACC.CP` keep their assigned values through the RSI calls up to LIN PsOut.

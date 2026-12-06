@@ -92,7 +92,7 @@ Get-NetAdapterAdvancedProperty -Name "KRC4-Direct" -DisplayName "Energy-Efficien
 Automatic External connects the KR C4 to the Delta PLC through `$IN[1..5]` and `$OUT[1..8]` (set by
 the user on the smartPAD, Configuration > Inputs/outputs > Automatic External, 2026-11-13; wiring in
 [ARCHITECTURE.md](../code_context/ARCHITECTURE.md) §1). The operator confirms Y1.5 is wired to EL1809 channel 6 and `$MOVE_ENABLE` is assigned to 1025. `$IN[1025]` is always TRUE and `$IN[1026]` always
-FALSE; outputs above 16 are not mapped to the EL2809. The wiring connects `$OUT[2]` to PLC X1.1. The last documented configuration had this output free. Calibration, Scan and Chamfer reserve it for normal completion after final HOME. Confirm exclusive assignment and observed levels on the installed cell before physical use.
+FALSE; outputs above 16 are not mapped to the EL2809. The wiring connects `$OUT[2]` to PLC X1.1. Calibration, Scan and Chamfer reserve this output for normal completion after final HOME. Successful attempts recorded X1.1 low then high; exclusive assignment on the installed controller still needs confirmation.
 Outputs 138 (`$PR_MODE`) and 139 (`$SS_MODE`) are taken by other machine-data signals; assigning them
 again causes KSS00251 "Signal allocation conflict". `$CHCK_MOVENA` is FALSE (`$OPTION.DAT`), so
 `$MOVE_ENABLE` on `$IN[1025]` does not block external start. The remaining smartPAD values below reflect the recorded configuration.
@@ -118,8 +118,7 @@ again causes KSS00251 "Signal allocation conflict". `$CHCK_MOVENA` is FALSE (`$O
 | | | | `$IN_HOME1` … `$IN_HOME5` | FALSE |
 
 In the repository's `controller/krl/R1/cell.src`, CASE 0 calls `RSI_Probe_Calibration` (PC program 1).
-CASE 1 calls `RSI_Probe_Scan` (PC program 2). CASE 2 calls `RSI_Chamfer` (PC program 3). Program 4 remains a placeholder. The installed
-program-2 selection, share access and RSI Visual routing require commissioning. Velocities are programmed, not reduced by the override:
+CASE 1 calls `RSI_Probe_Scan` (PC program 2). CASE 2 calls `RSI_Chamfer` (PC program 3). Program 4 remains a placeholder. On the installed cell, program 2 completed a measured BlankHoles Scan and Reassign saved its Precise placement; program 3 subsequently completed physical External Chamfer on that instance. See the [confirmed results](../WORKFLOW_VALIDATION.md#confirmed-results) and the remaining [Scan](../WORKFLOW_VALIDATION.md#scan-specific-checks) and [Chamfer](../WORKFLOW_VALIDATION.md#chamfer-specific-checks) checks. Velocities are programmed, not reduced by the override:
 
 - CELL sets the program override `$OV_PRO` to 100 % before every program number (only reached in
   AUT EXT). In T1 the override is the operator's: no program writes it there, and the controller
@@ -140,7 +139,9 @@ The operator confirms Y2.0 controls the spindle. In the native [PLC project](../
 
 The operator reports F1–F3 offline acceptance including C++ Debug build and launch, ISPSoft compilation and independent decoded-source review. The accepted project occupies the native directory above. The operator confirms installed Calibration, Scan and Chamfer KRL and both specialized RSI contexts match repository sources, probe mounting is unchanged since applied Calibration, and the saved ER corresponds to the spindle and cutter.
 
-Equipment acceptance still requires installed PLC revision, completion feedback, stop/recovery and spindle response including loss, braking, approach and retreat. For program 3, measure the installed spindle’s time to operating speed and select Lead-in parameters that provide at least that time before the cutter can first contact material. Streaming starts on the first eligible RSI request after matched ON confirmation. Local BlankHoles CAD is available, but its saved measured placement is Rough. Zero-setback External Chamfer passed source review only. Functional acceptance requires measured Precise placement.
+Conduct abnormal-condition tests under controlled conditions without tool–workpiece contact. Do not deliberately induce communication loss during motion near fixtures.
+
+For program 3, establish the mounted spindle load and PTP dynamics, measure spindle run-up time and choose Lead-in parameters that allow operating speed before first possible contact. Streaming begins on the first eligible RSI request after matched ON confirmation. Check the finished chamfer against the requested size separately. Remaining equipment checks include the installed PLC revision, exclusive completion-output assignment, spindle response to loss and braking, approach and retreat clearances, and untested stop/recovery cases. For program 1 see the [confirmed results](../WORKFLOW_VALIDATION.md#confirmed-results) and [Calibration-specific checks](../WORKFLOW_VALIDATION.md#calibration-specific-checks).
 
 Starting CELL requires its BCO run to HOME in T1 before switching to Automatic External (KSS 8.3 SI
 §8.11); CELL's INIT fold also clears a stale APPL_RUN (`$OUT[7]`) during that BCO run. A new job

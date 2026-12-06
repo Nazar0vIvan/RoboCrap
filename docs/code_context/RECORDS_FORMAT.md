@@ -16,13 +16,13 @@ RoboCrap writes run records under `ROBOCRAP_RECORDS_DIR` (CMake cache path, defa
 
 **Chamfer RSI Sampling.** Each successful hole or straight-edge request creates a `chamfer` folder containing `plan.csv`, the exact v3 `shared_data.txt` and the completion manifest `session.json`. The manifest identifies the sampled job, includes `inputs.shared_data_sha256` for the job bytes, records `outcome` as `sampled` and has zero recording duration. The sample contains only nominal data. Historical executions retain their capture files and outcomes.
 
-**Planar RSI Sampling.** A `scan` folder contains `session.json` with outcome `sampled`, `plan.csv` and `shared_data.txt` (first row `4;2` for Scan). The live export uses the archived bytes. `inputs.shared_data_sha256` identifies those bytes, and `job_id` identifies the numbered Search profiles. Inputs include Refine Job UUID/revision, workpiece identity, mounting pose and observation digest, CAD SHA-256, robot, TCP, applied probe setup and timing. A sample has no measured contacts.
+**Planar Scan Sampling.** A `scan` folder contains `session.json` with outcome `sampled`, `plan.csv` and `shared_data.txt` (first row `4;2` for Scan). For both planar and sphere Scan, the PC saves the archive before attempting to write the same bytes to the live share. After a successful write it arms the recorder and queues the numbered profiles. Scan has no pre-publication check equivalent to Calibration’s measured-placement and connected-RSI guard. Physical Start and Resume check eligibility separately; see the [Scan contract](../controller/RSI_Probe_Scan_CONTRACT.md). `inputs.shared_data_sha256` identifies those bytes, and `job_id` identifies the numbered Search profiles. Inputs include Refine Job UUID/revision, workpiece identity, mounting pose and observation digest, CAD SHA-256, robot, TCP, applied probe setup and timing. A sample has no measured contacts.
 
 Historical v1 probe jobs use `calibration_data.txt` or `scan_data.txt` and the corresponding `inputs.calibration_data_sha256` or `inputs.scan_data_sha256`. Interpret those archives with their original filenames, bytes and manifest keys.
 
-**Sphere RSI Sampling.** A program 2 sphere sample uses the same archive and export. Inputs identify `target` (SPH25), `target_scene_id`, the full accepted `sphere_placement`, and the nominal fixture dimensions and BASE centre in `live_sphere`. The arrays `groups` and `contact_distances_mm` give G1 and G2 and their fixed centre-to-centre distances, in that order. Sampling requires applicable distances for both orientations.
+**Sphere RSI Sampling.** A program 2 sphere sample uses the same archive-first publication sequence as planar Scan; the PC still blocks physical Sphere Scan Start and Resume. Inputs identify `target` (SPH25), `target_scene_id`, the full accepted `sphere_placement`, and the nominal fixture dimensions and BASE centre in `live_sphere`. The arrays `groups` and `contact_distances_mm` give G1 and G2 and their fixed centre-to-centre distances, in that order. Sampling requires applicable distances for both orientations.
 
-**Planar Scan execution.** Program 2 admits measured EG22 and verified BlankHoles under the [Scan route checks](../controller/RSI_Probe_Scan_CONTRACT.md). Other external models and spherical Scan remain offline. Scan opens a second session with the sampled job ID before the export digest check and program-2 request. Resume continues that session. After a controller start, the recorder keeps available captures and ordered detections until normal completion or failure requests final capture. The requested capture for that ID closes acquisition after earlier touch events. A missing final capture, dropped capture rows, incomplete touch sequence, missing success levels or controller failure produces a failed session. A failed digest check produces a failed attempt before motion. A new start requires a new sample. An abort record can close before the job is released. After capture closure, a fresh PLC I/O frame and connected idle RSI must confirm idle hardware with no pending start or resume. This also applies to a startup marker in either operating mode.
+**Planar Scan execution.** Program 2 admits measured EG22 and verified BlankHoles under the [Scan route checks](../controller/RSI_Probe_Scan_CONTRACT.md). The PC refuses physical Start and Resume for other external models and spherical Scan. Scan opens a second session with the sampled job ID before the export digest check and program-2 request. Resume continues that session. After a controller start, the recorder keeps available captures and ordered detections until normal completion or failure requests final capture. The requested capture for that ID closes acquisition after earlier touch events. A missing final capture, dropped capture rows, incomplete touch sequence, missing success levels or controller failure produces a failed session. A failed digest check produces a failed attempt before motion. A new start requires a new sample. An abort record can close before the job is released. After capture closure, a fresh PLC I/O frame and connected idle RSI must confirm idle hardware with no pending start or resume. This also applies to a startup marker in either operating mode.
 
 **Calibration run.** The session opens before the live file digest check and program 1 request. A Passive STOP and acknowledged Resume share the session. The PC records the last PLC observation at closure. A successful terminal observation follows Start acknowledgement and shows the attempt running with no pending command, Finished, CELL active and requesting a program, application inactive, step IDLE and robot at HOME. The PC saves the original program, X1.1 low and subsequent high observations and terminal PLC state for all three programs. Historical Calibration records predate this requirement.
 
@@ -38,7 +38,7 @@ Each explicit Start receives an execution UUID. New execution manifests store `e
 
 ## Folder name
 
-`yyyy-MM-dd_HH-mm-ss_<kind>`, followed by `_failed` when the session failed, for example `2026-11-20_16-58-26_calibration` or `2026-11-21_10-04-51_chamfer_failed`. The time is the local time of the session start; `<kind>` is `calibration`, `scan`, `chamfer` or `test-lin`. When a folder of that name exists, `_2`, `_3`, … is appended. Calibration failures include a failed start, PLC disconnect, missing final capture or RSI data, dropped rows, missing touches and fit errors. An executed chamfer or test LIN session fails when the correction stream did not reach its end (Result 1 echoed by the controller).
+`yyyy-MM-dd_HH-mm-ss_<kind>`, followed by `_failed` when the session failed, for example `2026-11-20_16-58-26_calibration` or `2026-11-21_10-04-51_chamfer_failed`. The time is the local time of the session start; `<kind>` is `calibration`, `scan`, `chamfer` or `test-lin`. When a folder of that name exists, `_2`, `_3`, … is appended. Calibration failures include a failed start, PLC disconnect, missing final capture or RSI data, dropped rows, missing touches and fit errors. For standalone Test LIN and historical Chamfer captures, a missing terminal Result 1 echo marks an incomplete stream. For current AUT EXT Chamfer that echo alone is insufficient: the PC also requires the complete stream, confirmed spindle OFF, normal RSI exit (Stop followed by Start low), fresh X1.1 low then high, normal CELL handover at HOME and both capture drains.
 
 ## Files
 
@@ -71,14 +71,16 @@ JSON indented by 4 spaces, top-level keys in this order, keys inside `inputs`, `
       "format": 1,
       "kind": "calibration",                       // calibration, scan, chamfer or test-lin
       "krl_program": "RSI_Probe_Calibration",
-      "start": "2026-11-20T16:58:26.391+03:00",    // local time of t_s = 0 with UTC offset
-      "duration_s": 1001.234,
+      "start": "2026-12-05T17:21:23.297+03:00",    // local time of t_s = 0 with UTC offset
+      "duration_s": 722.175,
       "outcome": "ok",                             // sampled, ok or failed
       "error": "",                                 // the run error when failed
-      "job_id": "calibration_20261120_135817_781",
+      "job_id": "calibration_20261205_142101_236",
       "inputs": { ... },
+      "operation": 1,                              // explicit Start only; 1 Calibration, 2 Scan, 3 Chamfer
+      "execution_uuid": "f72fb74d-1640-4c50-84a1-53023b53aaf7",
       "result": { ... },                           // fitted scan or calibration with outcome ok
-      "rsi": {"delayed": 30, "dropped": 0, "max_delay": 6, "requests": 132812, "unanswered": 103, "unreadable": 0}
+      "rsi": {"delayed": 2, "dropped": 0, "max_delay": 1, "requests": 108331, "unanswered": 1, "unreadable": 0}
     }
 
 `rsi` is present when the writer receives capture data. `requests` counts stored requests. `unanswered` counts rows without a send attempt, including superseded or protocol-invalid requests. `delayed` counts positive controller Delay D values and `max_delay` is the largest observed value (zero when none is positive). `unreadable` counts requests whose XML yields no decoded elements. `dropped` counts requests omitted by the capture limits.

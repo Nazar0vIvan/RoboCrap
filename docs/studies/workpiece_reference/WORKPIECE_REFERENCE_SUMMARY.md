@@ -18,7 +18,7 @@ three planar datums. A datum here is a selected geometric reference used to loca
    from the reported contacts, compares the measured frame with the nominal frame and offers to
    move the part frame. [SprutCAM workpiece setup](https://kb.sprutcam.com/docs/SprutCAM/17/en/10262.html) · [RoboDK probing](https://robodk.com/doc/en/Addin-Probing.html)
 
-## Problem and project status
+## Registration and the BlankHoles example
 
 The physical part has an unknown position and orientation in robot base frame {B}. The STEP file
 defines nominal geometry in its native workpiece frame {W}. Registration must determine the rigid
@@ -26,22 +26,13 @@ transform matrix from {W} to {B}. The rough and refined results are two estimate
 placement. Probe qualification answers a different question: where the ruby ball centre is
 relative to the robot flange and how a trigger relates to the material surface.
 
-The inspected `BlankHoles.stp` illustrates why the distinction matters. The block measures
+The coordinates in this example belong to the `BlankHoles.stp` export inspected on 17 November 2026. In that export the block measures
 84.5 × 49.5 × 29 mm, with six Ø18 mm through-holes. Its CAD origin is at the centre of the bottom
 footprint. The top, front and left planes meet at (−42.25, −24.75, 29) mm in {W}. From that corner,
 the nominal origin is 42.25 mm along positive CAD X, 24.75 mm along positive CAD Y and 29 mm along
 negative CAD Z. Putting the CAD origin at the touched planes' intersection would misplace every
 hole. Using the nominal 29 mm offset locates the CAD origin relative to the measured top. Only a
 separate measurement could establish the physical bottom or the actual thickness. [STEP inspection](WORKPIECE_STEP_INSPECTION.md)
-
-**Implemented as of 2026-11-22.** RoboCrap fits a plane and cylinder from probe-point JSON in {B},
-intersects them and generates a hole-chamfer trajectory. The runtime CAD worker reads BREP files.
-STEP conversion is a build tool. The KUKA KR 10 and WP-500 touch probe already support automated
-reference-sphere measurements. Since the design was written, **Reassign** can apply the fitted
-ruby centre and save the sphere centre, both orientation-specific contact distances and the result
-ID as primary settings. Preparation also reports failed removal of stale job files and refuses a
-new sampling request on that error. Runtime workpiece STEP import, associations between datum
-faces and touches, and workpiece registration remain proposed. [Application workflow](../../code_context/APP_DESCRIPTION.md) · [Calibration settings](../../../src/application/scene/scenecalibration.cpp) · [Job preparation](../../../src/application/scene/scenemachiningpreparation.cpp)
 
 ## How the proposed workflow locates the clamped workpiece
 
@@ -52,7 +43,7 @@ The operator may collect the rough readings before CAD import by labeling the ph
 and probing side for each touch. Placing the model requires matching those faces to CAD. Hexagon PC-DMIS
 provides a precedent on coordinate measuring machines for manual location followed by automatic
 remeasurement. The choice to acquire stopped robot joint angles on three faces comes from the
-RoboCrap design. [PC-DMIS iterative alignment](https://docs.hexagonmi.com/pcdmis/2023.1/en/helpcenter/mergedProjects/core/18_alignment_topics/Point_Target_Radius.htm) · [Project design, §§3–5](WORKPIECE_REFERENCE_DESIGN.md)
+RoboCrap design. [PC-DMIS iterative alignment](https://docs.hexagonmi.com/pcdmis/2023.1/en/helpcenter/mergedProjects/core/18_alignment_topics/Point_Target_Radius.htm) · [Registration procedure, §§2–4](WORKPIECE_PLANAR_REGISTRATION.md#2-frames-units-and-the-order-of-the-operators-work)
 
 1. **Import and identify the references.** Keep the CAD origin, axes and internal placements,
    converting file lengths to millimetres. Select primary, secondary and tertiary datum groups,
@@ -100,7 +91,7 @@ RoboCrap design. [PC-DMIS iterative alignment](https://docs.hexagonmi.com/pcdmis
 RoboDK documents three-plane probing with at least three contacts per plane and uses the first
 plane's normal for Z. Renishaw's KUKA three-plane macro also assigns the planes ordered roles and
 requires nominally perpendicular planes. Projecting the secondary normal and admitting independent
-oblique planes are choices specified by RoboCrap's design. [RoboDK probing](https://robodk.com/doc/en/Addin-Probing.html) · [Renishaw KUKA guide, §2.7.3](https://www.renishaw.com/resourcecentre/download/user-guide-rcs-p-series-macro-instructions-for-kuka-robot-controllers--140555?userLanguage=en) · [Project design, §5](WORKPIECE_REFERENCE_DESIGN.md)
+oblique planes are choices specified by RoboCrap's design. [RoboDK probing](https://robodk.com/doc/en/Addin-Probing.html) · [Renishaw KUKA guide, §2.7.3](https://www.renishaw.com/resourcecentre/download/user-guide-rcs-p-series-macro-instructions-for-kuka-robot-controllers--140555?userLanguage=en) · [Ordered registration, §4](WORKPIECE_PLANAR_REGISTRATION.md#4-ordered-three-plane-registration)
 
 1. **Plan discrete touches from the accepted rough placement.** Select and spread contacts over
    usable patches on each finite CAD face. Exclude holes, edges within the required margin and
@@ -124,14 +115,14 @@ oblique planes are choices specified by RoboCrap's design. [RoboDK probing](http
    still requires measurement. Compare the fitted outward normal with the direction opposite
    the inward search. Excessive angular disagreement calls for a newly planned pass. A missed
    trigger supplies no point. A partial or failed run preserves its observations and the last
-   accepted placement. [Project design, §4](WORKPIECE_REFERENCE_DESIGN.md) · [Existing sphere touch record](../../code_context/RECORDS_FORMAT.md#touchescsv-and-residual_setscsv)
+   accepted placement. [Measurement inputs and compensation, §3](WORKPIECE_PLANAR_REGISTRATION.md#3-measurement-inputs-and-probe-compensation) · [Existing sphere touch record](../../code_context/RECORDS_FORMAT.md#touchescsv-and-residual_setscsv)
 3. **Recalculate the placement and update the scene.** Construct a new temporary datum frame from
    the three compensated planes using the same intersection and axis rules as in the rough stage.
    Match the original CAD datum frame to this new measured frame. The result is a fresh estimate
    of the position and orientation of {W} in {B}. Compare the two placements at the CAD origin
    and at the machining features, and assess the measurements against the criteria below. Require
    confirmed normal completion of the same job because even the last trigger can precede a retract
-   failure. The proposed controller echoes the job identifier with each touch and the final outcome.
+   failure.
    On acceptance, the refined placement replaces the rough placement of the displayed CAD model.
    The physical workpiece stays clamped throughout both stages.
 4. **Regenerate dependent motion.** Store one active placement, keep raw observations
@@ -170,4 +161,4 @@ for the clamped block.
 The industrial evidence comes from documented procedures. The study did not run commercial
 software or measure registration accuracy on the clamped part. For a source audit or implementation
 detail, see the [28-source record](WORKPIECE_REFERENCE_RESEARCH_SOURCES.md), [research comparison](WORKPIECE_REFERENCE_RESEARCH.md)
-and [full proposed design](WORKPIECE_REFERENCE_DESIGN.md).
+and [planar registration study](WORKPIECE_PLANAR_REGISTRATION.md).

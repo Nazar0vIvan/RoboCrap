@@ -1,6 +1,6 @@
 # Robotic CAM: workpiece frames and planar probing
 
-Research date: 2026-11-19. This is step 3 of the investigation. The questions are whether robotic
+Research date: 2026-11-19. The questions are whether robotic
 computer-aided manufacturing (CAM) uses a workpiece coordinate system, how the real workpiece is
 located relative to computer-aided design (CAD) geometry, and how the documented procedures compare
 with the proposed rough-touch/refined-probing sequence. The supplied STEP is an example, not a
@@ -296,37 +296,7 @@ quantities, from independently known geometry or comparison measurements with st
 using the same robot/probe chain can miss shared systematic errors. Merely reserving some touches
 from a fit does not make those touches an independent metrological reference. ([S27](WORKPIECE_REFERENCE_RESEARCH_SOURCES.md#s27))
 
-## 7. Current project facts checked for this research
-
-The 2026-11-17 baseline is historical. The current code now implements `fitProbeCalibration`:
-eight calibration parameters, repeatability statistics, and verification that refits only the
-sphere centre while keeping the flange-relative ruby centre and contact distances fixed.
-The verification statistic chi95 is the empirical 95th percentile of absolute verification
-residuals, in mm. Successful run completion displays and writes the result. That completion
-path does not apply the result as the measuring TCP. This was checked against
-`src/trajectories/probe/probecalibrationfit.cpp:117-265` and
-`src/application/scene/scenemachiningpreparation.cpp:568-590`, not inferred from the old baseline.
-
-The current run ExecPlan reports a user run with chi95=0.1107 mm and 23 of 36 residual groups
-outside their diagnostic bound (`plans/PROBE_SPHERE_CALIBRATION_RUN_EXECPLAN.md:292-305`). This
-research did not repeat the run or independently reprocess its captures. That value is a sphere
-verification statistic, not a full Cartesian error bound, a workpiece-registration tolerance,
-or proof of a machining capability. The diagnostic result gives a reason to retain model-error
-questions, rather than declaring calibration accuracy adequate for an unspecified task.
-
-The current machining contract still exports robot-base poses and uses null KUKA BASE with
-World-relative RSI corrections (`controller/krl/rsi/chamfer/RSI_Chamfer_Hole_CONTRACT.md:22-33`).
-Changing `$BASE` alone would not redefine the PC's already prepared correction coordinates.
-The relationship between part placement, controller frame and RSI correction frame must remain
-consistent; this is a consequence of the inspected contract, not a proposed controller edit.
-
-Saved paths own immutable geometry/model/tool/settings snapshots
-(`docs/code_context/AGENT_CONTRACTS.md:326-334`). A part-frame correction must therefore be
-distinguished from a new robot-motion calculation. The external CAM sources describe program
-update operations; they do not prove that an old exported controller job is automatically safe
-after a new measured placement. ([S08](WORKPIECE_REFERENCE_RESEARCH_SOURCES.md#s08), [S13](WORKPIECE_REFERENCE_RESEARCH_SOURCES.md#s13), [S16](WORKPIECE_REFERENCE_RESEARCH_SOURCES.md#s16))
-
-## 8. Comparison with the proposed seven steps
+## 7. Comparison with the proposed seven steps
 
 | Proposed step | Evidence and qualification |
 | --- | --- |
@@ -342,7 +312,7 @@ The proposal has a documented industrial basis. The research does not justify tr
 a complete specification or as the sole normal CAM workflow. It also does not justify forcing
 all parts into the rectangular example's face arrangement or origin convention.
 
-## 9. What is established, and what must remain open
+## 8. What is established, and what must remain open
 
 Established by the inspected evidence:
 
@@ -365,5 +335,4 @@ Not established for this project:
 The source set is representative and selected for explicit procedures. It is not an exhaustive
 market survey, a vendor benchmark or proof that undocumented features are absent. CMM procedures
 are labeled as analogies; historical controller manuals and public abstracts are not presented
-as current robot product guarantees. Selecting an implementation belongs to the subsequent
-design step, using these established facts and unresolved requirements.
+as current robot product guarantees. The [planar registration study](WORKPIECE_PLANAR_REGISTRATION.md) derives one construction under explicit datum and measurement assumptions.

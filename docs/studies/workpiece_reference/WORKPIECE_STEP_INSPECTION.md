@@ -1,7 +1,6 @@
 # Workpiece reference: inspection of BlankHoles.stp
 
-This is step 2 of the workpiece-reference study, following
-[the project baseline](WORKPIECE_REFERENCE_BASELINE.md). It records the supplied computer-aided
+This study records the supplied computer-aided
 design (CAD) geometry and the measurements that could locate its planar datums. It does not
 choose an industrial probing procedure or generate robot motion.
 
@@ -58,7 +57,7 @@ surfaces define their parameter coordinates; they do not rotate the workpiece co
 Tiny export terms, approximately 1e-15 mm in some coordinates and 1e-16 in some direction
 components, are shown as zero in the tables. The numerical extraction retained those terms.
 
-![CAD faces and illustrative contact positions](figures/blank_holes_geometry.png)
+![CAD faces and illustrative contact positions](../../figures/blank_holes_geometry.png)
 
 ## Planar faces available as geometric datum candidates
 

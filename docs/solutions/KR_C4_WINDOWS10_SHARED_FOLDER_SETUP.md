@@ -8,7 +8,7 @@
   Subnet mask: 255.255.255.0
 
 (Until 2026-10-23 these were 172.31.1.47 and 172.31.1.147 with mask 255.255.0.0; 172.31.1.x is
-now the RSI subnet. See `plans/RSI_NETWORK_SPLIT_EXECPLAN.md`.)
+now the RSI subnet. See [Architecture, §1: Network](../code_context/ARCHITECTURE.md#network).)
 
 The goal is to let the KR C4 read files written by the PC application through a Windows shared folder.
 
@@ -22,10 +22,10 @@ Create:
 C:\RoboCrapJobs
 ```
 
-Your Qt application can write files such as:
+The PC publishes the controller job at:
 
 ```text
-C:\RoboCrapJobs\job.txt
+C:/RoboCrapJobs/shared_data.txt
 ```
 
 ---
@@ -285,7 +285,7 @@ CWRITE(
     State,
     Mode,
     "krl_mount",
-    "/RoboCrap",
+    "/RoboCrapJobs",
     "//192.168.2.100/RoboCrapJobs",
     "KrcReader",
     "YOUR_HASH_FROM_KHASH"
@@ -309,7 +309,7 @@ KUKA `krl_mount()`:
 If mounting succeeds:
 
 ```text
-/RoboCrap
+/RoboCrapJobs
 ```
 
 becomes the KRL-side name for the PC shared folder.
@@ -317,13 +317,13 @@ becomes the KRL-side name for the PC shared folder.
 For example:
 
 ```text
-/RoboCrap/job.txt
+/RoboCrapJobs/shared_data.txt
 ```
 
 refers to:
 
 ```text
-C:\RoboCrapJobs\job.txt
+C:/RoboCrapJobs/shared_data.txt
 ```
 
 on the PC.
@@ -354,7 +354,7 @@ CWRITE(
     State,
     Mode,
     "krl_fopen",
-    "/RoboCrap/test.txt",
+    "/RoboCrapJobs/test.txt",
     "r",
     FileHandle
 )

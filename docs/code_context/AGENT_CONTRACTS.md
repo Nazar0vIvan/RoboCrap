@@ -171,9 +171,9 @@ in [ARCHITECTURE.md](ARCHITECTURE.md); this file states only constraints.
   candidate unpublished until graphics acceptance; publish the model to ScenePlayback once; commit
   later poses only after transform acceptance. Surfaces/windows are restored from drawing values/CAD
   results without a robot-state/model pointer or model revision change.
-- Application assetpaths.* selects the deployed CAD and OCCT resource directories; main passes the
+- The `RoboCrap3D` target owns `assetpaths.h/.cpp`, which select the deployed CAD and OCCT resource directories. `main` passes the
   OCCT resource directory to OccController at construction. initializeOcct keeps resource checks,
-  environment variables and external Font_FontMgr failure handling; Viewport selects no paths.
+  environment variables and external Font_FontMgr failure handling.
 - Built-in BREP assets come from applicationDirPath()/resources/cad. Locate Workpiece reads the
   selected external STEP directly. cmake/DeployOcct.cmake stages OCCT runtime dependencies including
   TKDESTEP, resources, robot link BREPs and generated BREPs beside the executable and at installation.
@@ -186,8 +186,7 @@ src/application/main.cpp; for QML registration also Build and modules.
 
 - Hub.device(key) returns a DeviceRunner on the QML thread; keep its QQmlPropertyMap there.
   DeviceHub::add takes a parentless AbstractDevice and moves it to I/O. FTS/RSI share ControlIO and
-  PLC uses GeneralIO; main.cpp's FTS-to-RSI signal relies on this, so recheck connections/data races
-  before changing groups.
+  PLC uses GeneralIO.
 - The runner queues startReq, stopReq and invokeReq. Never call device methods from QML's thread;
   AbstractDevice's internal direct meta-call already runs on its I/O thread.
 - Create/use/destroy sockets and timers on their I/O thread via startDevice/stopDevice. Preserve
@@ -242,8 +241,8 @@ src/application/main.cpp; for QML registration also Build and modules.
   accepted-peer requests under the installed table, including unanswered ones, up to each buffer's
   limits. `captureReady` passes a capture to the recorder. An installed Chamfer table stays in Prepared until the PLC acknowledges the running program and the matching attempt receives motion permission.
   Test LIN and numbered probe jobs retain their table and capture lifetimes. Protocol details are in
-  `docs/controller/RSI_Chamfer_CONTRACT.md` ("PC behavior") and
-  `docs/controller/RSI_Probe_Calibration_CONTRACT.md`.
+  [Program 3 in AUT EXT](../controller/RSI_Chamfer_CONTRACT.md#program-3-in-aut-ext), the
+  [Calibration contract](../controller/RSI_Probe_Calibration_CONTRACT.md) and the [Scan contract](../controller/RSI_Probe_Scan_CONTRACT.md).
 
 ## Geometry and scene
 
@@ -514,10 +513,9 @@ Apply Geometry and scene to numerical changes.
   sphere exit to the first gauge entry in Dry Run. Calibration RSI Sampling automatically saves the combined plan in the configured records directory
   for synthetic and measured placements. The sampled inputs retain the measuring setup, accepted SPH25 placement
   and EG22 pose, placement revision, observation digest and CAD revision. Replacing either fixture or the measuring TCP invalidates the combined path.
-- RSI: before edits read docs/controller/RSI_Chamfer_CONTRACT.md (frames, signals, PC
-  behavior, offset reconstruction, diagnostics, shared_data.txt and the KRL reader) and, for
-  calibration, docs/controller/RSI_Probe_Calibration_CONTRACT.md (job file, search
-  streams, KRL flow, record files), then chamferrsistream, probersistream, scenemachiningpreparation
+- RSI: before edits read the Chamfer contract ([Program 3 in AUT EXT](../controller/RSI_Chamfer_CONTRACT.md#program-3-in-aut-ext), frames, signals, offset reconstruction, diagnostics and the job reader).
+  For numbered jobs also read the applicable [Calibration](../controller/RSI_Probe_Calibration_CONTRACT.md) or
+  [Scan](../controller/RSI_Probe_Scan_CONTRACT.md) contract for search streams, job files, KRL flow and records. Then read chamferrsistream, probersistream, scenemachiningpreparation
   and devices/rsi/rsidevice. The constraints below are not repeated there:
   - Sampling success, a bound socket or a delivered reply is not controller readiness and never grants
     permission to move the robot. Chamfer Sampling and combined calibration can archive offline.

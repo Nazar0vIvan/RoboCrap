@@ -1,6 +1,6 @@
 # RSI_Probe_Calibration run: controller/PC contract
 
-The probe sphere calibration session on the robot: HOME, then the steps of the calibration path
+The combined probe calibration session on the robot: HOME, then the steps of the calibration path
 generated in the Calibration submode (48 sphere calibration, 44 sphere verification and 32 EG22 touches for the reference fixtures),
 executed by KRL as PTP, LIN and CIRC transfers and RSI searches for WP-500 contact (`$IN[8]`) on both fixtures.
 
@@ -24,16 +24,13 @@ placements and a connected RSI socket, preparation atomically writes the archive
 
 *Start Calibration* requires the selected, current measured combined job, its installed RSI table and current PLC Run conditions.
 Preparation opens the execution session, writes the operation, job ID and execution UUID to `scan_in_progress` and checks the live file against its sampled SHA-256 before requesting program 1.
-After a Passive STOP, acknowledge the message on the smartPAD before using
-*Resume*. The PLC sends PGNO 0 and `CELL.SRC` calls `RSI_Probe_Calibration ( )` in CASE 0 (`controller/krl/R1/cell.src`).
+For a new Start, the PLC sends PGNO 0 and `CELL.SRC` calls `RSI_Probe_Calibration ( )` in CASE 0 (`controller/krl/R1/cell.src`). After a Passive STOP, acknowledge the message on the smartPAD before using *Resume* to continue the same attempt.
 A new start requires `$IN_HOME`, because the program
 begins with `PTP HOME` and in AUT EXT there is no BCO run; after a `StepLimit` end or a missed search
 the robot can stand near the sphere or gauge (at the search start after a missed touch), so jog it clear in T1, select CELL and
 make its BCO run to HOME before the next Run. CELL runs the program at override 100 %; the PTP velocity comes from
 `INIT_PTP_VEL` (10 % in AUT EXT) and the transfers from the job file. RSI Sampling must run in the same
-RoboCrap session before Run (the PC deletes the job file at start-up; without it the program returns
-after HOME). The archived sphere-only session (485 steps) took 16 min 41 s in AUT EXT and needs the PC power settings
-of `docs/hardware_context/HARDWARE_SETUP.md` "Power settings for RSI".
+RoboCrap session before a new Run. A file retained for recovery is not a prepared job for a new Start. Without the file the program returns after the initial HOME. Use the [RSI power settings](../hardware_context/HARDWARE_SETUP.md#power-settings-for-rsi).
 
 ## Frames and motion
 
@@ -50,8 +47,10 @@ the program override to 100 %, so `$VEL.CP` specifies the commanded transfer fee
 XYZ are mm; ABC are principal Z-Y-X Euler angles in
 degrees. POSCORR1 uses RefCorrSys = World; a search stream carries only X/Y/Z increments.
 
-Each search starts at the touch's start pose, 3 mm outside the nominal contact on the outward
-sphere normal. At 1 mm/s the PC commands 13 rising 4 ms intervals over 0.026 mm, then full feed through
+Each Search moves inward from a start pose 3 mm outside the nominal ball-centre contact pose.
+On SPH25 the outward normal runs radially from the sphere centre to the contact. On EG22 it
+points along the mounted gauge’s negative Y axis for face A and positive Y axis for face B.
+The planned ball centre at contact is one physical ball radius outward from the selected face point. At 1 mm/s the PC commands 13 rising 4 ms intervals over 0.026 mm, then full feed through
 nominal contact. On a miss it brakes over the last 0.026 mm of the 5 mm line and sends 50 settle zeros.
 Each XYZ increment differences consecutive six-decimal WORLD offsets. ABC remain zero.
 
@@ -71,7 +70,7 @@ the advance run (KUKA Robot Programming 1, "Computer advance run"); the `$POS_AC
 
 ## PC behavior
 
-The PC uses the RSI exchange described in `RSI_Chamfer_CONTRACT.md`. The combined job holds
+For the common RSI lifecycle and 4 ms cycle timing, see [RSI Motion](../../controller/rsi_config/RSI_Motion.md#context-lifecycle-and-cycle-timing). The combined job holds
 one Search profile per sampled touch. For the M5 reference route, 1–48 are Calibration, 49–92 Verification and 93–124 EG22. Older jobs retain the numbering in their own `plan.csv`.
 
 - Probe packets require the selected Operation, a positive decimal TouchIndex and a single Touch of 0 or 1. A contact also requires finite actual axes A1–A6.
@@ -115,14 +114,18 @@ Every target is the saved animation TCP of the step's end point, reproduced with
 CIRC auxiliary point lies on the start shell (sphere of radius contact distance + 3 mm) halfway
 along the arc, with the target's orientation.
 
-`READ_JOB()` reads the first row with `%d;%d` and requires `#DATA_OK`, `State.HITS==2` and `4;1`. On failure it closes the file and returns before reading ToolFrame. Deploy the PC writer and both KRL readers together and repeat Sampling.
+The row descriptions above specify what the PC writes. The local `READ_JOB()` requires
+`#DATA_OK`, Version 4 and Operation 1 on the header read. A mismatch closes the file before
+ToolFrame is read. Deploy the PC writer and both KRL readers together and repeat Sampling.
 
-The payload requires a step count of 1–600, kinds 1–5, `#DATA_OK`,
-the exact formatted conversion count (1 per scalar, 2 per command, 6 per FRAME and 8 per POS),
-and S in 0–7 / T in 0–63 for every POS row (`READ_POS`). Each command read starts with kind 0 and touch −1.
-SEARCH indices must be consecutive from 1. Other kinds require touch 0. HOME occurs exactly once as the last command. Every
-input failure returns after HOME and before `RSI_CREATE`. The file is closed before `READ_JOB`
-returns; the next run's `REMOUNT_SHARE` closes a file left open.
+`READ_FRAME` checks the ToolFrame read for `#DATA_OK`; the two CP scalar reads also check
+status, not the live CP limits. The reader requires `#DATA_OK` for the step count (1–600)
+and each command header (kind 1–5, initially 0; touch initially −1). SEARCH numbers must
+be consecutive from 1, every other kind must carry touch 0, and HOME must occur exactly
+once, as the last command. For each required POS, `READ_POS` checks `#DATA_OK`, S in 0–7
+and T in 0–63. None of these reads checks the exact conversion count. A successful job
+also requires a successful close. A read failure returns after the initial HOME and before
+`RSI_CREATE`; the next remount closes any file left open.
 
 The PC removes the file with the other released controller exports at startup, accepted job replacement
 (chamfer, Scan, Calibration or test LIN), source invalidation and orderly shutdown. Recovery retains ownership
@@ -169,34 +172,16 @@ A computed fit supplies `residual_sets.csv`. A successful session also stores th
 in `session.json`. `python -I python/calibration/calibration_fit.py records/<folder>` repeats
 the fit from the plan and touch angles. See the [record format](../code_context/RECORDS_FORMAT.md).
 
-## Verified on the controller
+## Controller evidence and outstanding cases
 
-Runs of 2026-11-11 with `StepLimit` = 10 (plan id `20261111_150029_843`, touches 1–3) and 58
-(`20261111_152601_386`, the first pass G1, touches 1–19), user-authorized:
-- The SRC and DAT compile and run, including the 600-element DAT arrays, `$POS_ACT` into E6POS,
-  the PTP/LIN/CIRC steps with `$ORI_TYPE=#CONSTANT` and the `StepLimit` end with `LIN SearchStart`.
-- All 22 searches stopped on `$IN[8]`; `Touch` arrives as 0/1 through DIGIN1.Out1, which also feeds
-  OR1.
-- Every search is preceded by exactly 3 Start = 0 packets (the 12 ms wait), and each search played
-  its own stream.
-- Detection 781–846 cycles after the search start; every touch was found in the capture.
+See [Confirmed results](../WORKFLOW_VALIDATION.md#confirmed-results) for the normal combined
+execution. All detections can be present after the last SEARCH but before the final retract,
+retreat and HOME. Check that this
+early return cannot pass the terminal HOME and fresh X1.1 requirements.
 
-The context uses large POSCORR1 limits (user, 2026-11-11), so these runs do not show whether
-POSCORR1 starts every search from zero; with those limits it does not matter.
-
-Full session in AUT EXT, 2026-11-14 (plan id `20261114_170013_165`, started from RoboCrap through
-the PLC, PTP 5 %, transfers 10 mm/s, override 100 %): 485 steps in 16 min 41 s, 158 searches all
-stopped on `$IN[8]`, touch numbers 1–158 once each, detection 770–863 cycles after the search start.
-
-## Not yet verified on the controller
-
-- Combined execution and recovery. An early return at the last SEARCH can provide all
-  planned detections before the final retract, retreat and HOME. Commissioning must establish that terminal HOME feedback
-  plus the recorded X1.1 transition distinguishes that return. Verify full route and last-Search cutoff with the installed revisions.
-- That the `INIT_PTP_VEL` velocity and `$ACC_AXIS` = 20 % are kept through the RSI calls for the PTP
-  moves between passes (the first pass has no such PTP after a search); the full AUT EXT session of
-  2026-11-14 showed no visible difference, nothing was measured.
+- Whether POSCORR1 starts each search from zero is unresolved; operation with large limits did not establish this.
+- Persistence of the `INIT_PTP_VEL` velocity and `$ACC_AXIS` = 20 % across RSI calls for PTP moves between passes remains unmeasured.
 - Sampling checks the rounded Search extension through the 2 mm overtravel with seeded IK, joint speeds
-  and applicable fixture clearances. Dry Run shows only the prefix through nominal contact.
+  and applicable fixture clearances. Dry Run shows only the prefix through nominal contact; physical overtravel remains unverified.
 - Braking distance after ExitMoveCorr at 1 mm/s.
-- A missed search and its `LIN SearchStart` exit (no search missed so far).
+- Retraction to `SearchStart` after a missed search on the installed revision.

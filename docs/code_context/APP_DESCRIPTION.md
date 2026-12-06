@@ -20,14 +20,13 @@ the entry and exit staging poses. For a hole, both origins lie at the same point
   Changing the spindle TCP invalidates saved machining paths until they are regenerated.
 - Measuring EE (Measuring mode): name, ruby ball diameter and stylus length are displayed
   read-only. The ruby ball centre relative to the flange (default: controller TOOL_DATA[5]) is
-  edited and committed with Apply; its X, Y, Z are saved in `settings/probe_calibration.json` in
-  the repository (A, B, C are not) and loaded at the next start, and the probe model is drawn with
-  its ball at this point. Changing it removes the calibration path.
+  edited and committed with Apply. The application saves X, Y, Z (not A, B, C) in
+  `probe_calibration.json` under the configurable `ROBOCRAP_SETTINGS_DIR`. The default file is
+  `settings/probe_calibration.json`. On startup the application loads the centre and draws the ball there. Changing it removes the calibration path.
 - Hole geometry comes from measured plane and cylinder point files (JSON). External edges come from a placed STEP solid.
 - At startup the viewport draws the work table from `settings/table.json`. Its centre is given in
   robot base coordinates, with its sides along base X and Y. The table stays visible in every mode.
   Scan Path generation checks the ruby ball against the finite table surface, including its edges.
-- `QxTextInput` uses dp00 fill for editable fields, dp04 fill with medium-contrast text and a dp24 border for read-only fields, and transparent fill when disabled.
 
 ## Workflow
 
@@ -52,19 +51,19 @@ the entry and exit staging poses. For a hole, both origins lie at the same point
    Select the generated Calibration Path for *Dry Run* or *RSI Sampling*. Combined sampling archives one
    124-touch job for the reference fixtures in `shared_data.txt` with first row `4;1`. The sampled plan lists the actual command number for each search. *Start Calibration* requires a live job prepared from measured placements,
    its installed RSI table and a ready PLC. Repeat Start requires fresh Sampling. With nothing selected,
-   Properties displays the last calibration result.
+   Properties displays the last calibration result. See the [Calibration contract](../controller/RSI_Probe_Calibration_CONTRACT.md).
 
    **Path / Sphere Scan** opens the SPH25 preset with fixed G1 + G2 groups. Set the search feed (default 1.0 mm/s)
-   and choose **Generate**. The selected path supports *Dry Run* and offline *RSI Sampling* with EG22 absent.
+   and choose **Generate**. The selected path supports *Dry Run* and *RSI Sampling* with EG22 absent.
    The results window shows the archived fitted centre and signed XYZ displacement in BASE mm. Physical Sphere Scan
    Start and Resume remain unavailable.
 
    Select a compatible EG22 Refine Job to open the Scan Path editor. Generate a G1 or G2 path and select it for
-   *Dry Run* or *RSI Sampling*. Sampling saves the numbered searches and exports the archived `shared_data.txt` bytes to `C:/RoboCrapJobs/shared_data.txt` with first row `4;2`.
+   *Dry Run* or *RSI Sampling*. For both planar and sphere Scan, Sampling first saves the numbered job with header `4;2`, then attempts to publish the archived bytes to `C:/RoboCrapJobs/shared_data.txt`. A successful write arms the job and queues the profiles. Unlike Calibration, Scan does not require measured placements or a connected RSI socket for this publication.
    For EG22, *Start Scan* requires a measured mounting, the verified CAD digest, the current job and three G2 passes at 1 mm/s, matching installed RSI job, verified file bytes
    and fresh PLC feedback for Automatic External, idle and HOME. *Resume* follows the interrupted run from either
    measuring workspace. The status bar shows its progress and the result window presents the archived fit.
-   See the [calibration contract](../controller/RSI_Probe_Calibration_CONTRACT.md).
+   See the [Scan contract](../controller/RSI_Probe_Scan_CONTRACT.md).
 
 2. **Load measured geometry (Measuring mode, Geometry submode).**
    Open *Import Geometry* and choose *Plane* for the workpiece end surface or *Cylinder* for the hole.
@@ -117,12 +116,8 @@ the entry and exit staging poses. For a hole, both origins lie at the same point
    With connected idle PLC and RSI feedback throughout an eligible External sample, the application publishes the archived bytes and reports the RSI table confirmation. Close Locate Workpiece and the chamfer editor. Start Machining requires no busy operation or outstanding failed archive, connected idle PLC and RSI, APPL_RUN low, the current measured Precise placement, matching path, live file and installed table, current AUT EXT inputs at HOME and spindle command off. Choose the Lead-in span and machining speed so the spindle can reach operating speed before the cutter can first touch material. The first eligible RSI request after the matched spindle ON confirmation starts the sampled Lead-in. During an attempt the same slot offers Stop machining. This revokes PC corrections and requests spindle OFF. It cannot halt running KRL. After failure inspect the edge and use Release job once the cell returns to idle at HOME. Retry archive writes the captured attempt again. The KRL reader also accepts historical v2 hole jobs.
    See the [record format](RECORDS_FORMAT.md).
 
-## Scope and status
+## Device panels
 
-- Physical Chamfer execution belongs to stage 9 in AUT EXT. Probe calibration retains its separate program 1 workflow.
-- Two complete calibration sessions (158 touches each) ran in Automatic External on 2026-11-14 and
-  2026-11-17 (historical operator runs with the earlier route).
-- The operator reported matching preview and physical motion with the former T1 Chamfer publication on 2026-10-24.
-- Device panels (PLC, force/torque sensor, network settings) show and control the connected
-  devices; the Network page prepares the *RSI test LIN* probe-stop test
-  ([RSI_Probe_Check_CONTRACT.md](../controller/RSI_Probe_Check_CONTRACT.md)).
+Device panels (PLC, force/torque sensor, network settings) show and control the connected
+devices; the Network page prepares the *RSI test LIN* probe-stop test
+([RSI_Probe_Check_CONTRACT.md](../controller/RSI_Probe_Check_CONTRACT.md)).

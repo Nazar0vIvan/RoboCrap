@@ -1,64 +1,32 @@
-# Workpiece reference and planar probing: proposed design
+# Workpiece planar registration
 
-Design date: 2026-11-19. This is step 4, following the
-[project baseline](WORKPIECE_REFERENCE_BASELINE.md),
-[example inspection](WORKPIECE_STEP_INSPECTION.md) and
-[industrial research](WORKPIECE_REFERENCE_RESEARCH.md).
-This document specifies proposed behavior; it does not describe an implemented feature or authorize
-hardware actions. The current-code observations below were checked against the working tree.
+Rough manual contacts and refined probe triggers give two estimates of the same rigid placement of a CAD workpiece in the robot base. This study derives the measurement and registration calculations, then identifies the information needed to plan the probing motion and assess its accuracy. A primary, secondary and tertiary plane determine the datum frame in that order. The primary plane retains its orientation when the measured angles differ from CAD. Accessible patches of a plane may be disconnected.
 
-The user selected primary, secondary and tertiary planes, preserving the primary plane's orientation
-when measured planes disagree with CAD. The STEP example does not restrict supported dimensions,
-part shapes, plane angles or coordinate origins. Accessible portions of a plane may be disconnected.
+The [BlankHoles STEP inspection](WORKPIECE_STEP_INSPECTION.md) supplies a worked part geometry. The [industrial research](WORKPIECE_REFERENCE_RESEARCH.md) compares probing and datum conventions. The derivation allows nominal plane angles and coordinate origins other than those of the example.
 
-## 1. Design decisions
+## 1. Registration assumptions
 
 1. Keep nominal CAD geometry permanently in its native workpiece frame {W}. Estimate one rigid
    transform matrix placing that frame in robot base {B}; rough and refined results estimate the
    same frame definition.
 2. Use three ordered datum groups. Each group contains one supporting plane and one or more
-   associated coplanar CAD faces. Fit measured planes by the existing least-squares operation,
-   then construct the ordered registration described in section 5.
+   associated coplanar CAD faces. Fit measured planes by least squares,
+   then construct the ordered registration described in section 4.
 3. Treat that construction as an engineering registration convention. It is not a simulation
    of physical datum contact or an assertion of ISO/ASME compliance. A least-squares plane through
    measurements differs from an external plane tangent to material high points; the
    [research](WORKPIECE_REFERENCE_RESEARCH.md#42-datum-precedence-and-global-best-fit-are-different-choices)
    records that distinction.
 4. Interpret workpiece scanning as repeated discrete touch-trigger searches. Continuous-contact
-   scanning and force correction are outside this design.
+   scanning and force correction are outside this study.
 5. Preserve raw actual-angle measurements and fitted measurement planes in {B}. Moving the nominal
    CAD must not move those measurements.
-6. Keep the existing robot-base motion engine and null-KUKA-BASE/World-RSI execution convention.
+6. For work prepared in robot-base coordinates, assume null KUKA BASE and WORLD aligned with the robot base.
    Convert workpiece-local geometry into {B} before robot-motion preparation.
 7. Keep numerical construction, acceptance against specified requirements and independent accuracy
    evidence distinct. No machining tolerance follows from a successful plane fit.
 
-## 2. Current behavior and the proposed replacement
-
-| Area | Current behavior | Proposed behavior |
-| --- | --- | --- |
-| Plane input | JSON XYZ samples, one radius and a numerical compensation sign | Identified touches associated with a datum, an immutable robot/probe model and a prepared search |
-| Plane fitting | Plane::fromPoints uses singular value decomposition; the normal sign follows its largest component | Reuse the fit; determine the physical normal sign from the recorded probing side |
-| Plane bounds | BoundedPlane displays one enclosing rectangle | Keep that display option; use CAD trim boundaries and separate allowed probing patches for planning |
-| Registration | No three-plane workpiece frame | Apply the same ordered construction to nominal and measured plane triples and compose their transform matrices |
-| CAD loading | Runtime BREP only; build-time STEP conversion | Add runtime STEP reading to the existing private CAD worker and retain native coordinates |
-| Selection | Subshape detection becomes a whole-object selection | Preserve whole-object picking; add model-bound planar-face references for datum selection |
-| CAD placement | DrawingModel permits translation only | Give a CAD model one rigid placement matrix, preserving canonical topology |
-| Machining | Saved motion contains geometry and TCP targets in robot base coordinates | Also retain the original workpiece-local machining recipe for workpiece-dependent motion |
-| Probe result | Sphere-fit results are displayed/written, without accepting a numerical measuring model | Explicitly accept the coupled fitted tool position, contact distances and result provenance |
-| Prepared output | Robot/tool revisions and immutable motion identity determine compatibility | Include workpiece/definition revisions and reject stale generation/sampling results |
-
-Code evidence: `src/geometry/plane.cpp:8-47`;
-`src/geometry/boundedplane.cpp:20-91`;
-`src/application/scene/scenesurfaceimporter.cpp:23-95`;
-`src/application/scene/scenemachining.cpp:107-180`;
-`src/application/scene/scenemachiningpreparation.cpp:568-590`;
-`src/viewport/include/viewport/occcontroller.h:46-50`;
-`tools/cadstep2brep/main.cpp:33-42`.
-The historical baseline's statement that the sphere estimator is absent no longer describes
-the current code.
-
-## 3. Frames, units and the order of the operator's work
+## 2. Frames, units and the order of the operator's work
 
 {B} is the project's robot-base frame. {W} is the native CAD frame, with file length units converted
 to millimetres (mm) without recentering or rotating the part. {F} is the flange frame. {P} is the
@@ -78,7 +46,7 @@ $$
 {}^{j}A_i
 $$
 
-### Required correction to the original order
+### Order of datum association and measurement
 
 Rough touches may be recorded before loading CAD. Those touches can determine {D_R}, but cannot
 determine the CAD origin and axes without the nominal datum correspondence and offsets.
@@ -90,7 +58,7 @@ The resulting operator sequence is:
 1. Create a workpiece entry. Load CAD and define the three ordered datum groups, or import earlier
    rough measurements first and complete that CAD association afterward.
 2. Obtain/import rough T1 contact observations for each group and identify the probing side.
-   Calculate a rough candidate using sections 4-5. Display a preliminary {D_R} if useful, but label
+   Calculate a rough candidate using sections 3–4. Display a preliminary {D_R} if useful, but label
    the CAD unregistered until both nominal and measured definitions exist.
 3. Accept the rough placement for visualization and probing preparation. Place CAD using {W_R};
    its original coordinates remain unchanged.
@@ -105,24 +73,11 @@ Loading unregistered CAD may show an explicitly labeled selection preview at its
 That preview is not an accepted physical placement and supplies no executable robot targets.
 No CAD origin convention is inferred from the example workpiece.
 
-## 4. Measurement inputs and probe compensation
+## 3. Measurement inputs and probe compensation
 
-### 4.1 Accept one coupled measuring model
+### 3.1 Coupled measuring model
 
-The existing sphere result contains fitted flange-relative ruby-centre coordinates and two contact
-distances. `SceneMachiningPreparation::endRun` writes the result but does not apply it.
-`SceneEndEffectors::applyMeasuringTcp` currently accepts a manually entered pose, without storing
-the contact distances or calibration identity.
-
-Extend the existing tool owner to accept one immutable numerical measuring model, denoted by
-$\mathcal Q$: fitted ruby centre, contact distances, reference-sphere radius, robot-model identity, probe mounting identity,
-search feed, lead-in conditions, orientation definitions, measured direction sets and result diagnostics.
-Apply the fitted centre and associated compensation values together. A manual TCP change or changed
-mounting/model invalidates that accepted association. Do not reconstruct the model from result rows.
-Accepting a model does not certify its accuracy.
-Require finite parameters and physically usable positive radii. Check the assumed parallel
-probe/flange axes when accepting the measuring TCP; a nonzero manually edited TCP rotation cannot
-silently survive as though the sphere fit had estimated that rotation.
+Let $\mathcal Q$ denote the measuring model used to interpret one set of contacts. It includes the fitted flange-relative ruby centre, orientation-specific contact distances, reference-sphere radius, robot and probe mounting identities, search feed, lead-in conditions, orientation definitions, measured direction sets and fit diagnostics. The fitted centre and compensation values must belong to the same setup. Changing the measuring TCP, mounting or model invalidates that association. A usable model requires finite parameters, positive radii and the assumed alignment of the probe and flange axes. The sphere fit does not estimate an arbitrary probe rotation.
 
 For orientation class o, let rho_o be the fitted contact distance in mm, r_s the sphere radius
 used by the method, and r_eff,o the effective radius in mm. These quantities belong to the
@@ -137,7 +92,7 @@ a different radius later changes the measurement model. The effective radius inc
 mean detection/pretravel effects and need not equal the nominal physical ruby radius, 1.5 mm.
 See `docs/calibration/ROBOT_PROBE_SPHERE_CALIBRATION_METHOD_RU.md:211-243`.
 
-Initially, keep each datum pass at one accepted probe orientation/class and search feed.
+Keep each datum pass at one accepted probe orientation/class and search feed.
 The sphere method uses 1 mm/s and verifies G1/G2 orientations; its probe axes are parallel to the
 flange axes. G1 has A=180, B=0, C=180 degrees; G2 has A=0, B=90, C=0 degrees in that convention.
 Do not rotate those orientations with {W} or treat arbitrary measuring-TCP ABC as equivalent.
@@ -155,29 +110,20 @@ Workpiece preparation must allow enough travel before the earliest plausible con
 accepted response model to apply, or supply evidence of equivalent response. Equal commanded feed
 alone is insufficient. The 3 mm value is not a universally verified minimum clearance or lead-in.
 
-### 4.2 Raw observations
+### 3.2 Raw observations
 
 For rough input, record the datum group, actual joint-angle snapshot, probing side,
 tool/model identity and acquisition method. A stopped manually jogged contact is an approximate
 observation, not the first-trigger measurement used by the precise RSI procedure.
-Current `recordTouch` ignores detections outside a calibration run; the existing RSI connection
-does not automatically acquire arbitrary T1 jog contacts.
 
-For the first rough workflow, provide explicit entry/import of six actual joint angles from an
-identified source, such as stopped `$AXIS_ACT_MEAS`, and the physical side for each observation.
-Reconstruct centres using the project's forward kinematics. Do not mix controller Cartesian XYZ
-into this reconstruction: controller BASE/TOOL definitions alone do not establish that its
-kinematic corrections match the project model.
-See `docs/calibration/ROBOT_PROBE_SPHERE_CALIBRATION_METHOD_RU.md:84-97`.
-New automatic jog acquisition would require a separate controller/data mechanism.
+Six actual joint angles from an identified source, such as a stopped `$AXIS_ACT_MEAS` reading, and the physical probing side identify a rough observation. Reconstruct the centre with the robot model used for registration. Controller Cartesian coordinates depend on the controller's kinematic corrections as well as BASE and TOOL. [Probe measurement method](../../calibration/ROBOT_PROBE_SPHERE_CALIBRATION_METHOD_RU.md)
 
 For these manually held rough contacts, use the stated nominal physical tip radius, initially
 1.5 mm, for the approximate plane offset. A stopped jog observation need not have the calibrated
 search feed, lead-in or trigger timing, so it must not silently inherit the refined effective-radius
 claim. Record this approximation and use the result only as an initial placement estimate.
-The rough editor displays the fitted normal in {B}; the operator explicitly selects which side
-contains the probe before contact. Retain that sign choice with the raw observations and associate
-it with the corresponding nominal CAD face's free-space side.
+
+Record the side containing the probe before contact and associate it with the nominal CAD face's free-space side.
 
 For an automated workpiece attempt, retain:
 
@@ -188,16 +134,9 @@ For an automated workpiece attempt, retain:
 - Missing/failed touches and explicit repetitions, with their own identities.
 - The robot/probe model snapshots and raw packet-capture reference.
 
-Use a new prepared job identifier for each workpiece attempt or refinement pass. Extend the current
-detection event with its source job identity; touch number alone cannot reject a queued detection
-from a replaced job. Retain partial records after failure, without silently averaging or replacing
-earlier observations.
+Associate each detection and any partial record with the measured attempt and its touch number. Retain repeated observations separately. When timing is needed, use the associated packet timestamp and controller cycle counter (IPOC). Touch order and animation time cannot establish detection time.
 
-The current event and detection CSV have no per-touch time or controller cycle counter IPOC.
-The packet capture has real timing/IPOC values. Do not invent detection time from touch number
-or animation time; preserve the packet association if timing is later required.
-
-### 4.3 Reconstruct centres, fit, then compensate
+### 3.3 Reconstruct centres, fit, then compensate
 
 Let $\mathcal A_j$ denote the tuple of six scalar joint-angle readings for touch j, in degrees;
 it is not a Cartesian vector. Let $\mathcal K$ be the saved robot model. The robot model and accepted
@@ -261,12 +200,11 @@ remeasure if the mismatch exceeds an established limit. Until that limit and dir
 are supported, the compensated offset is a model-based estimate. Fitting the normal afterward
 does not retrospectively make an oblique trigger measurement exact.
 
-## 5. Ordered three-plane registration
+## 4. Ordered three-plane registration
 
-### 5.1 One construction applied to both data sets
+### 4.1 One construction applied to both data sets
 
-The following is the proposed calculation, derived geometrically. It is not a claim that a vendor
-uses this exact solver. Nominal and measured inter-plane angles need not be 90 degrees.
+The construction applies the same geometric rule to the nominal and measured triples. Nominal and measured inter-plane angles need not be 90 degrees.
 
 Let $\mathcal P$ be one ordered set of three signed planes in frame {f}; i=1,2,3 identifies primary,
 secondary and tertiary. Its inputs are unit normals and signed offsets h_i in mm.
@@ -311,8 +249,6 @@ Reject a zero or numerically unreliable projection. Its length is the sine of th
 the first two normals, so nearly parallel planes also amplify orientation error.
 Place the three unit axes in X/Y/Z columns and the intersection in the translation column to
 obtain the temporary frame's transform matrix.
-Reuse `prjUnitOnPlane`, `basis2rot`, `makeTransform` and `inverseRigidTransform` where their
-preconditions hold; `vecs2basis` alone does not orthogonalize three measured normals.
 
 Let $\mathcal P_N$ be the nominal CAD triple in {W}, and $\mathcal P_s$ the measured triple in {B},
 where s=R for rough data or s=P for refined data. Their temporary frames are {D_N} and {D_s}.
@@ -348,7 +284,7 @@ would require a different, explicitly specified surface-association operation.
 Three independent measured planes always intersect; a zero intersection residual is therefore
 not a redundant check of measurement quality.
 
-### 5.2 Numerical example, independent of the supplied STEP
+### 4.2 Numerical example, independent of the supplied STEP
 
 This hypothetical example deliberately includes a nonorthogonal secondary plane.
 All coordinates and constants in the table use mm. Nominal coordinates are X/Y/Z in {W};
@@ -370,39 +306,15 @@ The CAD origin is placed at (100,200,300), not at the measured intersection. The
 normal angle is 45 degrees; perpendicular datum planes were not required.
 These are exact synthetic inputs, not a robot measurement or an accuracy estimate.
 
-## 6. CAD, datum identity and accessible regions
+## 5. CAD, datum identity and accessible regions
 
-### 6.1 Import and face references
+### 5.1 Native coordinates and face references
 
-Use the existing private CAD worker to read user STEP files and return immutable topology plus a
-neutral face catalogue. Preserve internal CAD placements and normalize length units to mm.
-Do not recenter geometry, scale it to a measured fit or recover an origin from its bounding box.
-Reject empty/failed imports, ambiguous units or unsupported datum geometry with a named reason.
+Preserve the model's native placements and convert length units to mm. Recentering on a bounding box or fitting a scale to the measured part would change the registration problem. The [OCCT STEP guide](https://occt3d.com/dev/doc/overview/html/occt_user_guides__step.html) describes unit conversion and assembly translation.
 
-Runtime STEP import requires explicitly extending the current Viewport build dependency on the
-STEP reader; `TKDESTEP` currently belongs only to `cadstep2brep`.
-Reuse the converter's STEP-read operation where shared private code reduces the combined implementation.
-Launching the build-only converter instead would add subprocess, deployment, temporary-file and
-cleanup ownership; it is not the proposed runtime route.
-Keep robot/tool BREP loading and its readiness independent of workpiece import failure.
+Identify each datum face within one workpiece and one import of its model. A change of placement preserves the native face. Changed CAD content or topology requires reassociation. A filename, transient display handle or STEP entity number alone cannot identify the corresponding physical face across exports.
 
-The [official STEP guide](https://occt3d.com/dev/doc/overview/html/occt_user_guides__step.html)
-documents unit conversion and assembly translation. The inspected online edition is OCCT 8.0.1;
-implementation must check the project's bundled 8.0.0 API rather than assume every online overload.
-Retain serialized parsing and avoid process-global translator settings leaking into other imports.
-
-A face reference consists of the workpiece identity, immutable imported-model identity and ordinal
-in that model's accepted face map. Build selection and catalogue references from the same canonical
-topology. Preserve references during placement changes and viewer recreation; CAD replacement,
-changed content at the same path or a changed import result requires reassociation.
-Do not use STEP entity numbers, scene AIS handles or filenames alone as persistent face identity.
-The current path-keyed drawing cache needs model identity for user imports.
-
-The application receives plain plane definitions, face references and native-coordinate positions.
-OCCT shapes and trimmed-face classification stay behind the CAD/Viewport boundary.
-Return batch classification results for candidate contacts; workers do not populate scene objects.
-
-### 6.2 Datum groups and patches
+### 5.2 Datum groups and patches
 
 For each of the three roles, store associated planar faces, their nominal signed supporting plane
 and the chosen free-space side. Several coplanar faces may describe one datum; compare their
@@ -415,10 +327,7 @@ Keep three different geometries:
 - The finite trimmed CAD faces, including every inner hole boundary.
 - Operator-selected usable patches and transfer geometry for the clamped setup.
 
-For the first implementation, several rectangular patches in the datum's fixed plane coordinates
-are sufficient to describe allowed contact regions. Their union can be disconnected and is always
-intersected with the actual trimmed CAD faces. This smaller representation avoids a general polygon
-editing framework. It does not turn a rectangle, a convex hull or BoundedPlane bounds into material.
+Rectangular patches in fixed plane coordinates can describe allowed contact regions. Intersect their union with the trimmed faces to retain disconnected regions and exclude holes. An enclosing rectangle or convex hull can include empty space.
 
 Use one selected reference face's stored plane origin and native in-plane direction to define the
 datum's patch coordinates. Keep that direction as the first axis; cross the chosen outward normal
@@ -435,9 +344,9 @@ even if several patches were selected. No universal grid spacing, boundary inset
 patch span is supplied by the research. The boundary margin must account for initial-placement
 error and probe/setup geometry; CAD representation tolerance is not that margin.
 
-## 7. Probing motions and RSI preparation
+## 6. Probing motion and search bounds
 
-### 7.1 Inputs and local search geometry
+### 6.1 Inputs and local search geometry
 
 Each datum pass needs a supported base-relative probe orientation, search feed, approach distance,
 overtravel, retract distance, contact pattern and entry/exit/transfer routes.
@@ -449,7 +358,7 @@ Construct the expected ball-centre contact by adding the accepted effective radi
 Start outside that centre by the approach distance; search toward material along the negative normal.
 Maximum travel is the approach distance plus overtravel.
 
-The probe orientation is selected in {B} under section 4.1; it does not follow CAD rotation merely
+The probe orientation is selected in {B} under section 3.1; it does not follow CAD rotation merely
 because contact positions do. Check tool/stylus access and robot inverse kinematics for that orientation.
 
 Generate separate retract and transfer segments. A default straight transfer between retracted
@@ -464,80 +373,29 @@ For unknown fixtures, require explicit routes/corridors rather than claiming aut
 CAD contact membership does not establish probe-body or robot-link clearance; the current application
 has no complete workpiece/vice collision calculation. Report the scope of the geometric checks.
 
-### 7.2 Maximum search, detection and recovery
+### 6.2 Maximum search, detection and recovery
 
 Check reachability, joint limits and relevant known geometry over the complete permitted search
 and retract envelope, including the part beyond nominal contact. Treat intended probe deflection
 separately from an unrelated-body collision; the permissible overtravel/stop budget remains a
-physical input. Current sphere animation checks only its nominal approach, which is insufficient
-as a workpiece search-envelope check.
+physical input.
 
 Nominal playback represents expected contact. Any extra search-envelope calculations are temporary
 checks/diagnostic geometry, not measured points or additional claimed animation accuracy.
-Export search bounds only after those checks succeed. Braking distance, signal delay and the
-probe's permitted deflection must support the chosen speed/overtravel; their bounds are not
-established by the current sphere run.
+Braking distance, signal delay and permissible probe deflection must support the chosen search speed and overtravel.
 
-RSI uses 4 ms cycles. At the present 1 mm/s search feed, one full-cycle position increment is
-0.004 mm along the search direction. Divide the permitted length into those increments, shortening
-the final one when necessary so their sum equals that length. Build cumulative offsets, round them
-to the wire precision, then difference consecutive rounded offsets as the current sampler does;
-check the represented endpoint against the intended bound. Preserve the existing termination
-handshake. The sphere's 5 mm/1250-increment search and 50-zero tail describe its existing job;
-5 mm is not a default validated workpiece clearance.
+For a 4 ms cycle and a search feed of 1 mm/s, each full-cycle increment advances 0.004 mm. Shorten the final increment as needed to reach the permitted search length. Round cumulative offsets to wire precision, difference consecutive rounded offsets, and check the represented endpoint against the search bound.
 
 Retain the first valid trigger's actual angles. A completed stream without a trigger is a missed
 search, never a surface point. Reject a pre-triggered probe. Missing detections, job mismatch,
 RSI errors, disconnect or interrupted execution retain partial data and leave the accepted pose
 unchanged. An incomplete three-plane data set cannot publish {W_P}.
 
-Require a controller-reported normal completion for the same job as well as complete valid touches.
-Current KRL can record the final touch and then fail RSI_OFF, retract and return; a subsequent PLC
-ProgramFinished with every expected touch does not distinguish that error from normal completion
-(`controller/krl/rsi/calibration/RSI_Probe_Calibration.src:73-75,98-100`).
+Require evidence of normal completion for the same attempt as well as complete valid touches. The last trigger can precede a failure during retraction or return. A full touch count alone cannot establish that the robot reached its terminal pose.
 
-Retract from the actual stopped state along the checked search corridor to the checked start/clearance
-pose. The current KRL `LIN SearchStart` failure route is a reusable mechanism, not evidence that a
-workpiece/vice route is clear or that missed-search recovery has been verified on this cell.
-Do not automatically move HOME from an unestablished recovery state.
+Begin motion only from an established initial state with a checked route. Retract from the actual stopped state along the checked search corridor to a known clearance pose. A planned return HOME does not establish a safe recovery path from an arbitrary pose or a missed search.
 
-### 7.3 Reuse the job executor without confusing job purpose
-
-Reuse the existing ordered PTP/LIN/CIRC/SEARCH/HOME step execution and per-touch stream transport.
-Extend the probe-job format with an explicit purpose and the bounds/counts required by workpiece
-searches; keep the existing calibration job format supported. The new workpiece format requires
-the identity/outcome checks below; accepting a legacy calibration file does not make it a
-workpiece-registration job.
-Workpiece job preparation must derive its capacity checks from the controller arrays and stream
-indices, rather than inherit the sphere's fixed 158 touches or silently truncate contacts.
-
-Evolve the current probe-program entry into the shared probe-job executor, retaining the existing
-module/program-number route and updating the affected application labels/callers.
-Calibration completion still invokes the sphere fit;
-workpiece completion invokes plane reconstruction/registration. The completion operation must use
-the captured job purpose, never the current UI submode or a filename guess.
-This avoids a second copy of the controller search loop and a separate device transport.
-The exact versioned file fields and controller integration belong in the implementation ExecPlan.
-
-The controller must echo a job/run token tied to the immutable prepared job, including in its touch
-requests and terminal result. The PC checks that token before supplying a search or accepting its
-detection/result. Adding the current PC diagnostic identifier to a queued event alone cannot prove
-that a controller request belongs to the newly installed job.
-The terminal result identifies normal completion or abort/error, last completed and failed
-step/touch where applicable, and recovery/retract completion. Publish normal completion only after
-the planned final motion has completed. A missing or mismatched terminal result leaves the run
-unresolved even when the PLC says the program finished; stream exhaustion remains a different event.
-
-Require the declared initial robot state and a checked route from it before the first movement.
-The present module executes PTP HOME before reading its job. The shared executor must check its
-start precondition before such motion; it must not use that PTP to recover blindly from a previous
-search or arbitrary jog pose. A planned return HOME is separate from failed-search recovery.
-
-Create a fresh immutable job and record folder per attempt. Install streams only after successful
-plan/job writes, retaining the existing atomic replacement convention.
-No fitting, file writing or unfinished-worker waits belong in ControlIO receive callbacks.
-
-## 8. Refinement and acceptance
+## 7. Refinement and acceptance
 
 Fit the completed pass, recompute the ordered registration and report:
 
@@ -564,74 +422,14 @@ Do not assign the Precise classification solely because a procedure returned fin
 Independent accuracy checks need known reference quantities with stated uncertainty, covering the
 part region and robot/tool configurations used by the task. Extra touches from the same measuring
 chain can reveal inconsistency but can miss shared systematic errors.
-The current sphere chi95, the empirical 95th percentile of absolute verification residuals,
+The sphere statistic chi95, the empirical 95th percentile of absolute verification residuals,
 does not supply an absolute workpiece-registration tolerance. Its nominal sphere-radius uncertainty
 also remains relevant to effective-radius compensation.
 See the [research accuracy discussion](WORKPIECE_REFERENCE_RESEARCH.md#62-residuals-do-not-establish-downstream-machining-accuracy).
 
-## 9. Ownership and minimum state additions
+## 8. Placement changes and machining coordinates
 
-These are proposed responsibilities, not existing declarations.
-
-| Owner | Proposed responsibility | Reason existing state is insufficient |
-| --- | --- | --- |
-| SceneModel / SceneObject | One Workpiece value: CAD identity, datum/patch definition, active accepted registration and provenance | Current variants contain no workpiece placement or datum association; extending them avoids a second scene document |
-| One workpiece coordinator | Pending edits, candidate calculation, import/probing progress and session transitions | SceneSurfaceImporter is a synchronous point importer; SceneCalibration owns sphere-specific state and visibility |
-| SceneEndEffectors | Accepted coupled measuring model and its invalidation | Accepted measuring TCP alone has no fitted contact distances or result identity |
-| Viewport CAD result | Immutable topology, matching face map and neutral face descriptions | DrawingModel currently caches by path and whole-object selection discards the face |
-| Saved workpiece-dependent motion | Native geometry/settings recipe plus prepared immutable base-relative motion and input revisions | A base-relative motion cannot regenerate itself at a new workpiece placement |
-| Existing preparation owner | Versioned probe job, installed stream ownership, run purpose/state and contact collection | Current run state only represents calibration program 1 |
-
-Use one active accepted placement; retain earlier rough/refined results in immutable session history.
-Do not maintain separate editable current/inverse/CAD/scene copies of the same transform.
-Reuse existing scene IDs, drawing acceptance, shared immutable motions, copied worker inputs and
-GUI-thread publication. A general frame tree, global transform manager or dependency-graph framework
-is unnecessary for one active workpiece.
-
-Keep input revisions and accepted-placement revisions distinct: changing a patch/route invalidates
-probing preparation, whereas changing an accepted transform invalidates workpiece-dependent motion.
-Every worker receives numerical copies plus these identities, and returns a result/error through
-its future. Publish on the GUI thread only if the same workpiece, CAD and relevant revisions still
-exist; retain current accepted values on import, numerical or drawing failure. Join remaining
-workers at shutdown using the existing lifetime order.
-
-The workpiece value requires mutable property/status notifications; current SceneObject properties
-and classification are constant. Extend only the affected interfaces, preserving existing enum
-values, whole-object selection and legacy object behavior. Owners update their own private state
-through methods; friendship does not permit direct external field changes.
-
-Extend DrawingModel's translation to one rigid matrix; update the calibration-stand caller using
-the existing translation helper. Apply registration once to presentation, without repeatedly
-transforming/refitting canonical CAD. Reuse existing drawing replay and part-transform mechanisms.
-During import failure/loading, retain the previous accepted workpiece; drawing insertion acceptance
-alone does not mean an asynchronously loaded model is geometrically ready.
-
-UI editors use the existing Properties region and workflow controls. Reserve fixed space for
-status/progress; importing, selecting faces, showing diagnostics and changing compatibility must
-not resize the viewport or displace existing controls. Face selections are UI drafts until stored
-as datum associations. Avoid tutorial text in product controls.
-
-## 10. Placement changes and machining preparation
-
-For workpiece-dependent machining, retain nominal geometry/settings in {W} with the workpiece/CAD
-identity. At Generate, transform the analytical ellipse and cylinder inputs into {B}: transform
-points with rotation and translation, directions with rotation only, and retain radii/lengths.
-Then reuse `ChamferPath::create` and `ChamferMotion::create` unchanged in their base-relative role.
-This is smaller than adding a placement wrapper to every trajectory evaluator.
-
-Retain the native recipe alongside the generated motion. `SceneMachining::sourceParameters`
-currently regenerates saved paths from their already base-relative parameters; a revision flag
-alone would regenerate the old physical placement. Source deletion may retain the saved recipe,
-as saved motion already retains its own geometry. Deleting/replacing its workpiece association
-makes the motion incompatible; never attach it automatically to another part.
-Reuse settings already owned by the immutable saved motion; the additional required snapshot is
-native geometry and its workpiece/CAD association, not a second editable copy of every setting.
-
-Choose an opening/material side explicitly in workpiece-local geometry. The current negative-scene-X
-default for `flipAxis` cannot define a side for arbitrarily placed CAD.
-Legacy measured JSON surfaces remain base-relative and are not automatically parented to {W}.
-Registration moves nominal CAD rigidly; it does not deform CAD to match measured form or
-automatically measure each machining edge.
+Retain the nominal machining geometry and settings in {W} with their workpiece and CAD identity. Apply the accepted placement to points by rotation and translation, and to directions by rotation alone. Lengths and radii are invariant. Define the material side in workpiece coordinates. Observations acquired in {B} stay fixed when the nominal CAD moves. Registration does not deform CAD to reproduce measured form.
 
 For a machining TCP target, composition gives:
 
@@ -647,40 +445,13 @@ Do not set KUKA BASE to the part frame while leaving base-relative targets/World
 A noncoincident WORLD configuration requires a separate consistent conversion of all targets and
 correction directions; this design does not silently claim it is already supported.
 
-While no live run owns the workpiece/job, apply a candidate as one coupled operation:
+A changed placement requires transforming the native targets into {B}, solving the robot motion again and resampling the resulting trajectory. Old joint angles, captures and correction tables still describe the earlier placement. Changing a datum, probe model, tool or route also requires checking which results depended on that input.
 
-1. Verify its CAD, datum, measurement-model and input revisions are still current; install the
-   candidate drawing before publishing the accepted state. On failure keep the old accepted result.
-2. Commit the placement/provenance and advance the workpiece revision if accepted inputs changed.
-   An unchanged accepted value must not invalidate motion.
-3. End dependent preview playback and mark dependent prepared probing/machining motions incompatible.
-   Invalidate jobs before another start can use them; notify compatibility/availability through the
-   existing preparation chain.
-4. Remove stale job files and clear held correction tables through that chain. Reject outstanding
-   Generate/Sampling results whose copied revisions no longer match.
-5. Regenerate and resample from native intent/current placement before reuse. Never rotate saved
-   joint angles, interpolate old poses into a new job or rotate an already sampled correction table.
+Preserve the accepted placement if a candidate fails. A live job, including transfers between searches, must finish or reach a known recovery state before a new placement can take effect. An idle RSI exchange, a cleared stream or a lost connection alone cannot establish physical completion. A controller-readable job from the old placement must be retired before another dependent start.
 
-Keep old captures and motion snapshots as historical data; do not move old base-relative diagnostic
-paths with CAD and present them as recalculated motion. CAD replacement, datum changes, model/TCP
-changes and route edits invalidate their respective dependent candidates/jobs.
+## 9. Outstanding measurement and motion requirements
 
-Job-file invalidation must return a failure result if removal fails. Current `clearPrepared` only
-logs a failed deletion and clears application state (`src/application/scene/scenemachiningpreparation.cpp:448-461`).
-The proposed owner retains an unresolved stale-file condition, reports the path and prevents
-dependent starts and further installation until that condition is resolved. Do not claim that a
-controller-readable stale file was removed merely because its PC motion handle was cleared.
-
-Clearing streams is not a controller stop. Refuse placement/definition/job replacement during an
-owned live run, including KRL transfers between RSI searches. RSI Idle or an open socket is not
-proof that robot execution finished. Extend explicit run ownership/completion beyond the existing
-calibration-only state; a disconnect/unknown completion leaves the run unresolved and prevents
-another dependent start/commit until the controller state is established.
-
-## 11. Requirements still requiring physical/task data
-
-The design fixes the calculations and state ownership. The following values cannot be derived
-honestly from the example STEP or sphere fit:
+The example STEP geometry and the sphere fit leave the following quantities and conditions open:
 
 - Required workpiece/machining position and orientation errors, relevant task locations, and
   independent reference quantities/uncertainties.
@@ -689,12 +460,8 @@ honestly from the example STEP or sphere fit:
 - Contact spacing, useful spatial span, allowable form/angle disagreement and conditioning limits.
 - Rough-placement bounds, boundary margins, search/overtravel/retract values and stopping budget.
 - Fixture/vice geometry or explicit permissible transfer routes, and the scope of collision checks.
-- Controller job-format capacities and a verified start/completion/recovery contract for workpiece jobs.
+- Verified start conditions, search capacity, terminal evidence and recovery for the intended physical job.
 
 These are explicit inputs or commissioning results, not favorable defaults. Their absence does
 not prevent offline construction/visualization, but does prevent claiming an executable, accurate
 procedure for an arbitrary clamped part.
-
-The subsequent implementation ExecPlan can turn this design into code milestones, with the affected
-build/scene/trajectory/controller contracts updated when their behavior changes. This design step
-adds no implementation, project tests, build targets or hardware activity.

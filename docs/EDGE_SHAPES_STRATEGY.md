@@ -1,7 +1,6 @@
 # Strategy draft: machining edges of different shapes
 
-Status (2026-10-21): research and open questions only. No ExecPlan yet; it is written after
-the user answers the questions in section 5. Nothing here changes current code or contracts.
+Research and open questions for edge types beyond the existing hole and straight-edge paths. Nothing here changes current code or contracts.
 
 ## 1. How CAM systems handle edge finishing
 
@@ -25,22 +24,9 @@ the user answers the questions in section 5. Nothing here changes current code o
   symmetric tool's axis; it writes KRL SRC/DAT with LIN/SPLINE blocks or streams to the robot.
   Large generated SRC files can exceed controller program memory (third-party reports).
 
-## 2. Where RoboCrap's current pipeline depends on the hole shape
+## 2. A curve representation for additional edge types
 
-Shape-specific (must be generalized):
-- `EdgeGeometry` holds only an ellipse; `intersectSurfaces` supports only plane x cylinder and
-  rejects `ParallelCylinderAxis` (the line edges of an axis-parallel cylinder).
-- `ChamferPath` builds the TCP frame from the cylinder axis, the radial direction and the end
-  plane normal; leads follow the ellipse parameter plus axial clearance; P_s lies on the axis.
-- `chamfercentralvalidation` uses ellipse-coefficient curvature bounds to fix the point schedule.
-- The machining phase is a closed full turn; lead-in and lead-out meet at the same edge point.
-- The shared file and KRL assume a closed edge: PsOut copies PsIn XYZ.
-
-Shape-independent (reusable as is): arc-length maps (they need only position derivatives from
-`phaseArcDifferential`), central timing, seeded checked IK, LIN transfers, joint splines,
-Dry Run, RSI sampling, RSI streaming and the KRL motion sequence.
-
-The seam is therefore one curve abstraction that provides, for a parameter `t`, the edge point
+The proposed curve abstraction supplies, for a parameter `t`, the edge point
 and its first two derivatives, both face normals, and a curvature bound or estimate. Analytic
 lines, arcs and ellipses and a fitted B-spline can all supply it.
 
@@ -48,9 +34,7 @@ lines, arcs and ellipses and a fitted B-spline can all supply it.
 
 The current RSI architecture already makes the SRC shape-independent: KRL executes PTP PsIn,
 LIN LeadStart, an RSI stream and LIN PsOut, and only the data and the stream depend on the edge.
-A universal SRC does work if:
-- the shared file carries PsOut as a full POS (required for open edges), and
-- several edges per job are a loop over arrays of targets plus one stream per edge.
+The [Chamfer contract](controller/RSI_Chamfer_CONTRACT.md#shared_datatxt) specifies the v3 file with full, independent PsIn and PsOut poses and the v2 reader convention. A multi-edge job would additionally need a sequence of targets and a stream for each edge.
 
 Generated SRC/DAT is needed only to run native KRL motion (LIN/SPLINE blocks) instead of RSI.
 A middle option keeps one SRC and reads point arrays from the file, executing
@@ -80,26 +64,23 @@ code generation only if native KRL motion is chosen (question G1).
    axis-parallel case, plane x cone, cylinder x cylinder as a fitted B-spline), or a curve fitted
    directly to probe points along the edge.
 3. Path: `ChamferPath` takes the curve abstraction; leads become shape-independent (tangent
-   extension or bisector approach), with separate entry and exit staging points for open edges.
+   extension or bisector approach). See the [Chamfer geometry and path study](studies/CHAMFER_GEOMETRY_AND_PATH_CONSTRUCTION.md) for the existing straight-edge construction.
 4. Validation: replace ellipse-coefficient curvature bounds with a per-curve bound.
-5. Export: shared file version 3 with a full PsOut POS; later, arrays for multi-edge jobs.
+5. Multi-edge export: if several edges must share one run, define how the file orders their targets and streams.
 
 ## 5. Questions that decide the strategy
 
 A. Edges and parts
-1. Which edge types are needed first? Give 2-3 real parts: line segments, arcs (fillets in a
-   2D contour), ellipses, free-form splines, cylinder x cylinder intersections.
+1. Which edge types are needed next, beyond the existing hole and straight external edge? Give two or three real parts that require arcs, free-form splines or additional surface intersections.
 2. Which surface pairs form them: plane x plane, plane x cylinder (axis tilted or parallel to
    the plane), plane x cone, cylinder x cylinder, free-form?
 3. Open edges, closed loops, or both? Convex edges only, or concave (inside) edges too?
 4. Operation: chamfer only, or also edge rounding/deburring? Size range and tolerance?
 
 B. Geometry source
-1. Only touch-probe measurements, or also CAD (STEP) of the nominal part?
-2. If CAD exists: localize the CAD by probing (best fit), or measure every feature locally
-   as ROBOT_LOCAL_MEASUREMENT_ACCURACY.md recommends?
-3. How are free-form edges measured: points on both adjacent faces, or points along the edge?
-4. How are the ends of an open edge defined: from the measured surface extents, by picking,
+1. On a located STEP part, which features also need measurements near the edge? See the [local measurement study](studies/ROBOT_LOCAL_MEASUREMENT_ACCURACY.md).
+2. How are free-form edges measured: points on both adjacent faces, or points along the edge?
+3. How are the ends of an open edge defined: from the measured surface extents, by picking,
    or by probing the end faces?
 
 C. Chains and corners
@@ -128,12 +109,9 @@ G. Execution
 2. Is a PC-in-the-loop 4 ms stream acceptable for long edges (minutes of motion)?
 3. May third-party software (C3 Bridge) be installed on the controller? Which KUKA options are
    licensed besides RSI (EthernetKRL, DirectoryLoader)?
-4. Will execution stay T1 with manual start, or move to AUT/EXT with a PLC?
 
 H. Scope
 1. Does force correction stay out of scope? Contact-force following would keep RSI mandatory.
-2. Which first deliverable: one new shape end to end (for example a straight plane x plane
-   edge), or the curve abstraction first with the ellipse ported to it?
 
 ## Sources
 
