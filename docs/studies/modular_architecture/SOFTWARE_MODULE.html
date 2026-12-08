@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Architectural module — general structure</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+
+      html {
+        background: #edf2f2;
+      }
+
+      body {
+        display: grid;
+        min-height: 100vh;
+        margin: 0;
+        padding: clamp(0px, 2vw, 24px);
+        place-items: center;
+      }
+
+      main {
+        width: min(100%, 1400px);
+        overflow: hidden;
+        background: white;
+        border: 1px solid #d6e0e0;
+        border-radius: 12px;
+        box-shadow: 0 3px 24px #1c38400f;
+      }
+
+      svg {
+        display: block;
+        width: 100%;
+        height: auto;
+      }
+
+      text {
+        font-family: Inter, "Segoe UI", Arial, sans-serif;
+        fill: #152d3c;
+      }
+
+      .eyebrow {
+        font-size: 13px;
+        font-weight: 700;
+        letter-spacing: 2px;
+        fill: #405966;
+      }
+
+      .title {
+        font-size: 37px;
+        font-weight: 650;
+        letter-spacing: -1.1px;
+      }
+
+      .role {
+        font-size: 20px;
+        font-weight: 650;
+      }
+
+      .contract {
+        font-size: 23px;
+        font-weight: 650;
+        letter-spacing: -.3px;
+      }
+
+      .body {
+        font-size: 17px;
+        fill: #304b57;
+      }
+
+      .note {
+        font-size: 15px;
+        fill: #425865;
+      }
+
+      .edge {
+        font-size: 16px;
+        font-weight: 600;
+        fill: #304b57;
+      }
+
+      .minor {
+        font-size: 16px;
+        font-weight: 650;
+        fill: #254653;
+      }
+
+      .flow {
+        stroke: #344f60;
+        stroke-width: 2;
+        fill: none;
+        marker-end: url(#arrow);
+      }
+
+      @media (max-width: 700px) {
+        body {
+          display: block;
+          padding: 0;
+        }
+
+        main {
+          overflow: auto;
+          border: none;
+          border-radius: 0;
+        }
+
+        svg {
+          min-width: 800px;
+        }
+      }
+
+      @media print {
+        @page {
+          size: landscape;
+          margin: 6mm;
+        }
+
+        html,
+        body {
+          display: block;
+          padding: 0;
+          background: white;
+        }
+
+        main {
+          width: 100%;
+          border: none;
+          box-shadow: none;
+        }
+
+        svg {
+          width: 100%;
+          min-width: 0;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <svg
+        xmlns="http://www.w3.org/2000/svg"
+        viewBox="0 0 1200 660"
+        role="img"
+        aria-labelledby="diagramTitle diagramDescription"
+      >
+        <title id="diagramTitle">Architectural module — general logical structure</title>
+        <desc id="diagramDescription">
+          At the selected decomposition level, the diagram shows responsibilities, internal
+          elements, provided capabilities, and required conditions. Consumers rely on the provided
+          contracts. The implementation realizes those contracts and relies on required contracts
+          where applicable. Providers satisfy required contracts. The implementation contains
+          internal elements and embodies hidden design decisions. The logical design can map to
+          one or more physical units.
+        </desc>
+        <defs>
+          <marker
+            id="arrow"
+            viewBox="0 0 10 10"
+            refX="8.8"
+            refY="5"
+            markerWidth="6.3"
+            markerHeight="6.3"
+            orient="auto"
+          >
+            <path d="M0 0 L10 5 L0 10 Z" fill="#344f60" />
+          </marker>
+        </defs>
+        <rect width="1200" height="660" fill="#ffffff" />
+        <text x="30" y="48" class="title">Architectural module</text>
+        <text x="1170" y="43" class="eyebrow" text-anchor="end">SELECTED DECOMPOSITION LEVEL</text>
+        <rect
+          x="176"
+          y="80"
+          width="848"
+          height="507"
+          rx="17"
+          fill="#f7faf9"
+          stroke="#345f60"
+          stroke-width="2.4"
+        />
+        <rect x="201" y="68" width="172" height="24" fill="#ffffff" />
+        <text x="212" y="84" class="eyebrow" style="fill:#285b58">MODULE BOUNDARY</text>
+        <text x="218" y="133" class="contract">Responsibilities</text>
+        <text x="218" y="163" class="body">A coherent set of obligations assigned to this module.</text>
+        <line x1="218" x2="982" y1="183" y2="183" stroke="#cfddda" stroke-width="1.2" />
+        <rect
+          x="216"
+          y="207"
+          width="342"
+          height="113"
+          rx="10"
+          fill="#e1f0eb"
+          stroke="#78a498"
+          stroke-width="1.3"
+        />
+        <text x="236" y="241" class="contract" style="fill:#1f594e">Provided contracts</text>
+        <text x="236" y="271" class="body">Capabilities and behavior</text>
+        <text x="236" y="293" class="body">consumers can rely on.</text>
+        <rect
+          x="642"
+          y="207"
+          width="342"
+          height="113"
+          rx="10"
+          fill="#eaf0f8"
+          stroke="#8a9eb8"
+          stroke-width="1.3"
+        />
+        <text x="662" y="241" class="contract" style="fill:#314f72">Required contracts</text>
+        <text x="662" y="271" class="body">External capabilities and guarantees</text>
+        <text x="662" y="293" class="body">the module needs, if any.</text>
+        <rect x="12" y="243" width="130" height="52" rx="26" fill="#f1f4f4" stroke="#b7c4c7" />
+        <text x="77" y="276" class="role" text-anchor="middle">Consumers</text>
+        <path d="M142 269 H213" class="flow" />
+        <rect x="148" y="228" width="59" height="23" rx="4" fill="#fff" />
+        <text x="178" y="245" text-anchor="middle" class="edge">rely on</text>
+        <rect x="1058" y="243" width="130" height="52" rx="26" fill="#f1f4f4" stroke="#b7c4c7" />
+        <text x="1123" y="276" class="role" text-anchor="middle">Providers</text>
+        <path d="M1058 269 H987" class="flow" />
+        <rect x="992" y="228" width="61" height="23" rx="4" fill="#fff" />
+        <text x="1022" y="245" text-anchor="middle" class="edge">satisfy</text>
+        <path d="M384 388 V323" class="flow" />
+        <text x="397" y="361" class="edge">realizes</text>
+        <path d="M811 388 V323" class="flow" />
+        <text x="824" y="361" class="edge">relies on</text>
+        <rect
+          x="232"
+          y="388"
+          width="736"
+          height="165"
+          rx="11"
+          fill="#ffffff"
+          stroke="#91a8aa"
+          stroke-width="1.3"
+        />
+        <text x="255" y="424" class="contract">Implementation</text>
+        <line x1="255" x2="943" y1="440" y2="440" stroke="#dde4e3" />
+        <line x1="596" x2="596" y1="453" y2="532" stroke="#dde4e3" />
+        <text x="255" y="469" class="minor">Constituent elements</text>
+        <text x="255" y="495" class="body">Operations, types, and resources.</text>
+        <text x="255" y="518" class="body">State and submodules, as needed.</text>
+        <text x="615" y="469" class="minor">Hidden design decisions</text>
+        <text x="615" y="495" class="body">Internal choices such as representation,</text>
+        <text x="615" y="518" class="body">algorithms, and coordination.</text>
+        <line x1="30" x2="1170" y1="606" y2="606" stroke="#d8e1e3" />
+        <text x="30" y="636" class="minor">Physical realization</text>
+        <text x="195" y="636" class="note">
+          The implementation can map to one or more files, packages, or build units.
+        </text>
+      </svg>
+    </main>
+  </body>
+</html>
