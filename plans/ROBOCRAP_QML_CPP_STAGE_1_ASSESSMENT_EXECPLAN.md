@@ -1,0 +1,121 @@
+# Choose QML/C++ module boundaries from operator tasks and UI transitions
+
+## Purpose / Big Picture
+
+Stage 1 should tell the team which desktop code can disappear while operators still obtain the same results from the same-looking UI. Its deliverable is an independent architecture assessment, not a refactor. A reader should be able to pick an operator action, see who owns the affected data in the proposed design, and check why the proposal removes work rather than passing it to another module.
+
+The assessment may propose a different interaction, including one that fixes an apparently incorrect state. The recommended architecture must support the current observable behavior except for UI state graph changes the user explicitly approves after Request 2. Other alternatives remain conditional. Stage 2, not this plan, changes the implementation.
+
+This is a living ExecPlan governed by repository-root `PLANS.md` and `AGENTS.md`. The latter governs authorization. Maintain Progress, Surprises & Discoveries, Decision Log and Outcomes & Retrospective at each handoff.
+
+## Progress
+
+- [x] (2026-12-08 17:18Z) Wrote the assessment plan. No assessment milestone has been executed.
+- [x] (2026-12-08 17:35Z) Request 1: recorded T01–T24 in study 11; indexed all nine modules, 25 directed pairs, 39 internal entries and Q1–Q6. Current source, explicit rules and named run observations are distinguished.
+- [ ] Request 2: compare alternative transitions and identify product decisions.
+- [ ] Request 3: assess the module boundaries, data flows and recommendations; assemble competing designs.
+- [ ] Request 4: reconcile both reduction estimates and recommend a Stage 1 design.
+
+## Surprises & Discoveries
+
+The actual research filename is `docs/studies/modular_architecture/01_MODULAR_ARCHITECTURE_RESEARCH.md` (one `.md`). Documents 09 and 10 describe a dated source snapshot; their counts and observations are useful evidence, not measurements of the current working tree.
+
+Request 1: the source distinguishes two event orders that “Sampling versus Dry Run” obscures. Active playback blocks Sampling; after Sampling starts, the Measuring playback binding does not test the preparation flag that the Machining binding tests. This is a source finding, not evidence that concurrent playback succeeded. See study 11, T09. T11 separately traces the explicit selection-loss rule to the first-error check before archive publication.
+
+## Decision Log
+
+2026-12-08, plan author: use four requests rather than the original three. First establish what operators need and what currently happens. Give competing state graphs their own comparison **before** assigning ownership: a selection change that cancels preparation needs a different contract from a selection change that merely changes what is displayed. Assess boundary alternatives next. Reconcile estimates last, when alternatives and shared deletions are known. Recording the deciding evidence once costs less than independently tracing selection, preparation and notification in each request.
+
+2026-12-08, plan author: use one cumulative study, not four reports. Use the existing operation identifiers from 08 and references into 09–10 instead of copying their inventories. Keep unresolved behavior changes conditional; their existence need not block an assessment under the current rules.
+
+2026-12-08, user direction: base Requests 3 and 4 on the current graph as amended by state changes the user explicitly approves after Request 2. Record each approval against its transition. Unapproved alternatives remain conditional, not requirements or savings in the recommended architecture. This changes the selection rule, not the historical current-to-V1 comparison.
+
+## Outcomes & Retrospective
+
+Request 1 complete: `docs/studies/modular_architecture/11_ROBOCRAP_QML_CPP_STAGE_1_ASSESSMENT.md` is the handoff. Reuse its transition register, Q1–Q6 and the directed-pair index; the last column identifies where new source inspection would affect a boundary decision. Request 2 has not started. No graph change has been approved, no target partition chosen and no reduction estimated.
+
+## Context and Orientation
+
+The working directory is the RoboCrap repository root. The product includes a desktop application, an ISPSoft programmable logic controller (PLC) program and KUKA controller programs written in KRL. Assess production C++ and headers under `src/` and QML under both `qml/` and `src/`, including `src/application/qml/`. Inspect PLC/KRL interfaces only when an external consumer, file, command, acknowledgement or timing rule constrains a desktop choice. Do not redesign either controller. Before reviewing any KRL code, read `../manuals/KUKA/KRL_IO_NOTES.md`.
+
+A *capability* is a result the operator needs, such as identifying the prepared job for a selected Scan path. Storing that job number on the path is one implementation, not the capability. A *UI state graph* describes distinguishable situations and how a user action or system event changes them. “Prepared” must say **what** is prepared, **for which path**, what the operator can see or do, and what remains true after failure. Do not represent every combination of unrelated switches. Include an internal distinction when it changes a command, visible result, external effect or required exchange between modules.
+
+Use the following repository sources for different purposes:
+
+1. `docs/studies/modular_architecture/01_MODULAR_ARCHITECTURE_RESEARCH.md`: use the fixed definition in §2. A module is an identifiable unit of implementation at the chosen scale with coherent responsibilities, capabilities it provides and conditions it relies on. Apply §§3–4 and 8–9: identify who owns each changeable decision, what clients must know, and what a change costs on the same scenarios. A directory, CMake target, sequence of calls or diagram arrow does not determine the answer.
+2. `docs/studies/modular_architecture/08_ROBOCRAP_QML_CPP_VARIANT_1_SNAPSHOT.md`: V1 is a **proposal** for nine modules: Operator Workspace, Workcell Model, CAD & Visualization, Motion Planning, Job Control, Device I/O, Run Records, Geometry and Robot Kinematics. Its matrix identifies 25 directed internal client/provider pairs and 39 entries for operations, events or types. Use the matrix, operator walkthroughs and Q1–Q6; the older F-numbered flow list uses a different counting convention.
+3. `docs/studies/modular_architecture/09_ROBOCRAP_QML_CPP_VARIANT_1_BOUNDARY_REVIEW.md` supplies traces for individual contracts. `docs/studies/modular_architecture/10_ROBOCRAP_QML_CPP_VARIANT_1_FINAL_REVIEW.md` supplies recommendations and competing explanations to test, not conclusions to adopt. Reuse an uncontested trace by reference. Verify claims about today's implementation at the current producer and consumer; follow additional writers, failure paths and UI bindings where they can change a judgment. Distinguish “reported in snapshot”, “verified in tree” and “observed in a documented run”.
+4. `AGENTS.md` supplies explicit constraints. Use `docs/code_context/APP_DESCRIPTION.md` for the operator workflow and `docs/WORKFLOW_VALIDATION.md` for observations, distinguishing confirmed runs from regression scenarios and deferred questions. Read the relevant sections of `docs/code_context/AGENT_CONTRACTS.md` or `docs/code_context/ARCHITECTURE.md` for a specific constraint or dependency. Existing class ownership, call order and control availability alone do not establish product intent. The older BIG_REVIEW documents are optional.
+
+Preserve measured Precise placement for workpiece-bound machining. Chamfer Sampling archives both geometries; internal holes stay offline. Eligible external straight edges can publish the archived v3 job with independent PsIn/PsOut and install one prepared stream. Preserve v2 reader compatibility and the physical Start boundary at stage 9 M6 in AUT EXT (Automatic External mode). Do not bring tool calibration or force correction into stages 7–8. Preserve stable panel, control and viewport layout under ordinary state changes. If an option needs an explicit rule changed, cite that rule, name its consumer and describe the consequence. Do not silently adopt the option.
+
+## Plan of Work
+
+### Request 1 — Establish the baseline without rebuilding 08–10
+
+Create `docs/studies/modular_architecture/11_ROBOCRAP_QML_CPP_STAGE_1_ASSESSMENT.md`. Begin with a scope and evidence note, a capability and transition register, and an index into 08–10. Record the source revision and relevant uncommitted inputs; a Git revision alone does not identify a dirty working tree. Map the documented operator workflows to needed results before assigning modules: include workspace selection and editing, device status, path generation and preview, preparation, supported execution, result review and recovery. Distinguish Calibration, planar and sphere Scan, internal and external Chamfer, and controller-initiated capture where their outcomes differ.
+
+Give each consequential transition a stable reference in the study. Record the operator's goal, starting state and selected object, action or system event, conditions, next state, visible outcome and persistent or device effect. Show relevant rejection, interruption and recovery paths, not just success. Distinguish a required result or explicit rule from an observed interaction, an implementation-only step and unresolved intent; cite the basis for each distinction. Follow QML availability, text and selection through C++ guards and notifications where the apparent UI state might not describe what execution accepts. Inspect component definitions and their custom bases when appearance or sizing is at issue.
+
+**Handoff and acceptance:** every V1 module and Q1–Q6 has a route to a capability, transition or non-UI consumer. Index the 25 pairs using 08/09 identifiers, marking where a source recheck is needed and why; do not produce 39 duplicate narratives. A reader can trace, for example, choosing path A, starting Sampling, selecting B and selecting A again, and tell which evidence establishes the outcome versus which establishes a requirement. A gap in evidence is a recorded gap, not an invented transition.
+
+### Request 2 — Compare current and alternative UI state graphs
+
+Extend the same transition register with alternatives. Start with Q1–Q6 but also examine the workflow for **incorrect, inconsistent, redundant, unnecessarily complex or missing** states or transitions that affect desktop ownership, data exchange or code size. Look for an enabled command the receiver rejects, states that differ only by a copied flag, and failures with no way to recover. These are search questions, not assumed defects. Check whether a proposed action is actually possible: for example, a modal result window and a background file change permit different events. Do not mistake absence from a particular run for an impossible transition.
+
+For each material finding, use the same starting state and event sequence to show the current outcome and a concrete alternative graph, as changed rows rather than a second full inventory. Say which states or transitions are merged, split, added or removed; which distinctions and checks remain; who would no longer need to know about an event; and exactly what changes on screen, on disk or at a device. Compare both orders when actions overlap. For example, contrast a change that only removes duplicated selection tracking with one that lets Sampling of A continue while the operator inspects B. The second may change the result of the same clicks even if every control looks identical.
+
+**Handoff and acceptance:** each consequential finding has a cited event sequence, its impact on a boundary or implementation, and a disposition: preserve, simplify with the same observations, or propose a product decision. Where the intended result is unclear, give the precise decision, competing observable outcomes and affected consumer. Carry a behavior-preserving choice forward for comparison. Record where a suspected problem was ruled out rather than requiring a finding in every category.
+
+### Request 3 — Test the boundaries and the recommendations
+
+Start from Request 1's graph and apply exactly the transition changes the user explicitly approved after Request 2. Record the approved transition IDs, the before/after outcome and the user's decision in the study; a Request 2 recommendation, lack of objection or approval of a different transition is not approval. This resulting graph is the basis for the recommended architecture, not a side option. If none were approved, use the unchanged graph. Keep unapproved alternatives conditional; never let their assumed effects remove an owner, check or exchange from the recommendation.
+
+Use the capability and transition references to assess all nine V1 modules against 01. For each disputed data item, trace who creates it, who may change or invalidate it, who reads it, and how readers learn of changes. Distinguish a command from a returned value, notification or shared type. Compare the smallest credible alternatives on the **same** operator tasks and failure cases. Keep, merge, split, remove or reassign a responsibility as the evidence warrants; neither nine modules nor one module per workflow is a target.
+
+Give every substantive recommendation in 10 a source-backed disposition: accept, revise, reject or conditional, with a reason. Cover the body as well as the opening table: prepared job versus displayed path; job execution versus collection, archive closure and retry; Refine Job matching and legacy data; grid checks and persistence; Generate replacement; Dry Run dispatch and mode differences; execution permission versus button state; live file integrity versus archive and protocol types; geometry and kinematics; Q1–Q6 and the proposed overall partition. Assess compound recommendations separately when the evidence or verdict differs.
+
+Independently look beyond those recommendations. Use the graph to find repeated decisions across QML and C++, duplicated ownership and notifications, forwarding-only interfaces, or an entire exchange that the operator result does not require. Compare a credible different partition or allocation against V1, including what it would duplicate or make harder. For each candidate, identify the production code that could disappear and the replacement work on **both** sides now, while the trace is open. Do not estimate savings merely from a shorter path in a diagram.
+
+**Handoff and acceptance:** the study contains a proposed module and data-flow map, the alternatives considered, and the 10 recommendation index with reasons and source anchors. The map names each owner's responsibility and each consequential exchange's producer, consumer, data, trigger and failure behavior. Every V1 entry is retained by reference, changed, removed or identified as unresolved; do not lose non-UI or external consumers. Trace every approved change to the map, including a reason when it needs no contract change. Show unapproved options separately against their Request 2 transitions. A reader can explain why a proposed boundary survives an error or retry, not only why it serves the successful case.
+
+### Request 4 — Reconcile savings and recommend the Stage 1 design
+
+Use one reduction table in the study. Keep two explicit comparisons: **current working tree to V1**, then **V1 to each proposed revision**. In each row identify the baseline, candidate, source spans or symbols, work removed, work retained or moved, and work added on each side. Include declarations, helpers, adapters, callers, QML bindings, notification and error/recovery paths. Keep C++ and QML quantities visible separately; do not credit documentation, build-target reshuffling or future Stage 2 cleanup. Report changed build inputs separately if a design requires them.
+
+Define positive net saving as removed production lines minus added production lines under one stated counting convention. Distinguish measured existing physical/nonblank lines from estimated replacement lines; state whether comments count. Use a defensible range when endpoints have a basis. When V1 leaves an interface unspecified, explain which implementation choices bound the result or why the sign or size is unknown. A call-site count or the whole length of a touched function is not a deletion count. Mark shared code once, identify mutually exclusive options, and sum only compatible, non-overlapping changes. Separate unconditional savings from those requiring a product decision.
+
+**Handoff and acceptance:** recommend boundaries for the graph used in Request 3: current behavior plus the user's explicitly approved post-Request-2 changes. Keep current-to-V1 priced against V1 as documented. In V1-to-revision estimates, distinguish savings from unchanged behavior from the net effect (including costs) of each approved change; both belong to the recommended design. Keep all unapproved alternatives and their estimates outside its total. Give the best supported net reduction or its limits for **both** comparisons. Explain why the preferred design beats the strongest alternative or why evidence does not distinguish them. Demonstrate the result on a normal operator sequence and a distinguishing refusal, interruption or recovery sequence. Link back to existing evidence instead of retracing it. Leave Stage 2 with decisions and uncertainties, not an implementation patch or a promise of measured savings.
+
+## Concrete Steps
+
+Run each request from the repository root. Read this plan and the existing portions of the study first. Examples of read-only commands for locating existing evidence are:
+
+    git rev-parse HEAD
+    git status --short --untracked-files=all
+    rg -n '^#{2,4} ' docs/studies/modular_architecture/08_ROBOCRAP_QML_CPP_VARIANT_1_SNAPSHOT.md docs/studies/modular_architecture/10_ROBOCRAP_QML_CPP_VARIANT_1_FINAL_REVIEW.md
+    rg -n 'setScanSamplingInput|samplingInput|Sampled job|geometryRows' src qml
+
+The last search is a starting point for the sampled-job example: it should locate path storage and writes, construction of the Properties row and the QML consumer. Follow references to actual declarations, callers and notification paths before assigning savings. For other cases use their own symbols from 08–10. Apply repository search exclusions for build, libs, python and old-prefixed directories. Do not count generated or vendored files.
+
+At the end of each request update the study and this plan's living sections. Record the completed section, unresolved questions and their affected rows. Use `git diff --check` and `git diff -- <path>` for tracked changes, and read new files directly because ordinary Git diffs omit them. No staging, commits, source edits, builds, tests, simulations, launches or live hardware operations are part of this assessment.
+
+## Validation and Acceptance
+
+Validate the **assessment**, not the running application. A reader must be able to start with a proposed saving, find its comparison baseline, inspect the disappearing and replacement work, and follow its transition back to a required operator result or conditional product choice. In the reverse direction, a reader starting with a required result must find its owner, normal and relevant failure behavior, and the UI or external consumer that receives it. An alternative that removes the “Sampled job” row is observably different from one that changes where the displayed number comes from; the study must not give them the same verdict. Each milestone's acceptance above is independently reviewable before the next request.
+
+## Idempotence and Recovery
+
+Resume from the first incomplete Progress item and the corresponding section of the study. Extend existing entries by their references rather than creating duplicate traces or totals. If the tree has changed, recheck only the evidence and conclusions affected by that drift; record which links changed. If evidence conflicts, retain both sources, identify what the difference changes and continue with explicit alternatives. Do not silently decide product intent or pause unrelated work for a product decision.
+
+## Artifacts and Notes
+
+The only new assessment artifact during execution is `docs/studies/modular_architecture/11_ROBOCRAP_QML_CPP_STAGE_1_ASSESSMENT.md`. Keep state and boundary evidence, recommendation verdicts, estimates and the final design in that study. This file under `plans/` carries the execution sequence and handoff status. Leave 01 and 08–10 unchanged.
+
+## Interfaces and Dependencies
+
+Stage 1 adds no C++ or QML API, build target, tool or controller dependency. The handoff between requests is the study itself: Request 2 annotates Request 1's transition references; Request 3 cites those references in its contract decisions; Request 4 prices those decisions without charging a second time for the same deletion. If a later trace disproves an earlier premise, correct the original entry and its dependents rather than writing a competing account.
+
+Revision note (2026-12-08): initial plan. The separate state-graph comparison makes changes to operator behavior visible before module selection and code-reduction estimates.
+
+Revision note (2026-12-08): updated Requests 3 and 4 to use explicitly approved graph changes in the recommendation and its estimate; recorded the Request 1 baseline and stopped before the alternatives comparison.
