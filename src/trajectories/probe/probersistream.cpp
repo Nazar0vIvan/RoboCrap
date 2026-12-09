@@ -6,7 +6,6 @@
 #include "geometry/endgaugefit.h"
 #include "kinematics/kr10kinematics.h"
 
-#include <QDateTime>
 #include <QStringList>
 #include <QUuid>
 
@@ -48,9 +47,8 @@ public:
     if (!tool) return {{}, QStringLiteral("Cannot represent the measuring flange-to-TCP transform at six decimal places.")};
     m_job.toolCoordinates = *tool;
     const bool scan = m_motion.plan().passes.front().purpose == ProbeTouchPurpose::Scan;
-    m_job.diagnosticId = scan ? QStringLiteral("scan_") + QUuid::createUuid().toString(QUuid::WithoutBraces)
-        : QStringLiteral("calibration_")
-        + QDateTime::currentDateTimeUtc().toString(QStringLiteral("yyyyMMdd_HHmmss_zzz"));
+    m_job.diagnosticId = (scan ? QStringLiteral("scan_") : QStringLiteral("calibration_"))
+        + QUuid::createUuid().toString(QUuid::WithoutBraces);
     for (qsizetype index = 0; index < steps.size(); ++index) {
       const QString error = appendStep(steps[index], phases[index]);
       if (!error.isEmpty()) return {{}, steps[index].phase.text(m_motion.plan()) + QStringLiteral(": ") + error};

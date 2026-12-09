@@ -5,6 +5,9 @@
 #include <QCoreApplication>
 #include <QDebug>
 #include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QLockFile>
 #include <QStringList>
 
 #include <chrono>
@@ -21,6 +24,9 @@ const QStringList KindNames{QStringLiteral("test-lin"), QStringLiteral("calibrat
 const QStringList KrlPrograms{QStringLiteral("RSI_Probe_Check"), QStringLiteral("RSI_Probe_Calibration"),
                               QStringLiteral("RSI_Probe_Scan"), QStringLiteral("RSI_Chamfer")};
 
+// Only this reserved directory is provisional; completed records are its siblings.
+const QString SamplingStage = QStringLiteral(ROBOCRAP_RECORDS_DIR "/.sampling-pending");
+
 } // namespace
 
 SessionRecorder::SessionRecorder()
@@ -29,21 +35,8 @@ SessionRecorder::SessionRecorder()
   connect(&m_timer, &QTimer::timeout, this, &SessionRecorder::onTimer);
 }
 
-void SessionRecorder::arm(const SessionJob& job)
+void SessionRecorder::onTableRetired(const QString&, qint64 endNs)
 {
-  m_job = job;
-}
-
-void SessionRecorder::disarm()
-{
-  if (m_job && m_job->kind == SessionKind::TestLin)
-    m_retiring.append(std::move(*m_job));
-  m_job.reset();
-}
-
-void SessionRecorder::onTableRetired(const QString& jobId, qint64 endNs)
-{
-  if (!m_retiring.isEmpty() && m_retiring.constFirst().jobId == jobId) m_retiring.removeFirst();
   if (m_session) return;
   qsizetype discard = 0;
   while (discard + 1 < m_plcRows.size() && m_plcRows.at(discard + 1).timeNs <= endNs) ++discard;
@@ -104,20 +97,7 @@ void SessionRecorder::addRsiCapture(const RsiCapture& capture)
         || (capture.finalFlush && m_session->state != CaptureState::AwaitingFlush)) return;
     if (!capture.records.isEmpty() || capture.dropped > 0) m_session->captures.append(capture);
     if (capture.finalFlush && (m_session->attempt.kind != SessionKind::Chamfer || m_plcDrain == capture.executionId)) writeAttempt({});
-    return;
   }
-  if (capture.records.isEmpty()) return;
-  const auto* job = armedJob();
-  if (!m_retiring.isEmpty() && m_retiring.constFirst().jobId == capture.diagnosticId)
-    job = &m_retiring.constFirst();
-  if (!job || job->jobId != capture.diagnosticId) return;
-  if (job->kind != SessionKind::TestLin || !capture.executionId.isNull()) return;
-  // Only the standalone Probe Check starts on the smartPAD.
-  OpenSession session = createSession(*job, capture.records.constFirst().receivedNs);
-  session.endNs = capture.records.constLast().receivedNs;
-  session.captures = {capture};
-  if (!capture.completed) session.error = tr("RSI exchange ended before the stream finished.");
-  writeSession(session);
 }
 
 void SessionRecorder::plcCaptureDrained(const QString& jobId, const QUuid& executionId, qint64 endNs)
@@ -161,9 +141,44 @@ QVector<PlcIoRecord> SessionRecorder::plcRows(const OpenSession& session) const
   return rows;
 }
 
-RecordWriteResult SessionRecorder::saveSampledPlan(const SessionJob& job) const
+QString SessionRecorder::cleanSamplingStage()
 {
-  return writeSessionFolder(recordFor(createSession(job, recordClockNs()), QStringLiteral("sampled")));
+  const QFileInfo stage(SamplingStage);
+  if (!stage.exists() && !stage.isSymLink() && !stage.isJunction()) return {};
+  QLockFile lock(SamplingStage + QStringLiteral(".lock"));
+  if (!lock.tryLock(0)) return tr("Sampling archive is in use: %1").arg(SamplingStage);
+  if (!stage.isDir() || stage.isSymLink() || stage.isJunction()) return tr("Unexpected staging path: %1").arg(SamplingStage);
+  const QDir folder(SamplingStage);
+  // QSaveFile may leave a six-character temporary suffix after an unclean process exit.
+  const QStringList names{"plan.csv", "shared_data.txt", "session.json", "plan.csv.??????", "shared_data.txt.??????", "session.json.??????"};
+  for (const auto& name : folder.entryList(names, QDir::Files | QDir::Hidden | QDir::System)) {
+    QFile file(folder.filePath(name));
+    if (!file.remove()) return tr("Cannot remove %1: %2").arg(file.fileName(), file.errorString());
+  }
+  return QDir().rmdir(SamplingStage) ? QString{} : tr("Cannot remove incomplete sampling directory: %1").arg(SamplingStage);
+}
+
+RecordWriteResult SessionRecorder::commitSampledJob(SessionJob job)
+{
+  auto record = recordFor(createSession(job, recordClockNs()), QStringLiteral("sampled"));
+  const QFileInfo destination(record.folder);
+  const QDir records = destination.dir();
+  if (!records.mkpath(QStringLiteral("."))) return {{}, tr("Cannot create %1.").arg(records.path()), {}};
+  QLockFile lock(SamplingStage + QStringLiteral(".lock"));
+  if (!lock.tryLock(0) || !records.mkdir(QFileInfo(SamplingStage).fileName()))
+    return {{}, tr("Sampling archive is in use or incomplete: %1").arg(SamplingStage), {}};
+  const QString name = destination.fileName();
+  record.folder = SamplingStage;
+  auto saved = writeSessionContents(std::move(record));
+  if (!saved.error.isEmpty()) return saved;
+  QString finalName = name;
+  for (int copy = 2; !QDir().rename(saved.folder, records.filePath(finalName)); ++copy) {
+    if (!records.exists(finalName)) return {{}, tr("Cannot publish sampling archive %1.").arg(saved.folder), {}};
+    finalName = name + QStringLiteral("_%1").arg(copy);
+  }
+  saved.folder = records.filePath(finalName);
+  m_job = std::move(job);
+  return saved;
 }
 
 SessionRecord SessionRecorder::recordFor(const OpenSession& session, const QString& outcome) const
@@ -200,7 +215,8 @@ void SessionRecorder::writeSession(const OpenSession& session)
 {
   const QString outcome = session.error.isEmpty() ? QStringLiteral("ok") : QStringLiteral("failed");
   auto record = recordFor(session, outcome);
-  if (session.job.kind == SessionKind::Chamfer || (!session.result.isEmpty() && session.error.isEmpty()))
+  if (session.job.kind == SessionKind::Chamfer) m_machiningWrite = record.attempt;
+  else if (!session.result.isEmpty() && session.error.isEmpty())
     m_archives.insert(record.attempt.executionId, record);
   m_writes.push_back(std::async(std::launch::async, &writeSessionFolder, std::move(record)));
   m_timer.start();
@@ -273,7 +289,10 @@ void SessionRecorder::reportWrites(bool wait)
     const auto result = write->get();
     m_writes.erase(write);
     if (!result.error.isEmpty()) qInfo().noquote() << "[ERROR] Records:" << result.error;
-    if (m_archives.contains(result.attempt.executionId)) {
+    if (m_machiningWrite && *m_machiningWrite == result.attempt) {
+      m_machiningWrite.reset();
+      emit probeArchiveWritten(result);
+    } else if (m_archives.contains(result.attempt.executionId)) {
       if (result.error.isEmpty()) m_archives.remove(result.attempt.executionId);
       emit probeArchiveWritten(result);
     }

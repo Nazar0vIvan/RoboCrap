@@ -106,7 +106,7 @@ int main(int argc, char* argv[])
   QObject::connect(&recorder, &SessionRecorder::captureRequested, rsiDev, &RsiDevice::flushCapture,
                    Qt::QueuedConnection);
 
-  SceneMachiningPreparation preparation(&scene, &machining, &calibration);
+  SceneMachiningPreparation preparation(&workspaceController, &machining, &calibration);
   SceneMachiningPreparationQml::s_inst = &preparation;
   preparation.attachRecorder(&recorder);
   // The outgoing table must be retired on ControlIO before publishing another KRL file.
@@ -115,6 +115,8 @@ int main(int argc, char* argv[])
   // Implicitly shared corrections and their log identifier cross to ControlIO together.
   QObject::connect(&preparation, &SceneMachiningPreparation::correctionsReady,
                    rsiDev, &RsiDevice::setCorrections, Qt::QueuedConnection);
+  QObject::connect(rsiDev, &RsiDevice::tableInstalled, &preparation, &SceneMachiningPreparation::confirmInstallation,
+                   Qt::QueuedConnection);
   // PLC feedback owns run admission; ControlIO applies permission changes before returning.
   preparation.attachPlc(hub.device(QStringLiteral("plc")), hub.device(QStringLiteral("rsi")));
   QObject::connect(&recorder, &SessionRecorder::machiningCaptureRequested,

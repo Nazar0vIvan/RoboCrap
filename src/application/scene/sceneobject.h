@@ -61,8 +61,8 @@ public:
   const SceneTouchPath* touchPath() const { return std::get_if<SceneTouchPath>(&m_shape); }
   void setWorkpieceError(const QString& error);
   bool isRefineScan() const { return touchPath() && touchPath()->source.target != 0; }
-  void setScanSamplingInput(const QJsonObject& input);
   const ChamferMotion* machiningPath() const { return m_machiningPath ? &m_machiningPath->motion() : nullptr; }
+  std::shared_ptr<const TimedMotion> playbackMotion() const;
   QVariantList properties() const;
   QVariantList edgeProperties(const RoboCrap3D::DrawingEdge& edge) const;
   QJsonObject refineJob() const;

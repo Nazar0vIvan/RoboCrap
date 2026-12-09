@@ -260,6 +260,7 @@ void RsiDevice::setCorrections(const QVector<QVector<V6d>>& streams, const Probe
     qInfo().noquote() << "[ERROR]" << objectName() + ": Invalid RSI correction payload for job" << diagnosticId;
   }
   publishState();
+  if (!diagnosticId.isEmpty()) emit tableInstalled(job, valid && m_sock && m_sock->state() == QAbstractSocket::BoundState);
 }
 
 void RsiDevice::revoke()

@@ -175,12 +175,12 @@ AGENT_CONTRACTS.md. `old_imp/` is not built; `python/` holds analysis scripts.
 | `GeneralIO` | `PlcDevice`, its socket | `DeviceHub` |
 | Generate (`std::async`) | `ChamferMotion::create` on a copied `ChamferPath` + `ChamferRobotSetup`; 30 ms GUI poll | `SceneMachining::generate` |
 | Probe generation (`std::async`) | Combined calibration, SPH25 scan or planar `RefineScan::solve` on copied inputs. All share one future and a 30 ms GUI poll | `SceneCalibration::generate` or `SceneScan::generate` |
-| RSI sampling (`std::async`) | One worker samples a saved Chamfer or probe motion. For a hole or straight edge it returns the checked plan, v3 job bytes, inputs and summary. The GUI rechecks the selection, source and controller state, then saves the Chamfer archive in either socket state. Probe jobs use their own publication rules | `SceneMachiningPreparation` |
+| RSI sampling (`std::async`) | The worker samples the submitted motion, not the current selection. The GUI rechecks its source, writes the live file, confirms the matching unpermitted table on ControlIO, then commits the sampled archive | `SceneMachiningPreparation` |
 | Records write (`std::async`) | `writeSessionFolder` reads a session snapshot, decodes stored request XML, writes the data files and commits `session.json` last | `SessionRecorder::writeSession` |
 | FTS save (`std::async`) | JSON write of a copied buffer | `FtsDevice` |
 | CAD (`QThread` subclasses) | Robot job (seven links, two tools) and `DrawingModel` jobs; reads serialized by a static mutex | `OccController` |
 
-- ProbeRun owns the selected operation, sampled job ID and recorder execution UUID on the GUI thread. Typed table installation queues to ControlIO. PLC program, application takeover and the matched Start reply control the separate permission signal. ControlIO stamps ordinary and final capture chunks with the acquisition UUID. Test LIN retains its standalone capture lifecycle.
+- ProbeRun owns the selected operation, sampled job ID and recorder execution UUID on the GUI thread. Typed table installation queues to ControlIO. PLC program, application takeover and the matched Start reply control the separate permission signal. ControlIO stamps ordinary and final capture chunks with the acquisition UUID. Unsolicited captures do not create an attempt.
 - For program 3, ControlIO owns the 4 ms cursor, spindle wait phases and Result/Stop exchange. GeneralIO owns the masked WRITE_IO. Its matched reply must report the requested Y2.0 bit. The GUI correlates the reply with the active execution. SessionRecorder waits for a drain from each producer before publishing the terminal record.
 - On the GUI thread, SessionRecorder retains the completed probe acquisition for archive retry.
   SceneScan or SceneMachiningPreparation holds the corresponding fit. The writer returns the kind,
@@ -194,9 +194,9 @@ AGENT_CONTRACTS.md. `old_imp/` is not built; `python/` holds analysis scripts.
 - A `SceneObject` is a `SceneModel` child; removal emits `objectRemoved`, then `deleteLater`.
 - Workers and the GUI share immutable `ChamferMotion`, `ProbeTouchMotion`, their aliased `TimedMotion` and
   `CadLoadResult` through `shared_ptr<const ...>`. The queued RSI installation carries the job ID with
-  stream-zero data for Test LIN and External Chamfer or numbered Search profiles for probe jobs.
-  A pending Chamfer archive owns its selected path ID and motion separately from an idle live job.
-  Only External promotion replaces the idle job after archive success. The GUI waits for retirement on ControlIO before changing live files. Shutdown joins and drops a pending result before live cleanup.
+  stream-zero data for External Chamfer or numbered Search profiles for probe jobs.
+  All three routes retire the previous table on ControlIO before changing live files. The recorder owns the
+  only ready record after confirmation and archive publication. Shutdown joins a pending worker before cleanup.
   ControlIO owns the attempt-bound Search cursor and commits movement or settle entries after successful
   writes. The recorder receives the first contact with its original IPOC and commanded interval
   before final capture closes acquisition.

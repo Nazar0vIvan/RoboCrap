@@ -1,6 +1,6 @@
 # RSI_Chamfer nominal run: controller/PC contract
 
-The application archives nominal hole and straight-edge jobs. The repository reader accepts job versions 2 and 3.
+The application archives confirmed External straight-edge jobs; hole paths are preview-only. The repository reader accepts job versions 2 and 3.
 The KRL sequence is HOME, PTP PsIn, LIN LeadStart, lead-in / machining / lead-out
 under RSI, LIN PsOut and HOME. Only completed RSI permits return. Force correction is disabled.
 
@@ -74,10 +74,10 @@ At LeadStart, Start high with Operation 3, TouchIndex 0 and Result 0 requests sp
 
 ## Sampling and correction tables
 
-Chamfer and standalone Test LIN use separate tables. An eligible External sample installs a typed Chamfer table in Prepared. The receive callback answers the newest valid request and echoes its IPOC; it must not write console output in the 4 ms receive/reply path.
+An eligible External sample installs a typed Chamfer table in Prepared. The receive callback answers the newest valid request and echoes its IPOC; it must not write console output in the 4 ms receive/reply path.
 
-Chamfer Sampling retains the checked nominal increments for eligible External promotion. Internal and disconnected samples leave the idle sender and its recorder in place.
-For an independently installed test LIN table, the first accepted Start = 1 request sends increments[0].
+Internal or disconnected requests are refused before retiring an idle job; an admitted replacement retires it first.
+For the historical standalone Test LIN table, the first accepted Start = 1 request sends increments[0].
 Subsequent requests send successive increments. While empty, Start = 1 sends Stop 1 and Result 0.
 Before clearing/installing, the device discards requests already buffered in its socket without
 replying or advancing either stream; outgoing accepted-peer rows remain in the outgoing capture.
@@ -110,8 +110,8 @@ It is an orientation diagnostic; it neither counts full revolutions nor specifie
 A successful sample writes `plan.csv`, the exact v3 `shared_data.txt` and finally `session.json` in a
 collision-safe `yyyy-MM-dd_HH-mm-ss_chamfer` folder under `ROBOCRAP_RECORDS_DIR` (default `records/`).
 The manifest records the job ID, the job byte digest, outcome `sampled` and zero recording duration.
-The worker retains the selected motion and its source snapshot. Before publication the application rechecks the selection,
-robot/tool revision and, for straight jobs, the bound CAD file and accepted placement. The first pending invalidation rejects the archive.
+The worker retains the selected motion and its source snapshot. Before publication the application rechecks the original path,
+robot/tool revision, the bound CAD file and accepted placement. The first pending invalidation rejects the archive.
 
 `plan.csv` starts with the time-zero TCP and joints. Each motion row gives the analytical target,
 joints checked against the pose reconstructed from rounded corrections, and the increment.
@@ -127,14 +127,14 @@ Example request and reply (values illustrative):
 
 ## shared_data.txt
 
-Chamfer Sampling writes this file in the archive. Eligible External promotion atomically writes the same bytes to `C:/RoboCrapJobs/shared_data.txt` before queuing the checked stream at index zero. The KRL reader uses its own share. Before file access, `REMOUNT_SHARE()`
+External Sampling atomically writes the v3 file to `C:/RoboCrapJobs/shared_data.txt` before queuing the checked stream at index zero. The archive is committed after matching confirmation and digest verification. The KRL reader uses its own share. Before file access, `REMOUNT_SHARE()`
 closes all KRL files from both the robot and submit interpreters (`krl_fclose_all`, `-99`),
 removes `/RoboCrapJobs` and reconnects it to `//192.168.2.100/RoboCrapJobs` (KR C4 Windows
 interface 192.168.2.200) using the
 configured share credentials. Unmount error `-2` permits a fresh mount attempt; other
 cleanup errors abort. The helper returns TRUE only when the final mount reports
 `#DATA_OK`; only then does `READ_JOB()` open `/RoboCrapJobs/shared_data.txt`.
-The application writes version 3 for both geometries using eight CRLF rows, `;` separators, six-decimal
+The application writes version 3 for supported External straight edges using eight CRLF rows, `;` separators, six-decimal
 floats and decimal integer S/T. XYZ is mm; ABC is principal Z-Y-X in degrees.
 
 1. `3`: format version.
@@ -172,7 +172,7 @@ helpers are required together. S/T selects the configuration for PTP; LIN ignore
 fields. No live configuration comparison before RSI_ON is required.
 
 Live-owner cleanup retires an obsolete shared job file at startup, live replacement, invalidation or shutdown,
-subject to attempt ownership and recovery. Archive-only requests preserve the idle live job. Missing table confirmation or loss of idle device feedback revokes an idle External job and requires fresh Sampling.
+subject to attempt ownership and recovery. Refused requests preserve a valid idle job. There is no archive-only success. Missing table confirmation or loss of idle device feedback revokes an idle External job and requires fresh Sampling.
 
 ## Not yet verified on the controller
 

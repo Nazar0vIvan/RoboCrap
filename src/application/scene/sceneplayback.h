@@ -43,9 +43,6 @@ public:
   void end();
   const std::optional<RoboCrap3D::Kr10KinematicModel>& robotModel() const { return m_model; }
   bool robotAvailable() const { return m_robotAvailable; }
-  // The Dry Run rule of the coordinators: nothing plays, the robot preview is available, and the
-  // caller owns the active (paused) motion or, with none active, has a playable path.
-  bool canPlay(bool ownsActive, bool hasPath) const { return !m_playing && m_robotAvailable && (active() ? ownsActive : hasPath); }
   void setRobotModel(const RoboCrap3D::Kr10KinematicModel& model);
   void setRobotAvailable(bool available);
   void setRobotController(RoboCrap3D::RobotController* controller);
@@ -54,7 +51,7 @@ signals:
   // Start, resume, pause and end; playbackChanged reports every presented time.
   void stateChanged();
   void playbackChanged();
-  void failed(quint32 ownerId, const QString& error);
+  void failed(const QString& error);
   void robotModelChanged();
   void robotAvailabilityChanged();
 

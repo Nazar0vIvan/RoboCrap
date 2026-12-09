@@ -12,13 +12,10 @@ configuration in `controller/rsi_config/` and the shared KRL helpers in `control
 - `REMOUNT_SHARE.src`, `READ_POS.src` and `READ_FRAME.src`: the helpers of
   `RSI_Chamfer`.
 
-PC side: "RSI Sampling" in Measuring mode, Calibration submode, calls
-`SceneMachiningPreparation::prepareCalibration` (`src/application/scene/scenemachiningpreparation.cpp`),
-which runs `sampleProbeCalibrationRsi` (`src/trajectories/probe/probersistream.cpp`) on the saved
-calibration path and archives its plan and controller file. With current measured SPH25 and EG22
-placements and a connected RSI socket, preparation atomically writes the archived bytes to
-`C:\RoboCrapJobs\shared_data.txt`, arms the same job and queues its numbered table and ID for
-`RsiDevice`. Synthetic or disconnected sampling ends after archiving.
+PC side: Sampling requires the generated combined path and current measured SPH25 and EG22 placements.
+The worker runs `sampleProbeCalibrationRsi` on the submitted motion. With RSI connected, the PC writes
+`C:/RoboCrapJobs/shared_data.txt`, installs the numbered profiles without permission, checks the matching
+acknowledgement and digest, then publishes the sampled archive and arms the record. There is no offline fallback.
 
 ## AUT EXT start
 
@@ -128,7 +125,7 @@ also requires a successful close. A read failure returns after the initial HOME 
 `RSI_CREATE`; the next remount closes any file left open.
 
 The PC removes the file with the other released controller exports at startup, accepted job replacement
-(chamfer, Scan, Calibration or test LIN), source invalidation and orderly shutdown. Recovery retains ownership
+(External Chamfer, planar Scan or Calibration), source invalidation and orderly shutdown. Recovery retains ownership
 until release. A removal failure is reported and blocks replacement. With the file absent KRL stops after HOME.
 
 ## KRL flow and failures

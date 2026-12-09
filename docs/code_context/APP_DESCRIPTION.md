@@ -2,7 +2,7 @@
 
 RoboCrap is a Windows desktop application for preparing and visually checking robotic edge
 machining with a KUKA KR 10 R1420 on a KR C4 controller (KSS 8.3, RobotSensorInterface (RSI) 3.3).
-Machining prepares hole chamfers and straight external CAD-edge chamfers for Dry Run and RSI Sampling.
+Machining prepares both geometries for Dry Run. Only a supported External straight CAD-edge path can be sampled for execution.
 Hardware and design notes are in [ARCHITECTURE.md](ARCHITECTURE.md), and
 the controller/PC protocol is in
 [RSI_Chamfer_CONTRACT.md](../controller/RSI_Chamfer_CONTRACT.md).
@@ -38,7 +38,7 @@ the entry and exit staging poses. For a hole, both origins lie at the same point
    Apply places the built-in EG22 solid and axes. Calibration owns the gauge and its Refine Jobs and Scan Paths.
    The active mounting is restored from `workpiece_placements.json`. The initial synthetic mounting
    comes from `EG22_rough.json`. Select **EG22** to inspect the observation source, origin and axes in robot base coordinates.
-   With the selection empty or the combined Calibration Path selected, *Generate Path* opens **Calibration Path** for the fixed target **SPH25 + EG22**.
+   With measured SPH25 and EG22 placements, clear the selection or select the combined Calibration Path. Then *Generate Path* opens **Calibration Path** for the fixed target **SPH25 + EG22**.
    Set **Search feed** (default 1.0 mm/s) and choose **Generate** to compute one motion from HOME back to HOME. It includes 48
    calibration touches in six passes, 44 verification touches in two passes and 32 end-gauge touches. Each pass
    keeps one probe orientation: G1 stylus down, G2 stylus along +X (as at HOME), G3 stylus down
@@ -54,12 +54,10 @@ the entry and exit staging poses. For a hole, both origins lie at the same point
    Properties displays the last calibration result. See the [Calibration contract](../controller/RSI_Probe_Calibration_CONTRACT.md).
 
    **Path / Sphere Scan** opens the SPH25 preset with fixed G1 + G2 groups. Set the search feed (default 1.0 mm/s)
-   and choose **Generate**. The selected path supports *Dry Run* and *RSI Sampling* with EG22 absent.
-   The results window shows the archived fitted centre and signed XYZ displacement in BASE mm. Physical Sphere Scan
-   Start and Resume remain unavailable.
+   and choose **Generate**. The selected sphere path supports *Dry Run* with EG22 absent. Executable Sampling, Start and Resume are unavailable.
 
    Select a compatible EG22 Refine Job to open the Scan Path editor. Generate a G1 or G2 path and select it for
-   *Dry Run* or *RSI Sampling*. For both planar and sphere Scan, Sampling first saves the numbered job with header `4;2`, then attempts to publish the archived bytes to `C:/RoboCrapJobs/shared_data.txt`. A successful write arms the job and queues the profiles. Unlike Calibration, Scan does not require measured placements or a connected RSI socket for this publication.
+   *Dry Run*. With a connected RSI device, an eligible planar path also supports *RSI Sampling*. The PC exports the numbered job (header `4;2`), confirms its installed profiles and live file, then commits the sampled archive.
    For EG22, *Start Scan* requires a measured mounting, the verified CAD digest, the current job and three G2 passes at 1 mm/s, matching installed RSI job, verified file bytes
    and fresh PLC feedback for Automatic External, idle and HOME. *Resume* follows the interrupted run from either
    measuring workspace. The status bar shows its progress and the result window presents the archived fit.
@@ -108,16 +106,16 @@ the entry and exit staging poses. For a hole, both origins lie at the same point
    computing new points. Pause/resume keeps the current position; *Stop* returns the preview to
    HOME. Generation is blocked during playback.
 
-5. **Archive a nominal hole or straight-edge path (RSI Sampling).**
-   Select a compatible generated machining path with Dry Run stopped. With the RSI socket disconnected
-   or connected and idle, *RSI Sampling* checks the central motion at 4 ms and accounts for 50 settling cycles.
-   The status bar reports the archive folder. It contains `plan.csv`, the v3 `shared_data.txt` with
-   complete PsIn and PsOut poses, and `session.json` with the saved inputs and job digest. Internal jobs and disconnected samples end here.
-   With connected idle PLC and RSI feedback throughout an eligible External sample, the application publishes the archived bytes and reports the RSI table confirmation. Close Locate Workpiece and the chamfer editor. Start Machining requires no busy operation or outstanding failed archive, connected idle PLC and RSI, APPL_RUN low, the current measured Precise placement, matching path, live file and installed table, current AUT EXT inputs at HOME and spindle command off. Choose the Lead-in span and machining speed so the spindle can reach operating speed before the cutter can first touch material. The first eligible RSI request after the matched spindle ON confirmation starts the sampled Lead-in. During an attempt the same slot offers Stop machining. This revokes PC corrections and requests spindle OFF. It cannot halt running KRL. After failure inspect the edge and use Release job once the cell returns to idle at HOME. Retry archive writes the captured attempt again. The KRL reader also accepts historical v2 hole jobs.
+5. **Prepare an External straight-edge path (RSI Sampling).**
+   Select its generated path with Dry Run stopped. With connected, idle PLC and RSI feedback, Sampling checks
+   the central motion at 4 ms and includes 50 settling cycles. The v3 file retains independent PsIn and PsOut.
+   The status bar reports success only after table confirmation, source and digest checks and archive commit.
+   Browsing another path does not transfer or retire this job. A rejected request leaves it intact; an admitted
+   replacement retires it first. Disconnecting an idle prepared job requires fresh Sampling, not a reconnect.
+   Close Locate Workpiece and the chamfer editor. Start Machining requires no busy operation or pending machining execution write, connected idle PLC and RSI, APPL_RUN low, the current measured Precise placement, matching path, live file and installed table, current AUT EXT inputs at HOME and spindle command off. Choose the Lead-in span and machining speed so the spindle can reach operating speed before the cutter can first touch material. The first eligible RSI request after the matched spindle ON confirmation starts the sampled Lead-in. During an attempt the same slot offers Stop machining. This revokes PC corrections and requests spindle OFF. It cannot halt running KRL. After failure inspect the edge and use Release job once the cell returns to idle at HOME. A failed machining execution write is reported in the status bar without Retry. The KRL reader also accepts historical v2 hole jobs.
    See the [record format](RECORDS_FORMAT.md).
 
 ## Device panels
 
 Device panels (PLC, force/torque sensor, network settings) show and control the connected
-devices; the Network page prepares the *RSI test LIN* probe-stop test
-([RSI_Probe_Check_CONTRACT.md](../controller/RSI_Probe_Check_CONTRACT.md)).
+devices. The desktop does not prepare the legacy pendant Test LIN stream.

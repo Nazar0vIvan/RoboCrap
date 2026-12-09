@@ -16,7 +16,7 @@ ScenePlayback::ScenePlayback(SceneModel* scene)
 
 void ScenePlayback::start(std::shared_ptr<const TimedMotion> motion, quint32 ownerId)
 {
-  if (!m_robotController) { emit failed(ownerId, tr("Robot presentation is not connected.")); return; }
+  if (!m_robotController) { emit failed(tr("Robot presentation is not connected.")); return; }
   m_motion = std::move(motion);
   m_ownerId = ownerId;
   m_duration = m_motion->duration();
@@ -32,7 +32,7 @@ void ScenePlayback::start(std::shared_ptr<const TimedMotion> motion, quint32 own
 void ScenePlayback::resume()
 {
   if (!active() || m_playing) return;
-  if (!m_robotController) { emit failed(m_ownerId, tr("Robot presentation is not connected.")); return; }
+  if (!m_robotController) { emit failed(tr("Robot presentation is not connected.")); return; }
   m_resumeTime = m_elapsed;
   m_playing = true;
   m_clock.start();
@@ -52,9 +52,8 @@ void ScenePlayback::end()
 
 void ScenePlayback::fail(const QString& error)
 {
-  const quint32 owner = m_ownerId;
   end();
-  emit failed(owner, error);
+  emit failed(error);
 }
 
 bool ScenePlayback::present(double seconds)

@@ -435,31 +435,21 @@ ApplicationWindow {
       if (App.Machining.calculating || App.Calibration.calculating) return {text: qsTr("Calculating trajectory…")}
       if (preparation.preparing) return {text: qsTr("RSI Sampling…")}
       if (statusBar.sceneLoading) return {text: qsTr("Loading…")}
-      if (modeTools.playbackActive && (root.measuring || root.chamferEditorOpen))
+      if (App.Playback.active && (root.measuring || root.chamferEditorOpen))
         return {text: qsTr("%1 · %2 · %3 / %4 s").arg(App.Playback.playing ? qsTr("Playing") : qsTr("Paused"))
                      .arg(App.Playback.phase).arg(App.Playback.elapsed.toFixed(2)).arg(App.Playback.duration.toFixed(2))}
-      if (root.chamferEditorOpen) return machiningPanel.status
+      if (root.chamferEditorOpen) return machiningPanel.status.text || !preparation.error ? machiningPanel.status
+                                         : {text: preparation.error, kind: App.Status.Error}
       if (refineEditor.active) return (refineEditor.item as RefineFramePanel)?.status ?? {text: ""}
       if (root.measuring) {
-        const error = App.Calibration.error || preparation.error
-        if (error) {
-          const archive = root.combinedPathSelected ? preparation.lastCalibrationRecord : ""
-          return {text: archive ? qsTr("%1 · Sampling record: %2").arg(error).arg(archive) : error, kind: App.Status.Error}
-        }
+        const error = preparation.error || App.Calibration.error
+        if (error) return {text: error, kind: App.Status.Error}
         if (root.sphereScanEditor) return {text: qsTr("Sphere Scan · SPH25 · G1 + G2")}
-        if (root.scanPathSelected) {
-          const summary = preparation.sampledScanId === root.selectedSceneObject.objectId ? preparation.summary : ""
-          const reason = preparation.scanStartStatus
-          return {text: [root.selectedSceneObject.name, summary, reason.text].filter(Boolean).join(" · "), kind: reason.kind}
-        }
-        if (root.combinedPathSelected) {
-          const record = preparation.lastCalibrationRecord
-          const summary = record ? (preparation.calibrationPrepared ? qsTr("Live job prepared · %1").arg(preparation.summary)
-                                                                    : qsTr("Archive only")) : qsTr("Ready for RSI Sampling.")
-          const reason = preparation.calibrationAvailabilityStatus
-          return {text: [root.selectedSceneObject.name, reason.text || summary,
-                         record ? qsTr("Sampling record: %1").arg(record) : ""].filter(Boolean).join(" · "),
-                  kind: reason.text ? reason.kind : App.Status.Info}
+        if (root.scanPathSelected || root.combinedPathSelected) {
+          const reason = preparation.selectedJobId ? preparation.startStatus : preparation.samplingStatus
+          return {text: [root.selectedSceneObject.name, preparation.selectedJobId ? preparation.summary : "",
+                         reason.text || (preparation.selectedJobId ? "" : qsTr("Ready for RSI Sampling."))].filter(Boolean).join(" · "),
+                  kind: reason.kind}
         }
         if (root.selectedRefineJob) return {text: root.selectedRefineJob.name}
         if (root.calibrationActive && !root.selectedObjectIds.length && !App.WorkspaceController.toolSelected
@@ -473,18 +463,20 @@ ApplicationWindow {
         return {text: App.Machining.error, kind: App.Status.Error}
       let result
       if (preparation.error)
-        result = {text: [preparation.error, preparation.chamferSample.text].filter(Boolean).join(" · "), kind: App.Status.Error}
-      else if (preparation.chamferSample.text) result = preparation.chamferSample
-      else if (preparation.summary) result = {text: preparation.summary}
+        result = {text: preparation.error, kind: App.Status.Error}
+      else if (preparation.machiningArchive.text && !statusBar.archiveError && !preparation.selectedJobId) result = preparation.machiningArchive
+      else if (preparation.selectedJobId) result = {text: preparation.summary}
       else {
-        const reason = preparation.availabilityStatus
+        const reason = preparation.samplingStatus
         result = reason.text ? reason : {text: qsTr("Ready for RSI Sampling.")}
       }
       return statusBar.rsi && statusBar.rsi.isConnected
              ? {text: result.text + "\n" + qsTr("Controller: %1").arg(statusBar.rsi.data.rsiState ?? "idle"), kind: result.kind ?? App.Status.Info}
              : result
     }
-    readonly property string message: [App.WorkspaceController.edgeError, statusBar.status.text].filter(Boolean).join("\n")
+    readonly property string archiveError: App.MachiningPreparation.machiningArchive.kind === App.Status.Error
+                                           ? App.MachiningPreparation.machiningArchive.text : ""
+    readonly property string message: [App.WorkspaceController.edgeError, statusBar.status.text, statusBar.archiveError].filter(Boolean).join("\n")
 
     padding: Metrics.sp8
     implicitHeight: Metrics.h40
@@ -536,7 +528,7 @@ ApplicationWindow {
         textFormat: Text.PlainText
         horizontalAlignment: Text.AlignRight
         elide: Text.ElideRight
-        color: App.WorkspaceController.edgeError || statusBar.status.kind === App.Status.Error ? Colors.maxColor
+        color: statusBar.archiveError || App.WorkspaceController.edgeError || statusBar.status.kind === App.Status.Error ? Colors.maxColor
                : statusBar.status.kind === App.Status.Guidance ? Colors.minColor : Colors.foreground.medium
         font: Fonts.body
         Accessible.name: statusBar.message
@@ -569,49 +561,8 @@ ApplicationWindow {
     submode: root.measurementSubmode
     planeImportAvailable: root.geometryImportAvailable
     cylinderImportAvailable: root.geometryImportAvailable
-    playbackAvailable: !root.locateModel && !App.MachiningPreparation.calibrationRunning
-                       && (root.measuring ? App.Calibration.canPlay : !App.MachiningPreparation.preparing && App.Machining.canPlay)
-    playing: modeTools.playbackActive && App.Playback.playing
-    playbackActive: root.measuring ? App.Calibration.ownsPlayback : App.Machining.ownsPlayback
-    preparationAvailable: !root.locateModel && !root.chamferEditorOpen
-                          && (root.scanPathSelected ? App.MachiningPreparation.canPrepareScan
-                              : root.measuring ? root.combinedPathSelected && App.MachiningPreparation.canPrepareCalibration
-                              : App.MachiningPreparation.canPrepare)
-    samplingReason: root.locateModel ? qsTr("Close the placement editor before sampling.")
-                    : root.scanPathSelected ? App.MachiningPreparation.scanSamplingReason
-                    : root.measuring && !root.combinedPathSelected ? qsTr("Select a generated probe path.")
-                    : root.combinedPathSelected ? App.MachiningPreparation.calibrationUnavailableReason
-                    : App.MachiningPreparation.unavailableReason
-    preparing: App.MachiningPreparation.preparing
-    // A live calibration run requires the RSI socket.
-    calibrationStartAvailable: !root.locateModel && App.MachiningPreparation.canStartCalibration
-                               && !!statusBar.rsi && statusBar.rsi.isConnected
-    onCalibrationStartRequested: App.MachiningPreparation.startCalibration()
-    machiningStartAvailable: !root.locateModel && !root.chamferEditorOpen && !App.MachiningPreparation.machiningStartReason
-    scanAvailable: !root.locateModel && App.MachiningPreparation.canStartScan
-    onScanRequested: App.MachiningPreparation.startScan()
-    onMachiningRequested: {
-      const preparation = App.MachiningPreparation
-      if (preparation.canRecoverMachining) preparation.recoverMachining()
-      else if (preparation.machiningRunning) preparation.stopMachining()
-      else if (preparation.machiningArchiveFailed) preparation.retryMachiningArchive()
-      else preparation.startMachining()
-    }
-    calibrationResumeAvailable: root.measuring
-                                && App.MachiningPreparation.canResumeCalibration
-                                && !!statusBar.rsi && statusBar.rsi.isConnected
-    onCalibrationResumeRequested: App.MachiningPreparation.resumeCalibration()
-    onPreparationRequested: {
-      if (root.scanPathSelected) App.Calibration.prepareScan()
-      else if (root.combinedPathSelected) App.MachiningPreparation.prepareCalibration()
-      else if (!root.measuring) App.MachiningPreparation.prepare()
-    }
-    onPauseRequested: App.Playback.pause()
-    onDryRunRequested: {
-      if (root.measuring) App.Calibration.dryRun()
-      else App.Machining.dryRun()
-    }
-    onStopRequested: App.Playback.stop()
+    placementOpen: !!root.locateModel
+    editorBlocksPreparation: !!root.locateModel || root.chamferEditorOpen
     generationAvailable: root.measuring ? !root.locateModel && !App.MachiningPreparation.calibrationRunning
                          && !calibrationResultWindow.visible && !scanResultWindow.visible && (root.selectedRefineJob
                          ? !App.Calibration.calculating && !App.Playback.active : App.Calibration.canGenerate)

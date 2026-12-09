@@ -212,7 +212,7 @@ SphereFileResult fitSphereObservations(const QJsonObject& root)
 
 SceneCalibration::SceneCalibration(WorkspaceController* workspace, SceneEndEffectors* effectors, ScenePlayback* playback)
   : m_scene(workspace->scene()), m_effectors(effectors), m_playback(playback), m_workspace(workspace),
-    m_placement(m_scene), m_scan(this, m_scene, playback)
+    m_placement(m_scene), m_scan(this, m_scene)
 {
   connect(workspace, &WorkspaceController::measuringWorkspaceChanged, this, &SceneCalibration::changeWorkspace);
   connect(workspace, &WorkspaceController::selectionChanged, this, &SceneCalibration::selectionChanged);
@@ -230,7 +230,6 @@ SceneCalibration::SceneCalibration(WorkspaceController* workspace, SceneEndEffec
   connect(m_scene, &SceneModel::cadLoadFinished, this, &SceneCalibration::onPlacementCadLoaded);
   connect(&m_scan, &SceneScan::availabilityChanged, this, &SceneCalibration::availabilityChanged);
   connect(&m_scan, &SceneScan::generated, this, &SceneCalibration::scanGenerated);
-  connect(&m_scan, &SceneScan::samplingRequested, this, &SceneCalibration::scanSamplingRequested);
   connect(m_scene, &SceneModel::objectRemoved, this, &SceneCalibration::onObjectRemoved);
   connect(m_scene, &SceneModel::objectAdded, this, &SceneCalibration::onObjectAdded);
   connect(effectors, &SceneEndEffectors::measuringTcpChanged, this, &SceneCalibration::invalidateProbeMotions);
@@ -239,7 +238,6 @@ SceneCalibration::SceneCalibration(WorkspaceController* workspace, SceneEndEffec
   connect(playback, &ScenePlayback::robotModelChanged, this, &SceneCalibration::invalidateProbeMotions);
   connect(playback, &ScenePlayback::robotAvailabilityChanged, this, &SceneCalibration::availabilityChanged);
   connect(playback, &ScenePlayback::stateChanged, this, &SceneCalibration::availabilityChanged);
-  connect(playback, &ScenePlayback::failed, this, &SceneCalibration::onPlaybackFailed);
   m_calculationTimer.setInterval(30);
   connect(&m_calculationTimer, &QTimer::timeout, this, &SceneCalibration::finishCalculation);
 }
@@ -340,36 +338,6 @@ bool SceneCalibration::ownsPlayback() const
   if (!m_playback->active()) return false;
   const auto* owner = m_scene->findObject(m_playback->ownerId());
   return owner && (owner->objectId() == m_pathId || owner->isRefineScan());
-}
-
-void SceneCalibration::onPlaybackFailed(quint32 ownerId, const QString& error)
-{
-  const auto* owner = m_scene->findObject(ownerId);
-  if (owner && (ownerId == m_pathId || owner->isRefineScan())) setError(error);
-}
-
-bool SceneCalibration::canPlay() const
-{
-  return !m_scan.holdsRunOrReview() && !calculating() && m_playback->canPlay(ownsPlayback(), selectedCombined() || selectedScanId());
-}
-
-void SceneCalibration::dryRun()
-{
-  const auto* selected = selectedObject();
-  playProbePath(m_playback->active() ? m_playback->ownerId() : selected ? selected->objectId() : 0);
-}
-
-void SceneCalibration::playProbePath(quint32 pathId)
-{
-  if (!canPlay() || (m_playback->active() ? pathId != m_playback->ownerId() : selectedObject()->objectId() != pathId)) {
-    setError(tr("Select a generated probe path for Dry Run."));
-    return;
-  }
-  setError({});
-  if (m_playback->active()) { m_playback->resume(); return; }
-  const auto& motion = m_scene->findObject(pathId)->touchPath()->motion;
-  // Aliasing handle: points at the stored timed motion and keeps the path's motion alive.
-  m_playback->start(std::shared_ptr<const TimedMotion>(motion, &motion->timed()), pathId);
 }
 
 StatusMessage SceneCalibration::scanInputStatus(bool forGeneration) const
@@ -556,6 +524,16 @@ StatusMessage SceneCalibration::availabilityStatus() const
   if (!m_sphereError.isEmpty()) return {m_sphereError, Status::Error};
   if (!m_scene->findObject(m_placement.objectId())) return {tr("Load the EG22 end gauge first."), Status::Guidance};
   if (!sphere()) return {tr("The calibration sphere is missing: check the sphere file."), Status::Error};
+  return measuredFixtureStatus();
+}
+
+StatusMessage SceneCalibration::measuredFixtureStatus() const
+{
+  const auto* gauge = m_placement.mount(m_placement.objectId());
+  if (!gauge || gauge->source != QStringLiteral("measured")
+      || gauge->workpieceId != ProbeGaugeMount::GaugeKey
+      || spherePlacement().value("observations").toObject().value("source") != "measured")
+    return {tr("Calibration requires measured SPH25 and EG22 placements."), Status::Guidance};
   return {};
 }
 
@@ -564,6 +542,7 @@ void SceneCalibration::generate(double searchFeed)
   const QString reason = unavailableReason();
   if (!reason.isEmpty()) { setError(reason); return; }
   if (!positiveFinite(searchFeed)) { setError(tr("Search feed must be finite and greater than zero.")); return; }
+  if (const auto error = spherePlacementError(spherePlacement()); !error.isEmpty()) { setError(error); return; }
   const double ballRadius = ballRadiusMm();
   auto plan = createProbeTouchPlan(sphere()->touchParameters(ballRadius));
   if (!plan.plan) { setError(plan.error); return; }

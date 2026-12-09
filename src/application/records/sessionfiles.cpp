@@ -231,7 +231,13 @@ RecordWriteResult writeSessionFolder(SessionRecord record)
     if (!parent.exists(name)) return {{}, QStringLiteral("Cannot create %1.").arg(parent.filePath(name)), record.attempt};
     name = requested.fileName() + QStringLiteral("_%1").arg(copy);
   }
-  const QDir folder(parent.filePath(name));
+  record.folder = parent.filePath(name);
+  return writeSessionContents(std::move(record));
+}
+
+RecordWriteResult writeSessionContents(SessionRecord record)
+{
+  const QDir folder(record.folder);
   if (!record.captures.isEmpty()) {
     const RsiTables tables = rsiTables(record.captures, record.startNs);
     record.files.append(RecordFile{QStringLiteral("rsi.csv"), tables.rsi});

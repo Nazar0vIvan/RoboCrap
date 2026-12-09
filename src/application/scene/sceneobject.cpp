@@ -106,11 +106,12 @@ void SceneObject::setWorkpieceError(const QString& error)
   }
 }
 
-void SceneObject::setScanSamplingInput(const QJsonObject& input)
+std::shared_ptr<const TimedMotion> SceneObject::playbackMotion() const
 {
-  if (!isRefineScan()) return;
-  std::get<SceneTouchPath>(m_shape).samplingInput = input;
-  emit propertiesChanged();
+  if (const auto* path = touchPath()) return {path->motion, &path->motion->timed()};
+  if (!m_machiningPath) return {};
+  const auto& motion = m_machiningPath->data().motion;
+  return {motion, &motion->timed()};
 }
 
 QVariantList SceneObject::edgeProperties(const RoboCrap3D::DrawingEdge& edge) const
@@ -154,8 +155,6 @@ QVariantList SceneObject::properties() const
       rows.append(propertyRow(tr("Job ID"), path->source.uuid));
       rows.append(propertyRow(tr("Job revision"), QString::number(path->source.revision)));
     }
-    if (!path->samplingInput.isEmpty())
-      rows.append(propertyRow(tr("Sampled job"), path->samplingInput.value("job_id").toString()));
     return rows;
   }
   if (const auto* job = std::get_if<QJsonObject>(&m_shape))

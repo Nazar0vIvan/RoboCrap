@@ -134,6 +134,7 @@ signals:
   void captureReady(const RsiCapture& capture);
   // Queued after the outgoing table's final capture, before accepting requests for the next table.
   void tableRetired(const QString& diagnosticId, qint64 endNs);
+  void tableInstalled(const ProbeAttempt& table, bool accepted);
 
 protected:
   void startDevice() override;

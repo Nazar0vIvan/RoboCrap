@@ -125,17 +125,17 @@ bool ProbeRun::rsiConnected() const
   return m_rsi && m_rsi->isConnected();
 }
 
-bool ProbeRun::installed(const QString& id) const
+bool ProbeRun::installed(const ProbeAttempt& table) const
 {
-  const auto* job = m_recorder ? m_recorder->armedJob() : nullptr;
-  return job && job->jobId == id && (!active() || job->kind == m_attempt.kind) && rsiConnected()
-      && m_rsi->data()->value("rsiDiagnosticId").toString() == id
-      && m_rsi->data()->value("rsiOperation").toInt() == static_cast<int>(job->kind);
+  const auto* held = m_recorder ? m_recorder->armedJob() : nullptr;
+  if (active() && (!held || held->jobId != table.jobId || held->kind != table.kind || m_attempt.kind != table.kind)) return false;
+  return rsiConnected() && !table.jobId.isEmpty() && m_rsi->data()->value("rsiDiagnosticId").toString() == table.jobId
+      && m_rsi->data()->value("rsiOperation").toInt() == static_cast<int>(table.kind);
 }
 
 bool ProbeRun::canResume() const
 {
-  if (!m_attempt.numbered() || m_phase != Phase::Paused || !m_plc || !m_plc->isConnected() || !installed(m_attempt.jobId)) return false;
+  if (!m_attempt.numbered() || m_phase != Phase::Paused || !m_plc || !m_plc->isConnected() || !installed(m_attempt)) return false;
   const auto& data = *m_plc->data();
   const auto x1 = data.value("x1").toList();
   return data.value("plcIoCurrent").toBool() && data.value("robotProgramState").toInt() == ProgramInterrupted
@@ -196,7 +196,7 @@ void ProbeRun::start(const QString& preflightError)
 {
   if (m_phase != Phase::Requested || m_pending != Command::None) return;
   QString error = preflightError;
-  if (error.isEmpty() && (!plcReady() || !installed(m_attempt.jobId)))
+  if (error.isEmpty() && (!plcReady() || !installed(m_attempt)))
     error = tr("Program %1 requires a ready PLC and the matching installed RSI job.").arg(program());
   if (!error.isEmpty()) {
     m_terminated = true; // No program request was sent.
@@ -472,7 +472,7 @@ void ProbeRun::observeRsi(const QVariantHash& values)
 
 void ProbeRun::onRsiState()
 {
-  if (running() && !installed(m_attempt.jobId))
+  if (running() && !installed(m_attempt))
     fail(tr("RSI connection or installed job was lost during program %1.").arg(program()));
   emit availabilityChanged();
 }

@@ -23,7 +23,7 @@ struct RecordFile
   QByteArray contents; // An empty file is not written.
 };
 
-// What a Sampling (or the test LIN) gives every session that runs its stream table.
+// Confirmed Sampling record for a production table.
 struct SessionJob
 {
   SessionKind kind = SessionKind::Calibration;
@@ -42,7 +42,7 @@ struct SessionRecord
   QVector<RsiCapture> captures;
   QVector<PlcIoRecord> plcRows; // The first row is the state at the start.
   QVector<RecordFile> files;
-  ProbeAttempt attempt; // Null executionId for a sampled plan or smartPAD capture.
+  ProbeAttempt attempt; // Null executionId for a sampled plan.
 };
 
 inline const QByteArray TouchColumns = "touch;a1_deg;a2_deg;a3_deg;a4_deg;a5_deg;a6_deg;ipoc;detection_phase;progress_mm";
@@ -61,4 +61,5 @@ struct RecordWriteResult
   ProbeAttempt attempt;
 };
 
+RecordWriteResult writeSessionContents(SessionRecord record);
 RecordWriteResult writeSessionFolder(SessionRecord record);

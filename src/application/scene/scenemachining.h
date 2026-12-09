@@ -23,8 +23,6 @@ class SceneMachining : public QObject
   Q_PROPERTY(StatusMessage availabilityStatus READ availabilityStatus NOTIFY availabilityChanged FINAL)
   Q_PROPERTY(QString error READ error NOTIFY errorChanged FINAL)
   Q_PROPERTY(bool calculating READ calculating NOTIFY calculatingChanged FINAL)
-  Q_PROPERTY(bool canPlay READ canPlay NOTIFY availabilityChanged FINAL)
-  Q_PROPERTY(bool ownsPlayback READ ownsPlayback NOTIFY availabilityChanged FINAL)
 public:
   SceneMachining(SceneModel* scene, SceneEndEffectors* effectors, ScenePlayback* playback);
   void attachPlacement(const SceneEndGaugePlacement& placement);
@@ -42,12 +40,11 @@ public:
   QString error() const { return m_error; }
   Q_INVOKABLE void generate();
   bool calculating() const { return m_calculating; }
-  Q_INVOKABLE void dryRun();
   // Stops the playback only while a machining path owns it.
   void stop();
-  bool canPlay() const;
   // The saved machining path of scene object id, or null.
   const SceneMachiningPath* machiningPath(quint32 id) const;
+  void updateCompatibility(SceneObject* object);
   QString compatibilityError(const SceneMachiningData& data) const;
 
 signals:
@@ -73,10 +70,8 @@ private:
   QString straightSourceError(const RoboCrap3D::DrawingEdge& edge, const QJsonObject& placement) const;
   QString calculationError() const;
   void onObjectAdded(SceneObject* object);
-  void updateCompatibility(SceneObject* object);
   void onObjectRemoved(quint32 id);
   void setError(const QString& error);
-  void onPlaybackFailed(quint32 ownerId, const QString& error);
   void finishCalculation();
   void setCalculating(bool calculating);
 

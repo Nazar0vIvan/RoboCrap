@@ -160,5 +160,4 @@ struct SceneTouchPath
 {
   std::shared_ptr<const ProbeTouchMotion> motion;
   RefineScanSource source; // Target is zero for combined calibration.
-  QJsonObject samplingInput; // Prepared offline, owned by this path for its lifetime.
 };

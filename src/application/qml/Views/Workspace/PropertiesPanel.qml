@@ -43,7 +43,13 @@ QxPropertiesPanel {
       && root.selectedObject.kind === Backend.SceneObject.Sphere
   // Rows built by the selected object: {label, value}, {separator} or {label, toggle}, where
   // toggle names the object's showBallCenterSphere or showCompensatedSphere property.
-  readonly property var geometryRows: root.selectedObject ? root.selectedObject.properties : root.edgeRows
+  readonly property var geometryRows: {
+    if (!root.selectedObject) return root.edgeRows
+    const rows = root.selectedObject.properties
+    const job = Backend.MachiningPreparation.selectedJobId
+    return root.selectedObject.kind === Backend.SceneObject.ScanPath && job
+           ? [...rows, {label: qsTr("Sampled job"), value: job}] : rows
+  }
 
   signal renameRequested(Backend.SceneObject object, string name)
   signal visibilityRequested(Backend.SceneObject object, bool visible)

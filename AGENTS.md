@@ -136,7 +136,7 @@
 
 ## Scope and workflow
 
-- Workpiece-bound machining requires a current measured Precise placement. RSI Sampling archives both geometries. Internal holes stay offline. Eligible External straight edges can publish the archived v3 job with independent PsIn/PsOut and install one prepared stream. Preserve v2 reader compatibility. Physical Start belongs to stage 9 M6 in AUT EXT. Tool calibration and force correction remain outside stages 7 and 8.
+- Workpiece-bound machining requires a current measured Precise placement. Internal holes support Generate and Dry Run only. For eligible External straight CAD edges, RSI Sampling writes the v3 job with independent PsIn/PsOut, confirms one prepared stream, then commits the sampled archive. Preserve v2 reader compatibility. Physical Start belongs to stage 9 M6 in AUT EXT. Tool calibration and force correction remain outside stages 7 and 8.
 - Before behavior/API changes, read affected files/callers. For changed QML components/uses,
   inspect definitions and custom base types: properties, signals, default content and sizing.
 - Stay within the task; preserve unrelated edits/formatting. Reuse suitable project/Qt helpers;

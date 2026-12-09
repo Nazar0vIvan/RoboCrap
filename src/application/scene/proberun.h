@@ -34,7 +34,7 @@ public:
   bool controllerIdle() const;
   bool plcReady() const;
   bool rsiConnected() const;
-  bool installed(const QString& id) const;
+  bool installed(const ProbeAttempt& table) const;
   bool canResume() const;
   StatusMessage interruptionStatus() const;
   QString interruption() const { return interruptionStatus().text; }

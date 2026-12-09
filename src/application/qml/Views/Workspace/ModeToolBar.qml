@@ -14,29 +14,16 @@ ToolBar {
   property bool intersectionAvailable: false
   property bool generationAvailable: false
   property string generationReason: ""
-  property string samplingReason: ""
-  property bool preparationAvailable: false
-  property bool preparing: false
-  property bool machiningStartAvailable: false
-  property bool scanAvailable: false
-  signal scanRequested()
-  signal machiningRequested()
-  property bool calibrationStartAvailable: false
-  property bool calibrationResumeAvailable: false
-  property bool playbackAvailable: false
-  property bool playing: false
-  property bool playbackActive: false
-  signal pauseRequested()
-  signal dryRunRequested()
-  signal stopRequested()
+  required property bool editorBlocksPreparation
+  readonly property App.MachiningPreparation preparation: App.MachiningPreparation
+  readonly property bool startAvailable: !root.editorBlocksPreparation && !root.preparation.startStatus.text
+  readonly property int pathKind: App.WorkspaceController.selectedObject?.kind ?? -1
+  required property bool placementOpen
 
   signal planeImportRequested()
   signal cylinderImportRequested()
   signal intersectionRequested()
   signal generationRequested()
-  signal preparationRequested()
-  signal calibrationStartRequested()
-  signal calibrationResumeRequested()
   property bool placementAvailable: false
   signal locateRequested(bool gauge)
   signal locateWorkpieceRequested()
@@ -329,21 +316,21 @@ ToolBar {
         title: qsTr("Simulation")
 
         Tool {
-          text: root.playing ? qsTr("Pause") : qsTr("Dry Run")
-          reservedText: root.playing ? qsTr("Dry Run") : qsTr("Pause")
-          iconSource: root.playing ? "qrc:/icons/pause.svg" : "qrc:/icons/dry.svg"
+          text: App.Playback.playing ? qsTr("Pause") : qsTr("Dry Run")
+          reservedText: App.Playback.playing ? qsTr("Dry Run") : qsTr("Pause")
+          iconSource: App.Playback.playing ? "qrc:/icons/pause.svg" : "qrc:/icons/dry.svg"
           preserveIconColors: true
-          available: root.playing || root.playbackAvailable
-          unavailableReason: root.measuring ? qsTr("Dry Run requires a generated path, an available robot preview and no physical run or open placement editor.") : ""
-          onTriggered: root.playing ? root.pauseRequested() : root.dryRunRequested()
+          available: App.Playback.playing || (!root.placementOpen && !root.preparation.dryRunStatus.text)
+          unavailableReason: root.placementOpen ? qsTr("Close the placement editor before Dry Run.") : root.preparation.dryRunStatus.text
+          onTriggered: App.Playback.playing ? App.Playback.pause() : root.preparation.dryRun()
         }
 
         Tool {
           text: qsTr("Stop")
           iconSource: "qrc:/icons/stop.svg"
           preserveIconColors: true
-          available: root.playbackActive
-          onTriggered: root.stopRequested()
+          available: App.Playback.active
+          onTriggered: App.Playback.stop()
         }
       }
 
@@ -351,12 +338,12 @@ ToolBar {
         title: qsTr("Execution")
 
         Tool {
-          text: root.preparing ? qsTr("Sampling…") : qsTr("RSI Sampling")
-          reservedText: root.preparing ? qsTr("RSI Sampling") : qsTr("Sampling…")
+          text: root.preparation.preparing ? qsTr("Sampling…") : qsTr("RSI Sampling")
+          reservedText: root.preparation.preparing ? qsTr("RSI Sampling") : qsTr("Sampling…")
           iconSource: "qrc:/icons/rsi_sampling.svg"
-          available: root.preparationAvailable
-          unavailableReason: root.samplingReason
-          onTriggered: root.preparationRequested()
+          available: !root.editorBlocksPreparation && !root.preparation.samplingStatus.text
+          unavailableReason: root.editorBlocksPreparation ? qsTr("Close the editor before Sampling.") : root.preparation.samplingStatus.text
+          onTriggered: root.preparation.prepare()
         }
 
         Tool {
@@ -364,28 +351,28 @@ ToolBar {
           text: qsTr("Start Calibration")
           iconSource: "qrc:/icons/run.svg"
           preserveIconColors: true
-          available: root.calibrationStartAvailable
-          unavailableReason: App.MachiningPreparation.calibrationStartReason
-          onTriggered: root.calibrationStartRequested()
+          available: root.startAvailable && root.pathKind === App.SceneObject.CalibrationPath
+          unavailableReason: root.pathKind === App.SceneObject.CalibrationPath ? root.preparation.startStatus.text : qsTr("Select the prepared Calibration Path.")
+          onTriggered: root.preparation.start(App.SceneObject.CalibrationPath)
         }
 
         Tool {
-          readonly property var preparation: App.MachiningPreparation
+          id: executionTool
+          readonly property int command: root.preparation.machiningCommand
           text: root.measuring ? qsTr("Start Scan")
-                               : preparation.canRecoverMachining ? qsTr("Release job")
-                               : preparation.machiningRunning ? qsTr("Stop machining")
-                               : preparation.machiningArchiveFailed ? qsTr("Retry archive") : qsTr("Start Machining")
+                               : executionTool.command === App.MachiningPreparation.ReleaseMachining ? qsTr("Release job")
+                               : executionTool.command === App.MachiningPreparation.StopMachining ? qsTr("Stop machining") : qsTr("Start Machining")
           reservedText: qsTr("Start Machining")
           FontMetrics { id: executionFont; font: Fonts.caption }
           implicitWidth: Math.max(100, executionFont.advanceWidth(qsTr("Start Machining")),
-                                  executionFont.advanceWidth(qsTr("Stop machining")), executionFont.advanceWidth(qsTr("Retry archive")),
+                                  executionFont.advanceWidth(qsTr("Stop machining")),
                                   executionFont.advanceWidth(qsTr("Release job")), executionFont.advanceWidth(qsTr("Start Scan"))) + 2 * Metrics.sp8
           iconSource: root.measuring ? "qrc:/icons/scan.svg" : "qrc:/icons/run.svg"
-          available: root.measuring ? root.scanAvailable : preparation.canRecoverMachining || preparation.machiningRunning
-                     || preparation.machiningArchiveFailed || root.machiningStartAvailable
-          unavailableReason: root.measuring ? App.MachiningPreparation.scanStartReason
-                                            : hovered ? App.MachiningPreparation.machiningStartReason : ""
-          onTriggered: root.measuring ? root.scanRequested() : root.machiningRequested()
+          available: root.measuring ? root.startAvailable && root.pathKind === App.SceneObject.ScanPath
+                     : executionTool.command !== App.MachiningPreparation.StartMachining
+                       || (root.startAvailable && root.pathKind === App.SceneObject.MachiningPath)
+          unavailableReason: root.measuring && root.pathKind !== App.SceneObject.ScanPath ? qsTr("Select the prepared Scan Path.") : root.preparation.startStatus.text
+          onTriggered: root.measuring ? root.preparation.start(App.SceneObject.ScanPath) : root.preparation.executeMachining(executionTool.command)
           preserveIconColors: true
         }
 
@@ -394,9 +381,9 @@ ToolBar {
           text: qsTr("Resume")
           iconSource: "qrc:/icons/run.svg"
           preserveIconColors: true
-          available: root.calibrationResumeAvailable
+          available: root.preparation.canResumeCalibration
           unavailableReason: App.MachiningPreparation.calibrationInterruption || qsTr("Resume requires an interrupted probe run and current PLC and RSI feedback.")
-          onTriggered: root.calibrationResumeRequested()
+          onTriggered: root.preparation.resumeCalibration()
         }
       }
     }

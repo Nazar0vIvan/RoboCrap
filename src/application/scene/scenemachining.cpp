@@ -91,7 +91,6 @@ SceneMachining::SceneMachining(SceneModel* scene, SceneEndEffectors* effectors, 
   m_calculationTimer.setInterval(30);
   connect(&m_calculationTimer, &QTimer::timeout, this, &SceneMachining::finishCalculation);
   connect(playback, &ScenePlayback::stateChanged, this, &SceneMachining::availabilityChanged);
-  connect(playback, &ScenePlayback::failed, this, &SceneMachining::onPlaybackFailed);
   connect(playback, &ScenePlayback::robotModelChanged, this, &SceneMachining::applyRobotModel);
   connect(playback, &ScenePlayback::robotAvailabilityChanged, this, &SceneMachining::refreshCompatibility);
 }
@@ -527,37 +526,6 @@ const SceneMachiningPath* SceneMachining::machiningPath(quint32 id) const
 bool SceneMachining::ownsPlayback() const
 {
   return m_playback->active() && machiningPath(m_playback->ownerId());
-}
-
-void SceneMachining::onPlaybackFailed(quint32 ownerId, const QString& error)
-{
-  if (machiningPath(ownerId)) setError(error);
-}
-
-bool SceneMachining::canPlay() const
-{
-  const auto* path = machiningPath(m_inputId);
-  return !m_calculating && m_playback->canPlay(ownsPlayback(), path && path->compatible());
-}
-
-void SceneMachining::dryRun()
-{
-  auto* object = m_scene->findObject(m_playback->active() ? m_playback->ownerId() : m_inputId);
-  if (object) {
-    updateCompatibility(object);
-    const auto* path = machiningPath(object->objectId());
-    if (path && !path->compatible()) {
-      setError(path->incompatibility());
-      emit availabilityChanged();
-      return;
-    }
-  }
-  if (!canPlay()) { setError(tr("Select a compatible machining path before Dry Run.")); return; }
-  if (m_playback->active()) { m_playback->resume(); return; }
-  setError({});
-  const auto& motion = machiningPath(m_inputId)->data().motion;
-  // Aliasing handle: points at the stored timed motion and keeps the saved path's motion alive.
-  m_playback->start(std::shared_ptr<const TimedMotion>(motion, &motion->timed()), m_inputId);
 }
 
 void SceneMachining::stop()

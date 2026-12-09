@@ -1,10 +1,9 @@
-# RSI_Probe_Check test run: controller/PC contract
+# RSI_Probe_Check: legacy controller and record reference
 
 A hard-coded RSI LIN for testing the WP-500 stop: from HOME and a PTP to `TestStart`, the PC streams a constant
 +0.004 mm per 4 ms cycle along WORLD X (1 mm/s) for 100 mm, followed by 50 zero cycles. The
 historical context stops on `$IN[8]` or PC Stop. After `RSI_MOVECORR()` returns, KRL clears Start. If `RSI_OFF()` succeeds, KRL commands `PTP XHOME` directly, without a separate retract or Result check. Reset, create, already-active input 8, enable or disable failure returns before that final PTP. Until 2026-11-11 the
-program, its context and this contract were named `RSI_Probe_Lin` (folder `WP-500_test/`); the
-application retains the **RSI test LIN** button, `prepareTestLin` and the `test_lin_` job ID prefix.
+program, its context and this contract were named `RSI_Probe_Lin` (folder `WP-500_test/`); the historic desktop used the `test_lin_` job ID prefix.
 
 The repository stores the SRC/DAT in `controller/krl/R1/Program/RSI/` and the Ethernet
 configuration in `controller/rsi_config/`.
@@ -12,13 +11,7 @@ configuration in `controller/rsi_config/`.
 - `RSI_CREATE("RSI_Probe_Check.rsi")` requires a separate legacy context. Its model, runtime XML and diagram are absent from this repository. The installed ProbeMotion and ChamferMotion contexts are for numbered jobs.
 - `RSI_EthernetConfig.xml` defines five inputs. For Test LIN the PC permits missing TouchIndex, Touch and Operation. When present they must read `not linked:3`, `not linked:4` and `not linked:5`, respectively (`src/devices/rsi/rsidevice.cpp`).
 
-On the Network page, **RSI test LIN** calls `SceneMachiningPreparation::prepareTestLin`, clears
-the previous corrections and exported jobs, and installs the test increments in `RsiDevice`.
-Preparation arms the recorder with the test inputs. A matching capture produces
-`records/yyyy-MM-dd_HH-mm-ss_test-lin/` with `rsi.csv`, `rsi_timing.csv`, `session.json` and,
-when PLC rows exist, `plc.csv`. The test uses no sampled plan or shared KRL job file.
-An exchange ending before the controller echoes completion gets `_failed`.
-See the [record format](../code_context/RECORDS_FORMAT.md).
+The current desktop has no Test LIN command or standalone capture writer. The controller files and the historical [record format](../code_context/RECORDS_FORMAT.md) are retained for reference.
 
 ## Frames and motion
 

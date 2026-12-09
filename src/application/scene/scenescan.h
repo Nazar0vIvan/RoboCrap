@@ -9,7 +9,6 @@
 #include <variant>
 
 class SceneCalibration;
-class ScenePlayback;
 class SessionRecorder;
 class ProbeRun;
 
@@ -17,9 +16,9 @@ struct ProbeSamplingSource
 {
   SessionKind kind;
   std::shared_ptr<const ProbeTouchMotion> motion;
-  quint32 scanPathId = 0;
+  quint32 pathId = 0;
   QJsonObject probeInputs;
-  QJsonObject spherePlacement; // Accepted SPH25 input for combined Calibration.
+  QJsonObject inputs; // Accepted fixture or Refine Job and compensation fields for the archive.
   std::variant<QJsonObject, QString> compensationInputs() const;
 };
 
@@ -28,18 +27,15 @@ class SceneScan final : public QObject
   Q_OBJECT
 
 public:
-  SceneScan(SceneCalibration* calibration, SceneModel* scene, ScenePlayback* playback);
-  quint32 selectedPath() const;
+  SceneScan(SceneCalibration* calibration, SceneModel* scene);
   void generate(quint32 jobId, int group, double searchFeed);
   bool generating() const { return m_pending.has_value(); }
   void finishGeneration(ProbeTouchMotionResult result, bool current);
   void invalidatePending();
   void invalidatePaths();
-  StatusMessage preparationStatus() const;
-  QString preparationError() const { return preparationStatus().text; }
-  void prepare();
-  std::variant<ProbeSamplingSource, QString> samplingSource(quint32 pathId);
-  QJsonObject samplingInputs(const RefineScanSource& source, QJsonObject inputs) const;
+  StatusMessage routeStatus(const SceneTouchPath& path) const;
+  std::variant<ProbeSamplingSource, QString> samplingSource(const SceneObject& object) const;
+  bool watchSource(const RefineScanSource& source);
   QString sourceError(const ProbeSamplingSource& source) const;
   void releaseSampling();
   void attachRecorder(SessionRecorder* recorder, ProbeRun* run);
@@ -58,7 +54,6 @@ public:
 signals:
   void availabilityChanged();
   void generated(quint32 id);
-  void samplingRequested(quint32 id);
   void resultChanged();
   void diagnostic(const QString& error);
 
@@ -80,7 +75,6 @@ private:
   void onArchiveWritten(const RecordWriteResult& result);
   SceneCalibration* m_calibration;
   SceneModel* m_scene;
-  ScenePlayback* m_playback;
   SessionRecorder* m_recorder = nullptr;
   ProbeRun* m_run = nullptr;
   std::optional<RefineScanSource> m_pending;

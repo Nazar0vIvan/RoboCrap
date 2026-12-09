@@ -20,17 +20,16 @@ class SessionRecorder final : public QObject
 public:
   SessionRecorder();
   bool acquisitionDrained(const QUuid& executionId) const { return executionId == m_plcDrain && executionId == m_rsiDrain; }
-  // The job of the stream table just installed.
-  void arm(const SessionJob& job);
-  RecordWriteResult saveSampledPlan(const SessionJob& job) const;
-  // The table was dropped; an open calibration session keeps its own copy of the job.
-  void disarm();
+  RecordWriteResult commitSampledJob(SessionJob job);
+  static QString cleanSamplingStage();
+  void disarm() { m_job.reset(); }
+  bool machiningArchivePending() const { return m_machiningWrite.has_value(); }
   // Claims the armed physical job and assigns its execution identity once.
   std::optional<ProbeAttempt> openAttempt();
   const SessionJob* armedJob() const { return m_job ? &*m_job : nullptr; }
   QJsonObject sessionInputs() const { return m_session ? m_session->job.inputs : QJsonObject{}; }
   void failProbe(const QString& error);
-  ProbeAttempt sessionAttempt() const { return m_session->attempt; } // During probeClosing.
+  ProbeAttempt sessionAttempt() const { return m_session->attempt; } // While the acquisition is open, including pause and closure.
   void addFile(const RecordFile& file);
   void setResult(const QJsonObject& result);
   void retryProbeArchive(const ProbeAttempt& attempt);
@@ -87,7 +86,7 @@ private:
   void reportWrites(bool wait);
 
   std::optional<SessionJob> m_job;
-  QList<SessionJob> m_retiring; // Disarmed smartPAD jobs awaiting their ordered ControlIO handoff.
+  std::optional<ProbeAttempt> m_machiningWrite;
   std::optional<OpenSession> m_session;
   QVector<PlcIoRecord> m_plcRows; // Keep the PLC state preceding the oldest outstanding capture.
   std::vector<std::future<RecordWriteResult>> m_writes;

@@ -68,9 +68,6 @@ class SceneCalibration : public QObject
   Q_PROPERTY(QString unavailableReason READ unavailableReason NOTIFY availabilityChanged FINAL)
   Q_PROPERTY(StatusMessage availabilityStatus READ availabilityStatus NOTIFY availabilityChanged FINAL)
   Q_PROPERTY(bool calculating READ calculating NOTIFY availabilityChanged FINAL)
-  Q_PROPERTY(bool ownsPlayback READ ownsPlayback NOTIFY availabilityChanged FINAL)
-  Q_PROPERTY(bool canPlay READ canPlay NOTIFY availabilityChanged FINAL)
-  Q_PROPERTY(bool canPrepareScan READ canPrepareScan NOTIFY availabilityChanged FINAL)
 public:
   SceneCalibration(WorkspaceController* workspace, SceneEndEffectors* effectors, ScenePlayback* playback);
   QString error() const { return m_error; }
@@ -78,6 +75,7 @@ public:
   SceneScan& scan() { return m_scan; }
   const SceneEndGaugePlacement& placement() const { return m_placement; }
   StatusMessage gaugeStatus() const;
+  StatusMessage measuredFixtureStatus() const;
   QString gaugeUseError() const { return gaugeStatus().text; }
   QString savedPrimaryError(const QJsonObject& sampled) const;
   void restorePlacement();
@@ -106,7 +104,7 @@ public:
   }
   SceneObject* sphereScanTarget() const { return m_workspace->calibrationActive() ? m_scene->findObject(m_sphereId) : nullptr; }
   bool selectedCombined() const;
-  bool previewActive() const { return m_playback->active(); }
+  ScenePlayback& playback() const { return *m_playback; }
   QJsonObject spherePlacement() const { return m_settingsDocument.value("spherePlacement").toObject(); }
   QString spherePlacementError(const QJsonObject& placement, std::optional<quint32> target = {}) const;
   bool ownsPlayback() const;
@@ -116,14 +114,7 @@ public:
   bool calculating() const { return m_calculation.valid(); }
   Q_INVOKABLE void generate(double searchFeed);
   Q_INVOKABLE void generateScan(quint32 jobId, int group, double searchFeed) { m_scan.generate(jobId, group, searchFeed); }
-  bool canPlay() const;
-  // Resumes the paused calibration playback or starts the calibration path from HOME.
-  Q_INVOKABLE void dryRun();
-  Q_INVOKABLE void playProbePath(quint32 pathId);
-  bool canPrepareScan() const { return m_scan.preparationError().isEmpty(); }
-  quint32 selectedScanId() const { return m_scan.selectedPath(); }
   QJsonObject scanProbeInputs() const;
-  Q_INVOKABLE void prepareScan() { m_scan.prepare(); }
   // The generated calibration path, or null.
   const SceneTouchPath* path() const;
 
@@ -132,7 +123,6 @@ signals:
   void workpiecePreviewChanged(const QVariantMap& preview);
   void scanGenerated(quint32 objectId);
   void combinedGenerated(quint32 objectId);
-  void scanSamplingRequested(quint32 pathId);
   void errorChanged();
   // Also emitted for a repeated failure with the same text, so every failed write is reported.
   void settingsErrorChanged();
@@ -152,7 +142,6 @@ private:
   void selectionChanged();
   const SceneSphere* sphere() const;
   void onObjectRemoved(quint32 id);
-  void onPlaybackFailed(quint32 ownerId, const QString& error);
   QString acceptSpherePlacement(SceneSphere sphere, const QJsonObject& placement, const std::optional<PrimaryCentres>& primary = {});
   // A changed sphere, measuring TCP or robot model makes the calibration path invalid.
   void invalidatePath();
