@@ -211,14 +211,15 @@ SessionRecord SessionRecorder::recordFor(const OpenSession& session, const QStri
   return record;
 }
 
-void SessionRecorder::writeSession(const OpenSession& session)
+void SessionRecorder::writeSession(const SessionRecord& record)
 {
-  const QString outcome = session.error.isEmpty() ? QStringLiteral("ok") : QStringLiteral("failed");
-  auto record = recordFor(session, outcome);
-  if (session.job.kind == SessionKind::Chamfer) m_machiningWrite = record.attempt;
-  else if (!session.result.isEmpty() && session.error.isEmpty())
-    m_archives.insert(record.attempt.executionId, record);
-  m_writes.push_back(std::async(std::launch::async, &writeSessionFolder, std::move(record)));
+  auto& [result, future] = m_writes.emplace_back();
+  result.attempt = record.attempt;
+  try {
+    future = std::async(std::launch::async, &writeSessionFolder, record);
+  } catch (const std::exception& failure) {
+    result.error = tr("Cannot start archive writer: %1").arg(QString::fromLocal8Bit(failure.what()));
+  }
   m_timer.start();
 }
 
@@ -226,8 +227,7 @@ void SessionRecorder::retryProbeArchive(const ProbeAttempt& attempt)
 {
   const auto archive = m_archives.constFind(attempt.executionId);
   if (archive == m_archives.cend() || !(archive->attempt == attempt)) return;
-  m_writes.push_back(std::async(std::launch::async, &writeSessionFolder, *archive));
-  m_timer.start();
+  writeSession(*archive);
 }
 
 void SessionRecorder::discardProbeArchive(const ProbeAttempt& attempt)
@@ -258,10 +258,13 @@ void SessionRecorder::writeAttempt(const QString& note)
         || plcRows(*m_session).isEmpty()) failProbe(tr("Missing machining stream, RSI exit or PLC evidence."));
   }
   emit probeClosing(m_session->job.jobId, m_session->error);
-  OpenSession session = std::move(*m_session);
+  const bool failed = !m_session->error.isEmpty();
+  const auto record = recordFor(*m_session, failed ? QStringLiteral("failed") : QStringLiteral("ok"));
+  if (!failed && record.attempt.numbered() && !m_session->result.isEmpty())
+    m_archives.insert(record.attempt.executionId, record);
   m_session.reset();
-  writeSession(session);
-  emit probeClosed(session.job.jobId);
+  writeSession(record);
+  emit probeClosed(record.attempt.jobId);
 }
 
 void SessionRecorder::failProbe(const QString& error)
@@ -281,20 +284,25 @@ void SessionRecorder::onTimer()
 void SessionRecorder::reportWrites(bool wait)
 {
   for (std::size_t index = 0; index < m_writes.size();) {
-    auto write = m_writes.begin() + index;
-    if (!wait && write->wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
-      ++index;
-      continue;
+    auto& [pending, future] = m_writes[index];
+    try {
+      if (future.valid() && !wait && future.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+        ++index;
+        continue;
+      }
+      if (future.valid()) pending = future.get();
+    } catch (const std::exception& failure) {
+      pending.error = tr("Archive writer failed: %1").arg(QString::fromLocal8Bit(failure.what()));
+    } catch (...) {
+      pending.error = tr("Archive writer failed with an unknown exception.");
     }
-    const auto result = write->get();
-    m_writes.erase(write);
-    if (!result.error.isEmpty()) qInfo().noquote() << "[ERROR] Records:" << result.error;
-    if (m_machiningWrite && *m_machiningWrite == result.attempt) {
-      m_machiningWrite.reset();
-      emit probeArchiveWritten(result);
-    } else if (m_archives.contains(result.attempt.executionId)) {
+    const auto result = std::move(pending);
+    m_writes.erase(m_writes.begin() + index);
+    if (!result.error.isEmpty()) qInfo().noquote() << "[ERROR] Records:" << result.attempt.jobId << result.attempt.executionId << result.error;
+    if (result.attempt.numbered()) {
+      if (!m_archives.contains(result.attempt.executionId)) continue;
       if (result.error.isEmpty()) m_archives.remove(result.attempt.executionId);
-      emit probeArchiveWritten(result);
     }
+    emit probeArchiveWritten(result);
   }
 }

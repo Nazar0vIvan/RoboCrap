@@ -54,7 +54,7 @@ set(ROBOCRAP_RECORDS_DIR "${PROJECT_SOURCE_DIR}/records" CACHE PATH
   "Folder for run records: RSI plans and captures, calibration results, PLC and FTS logs")
 add_compile_definitions(ROBOCRAP_RECORDS_DIR="${ROBOCRAP_RECORDS_DIR}")
 set(ROBOCRAP_SETTINGS_DIR "${PROJECT_SOURCE_DIR}/settings" CACHE PATH
-  "Folder for probe calibration settings, rough fixture observations and saved Refine Jobs")
+  "Folder for provisioned installation state and measurement references")
 add_compile_definitions(ROBOCRAP_SETTINGS_DIR="${ROBOCRAP_SETTINGS_DIR}")
 add_compile_definitions(ROBOCRAP_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 

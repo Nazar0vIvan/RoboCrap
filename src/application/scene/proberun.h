@@ -25,19 +25,16 @@ public:
   bool machining() const { return active() && m_attempt.kind == SessionKind::Chamfer; }
   bool recoveringMachining() const { return m_phase == Phase::Recovering && m_attempt.kind == SessionKind::Chamfer; }
   QString machiningStatus() const;
-  bool canStopMachining() const { return machining() && running() && !m_terminated && m_error.isEmpty(); }
   bool canRecoverMachining() const { return recoveringMachining() && machiningRecoveryBlocker().isEmpty(); }
   void recoverMachining();
   bool scan() const { return active() && m_attempt.kind == SessionKind::Scan; }
-  bool running() const { return active() && !m_terminal.isEmpty(); }
   bool hardwareBusy(bool requireRsiFeedback) const;
   bool controllerIdle() const;
   bool plcReady() const;
   bool rsiConnected() const;
   bool installed(const ProbeAttempt& table) const;
-  bool canResume() const;
+  bool canResume() const { return resumeBlocker().isEmpty(); }
   StatusMessage interruptionStatus() const;
-  QString interruption() const { return interruptionStatus().text; }
   const QString& error() const { return m_error; }
   const QString& statusError() const { return m_error.isEmpty() ? m_resumeError : m_error; }
   const QVector<ProbeTouchDetection>& detections() const { return m_detections; }
@@ -63,6 +60,7 @@ private:
   enum class Command { None, Start, Resume, Abort, SpindleOn, SpindleOff };
   int program() const { return static_cast<int>(m_attempt.kind); }
   QString machiningRecoveryBlocker() const;
+  QString resumeBlocker() const;
   void close();
   void release();
   void observePlc(const QVariantHash& values);

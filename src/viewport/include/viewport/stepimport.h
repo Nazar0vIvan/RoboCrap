@@ -8,6 +8,8 @@ namespace RoboCrap3D {
 struct CadLoadResult;
 using CadSource = std::shared_ptr<const CadLoadResult>;
 
+NativeXyzDatums nativeXyzConvention();
+
 struct StepImport {
   CadSource source;
   NativeXyzDatums datums;

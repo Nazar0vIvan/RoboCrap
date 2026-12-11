@@ -1,18 +1,15 @@
 #include "sceneendeffectors.h"
+#include "scenemodel.h"
 #include "geometry/utils.h"
 #include "probesettingsio.h"
 
 #include <cmath>
-#include <filesystem>
 
 namespace {
-
-const QString SpindleSettingsPath = QStringLiteral(ROBOCRAP_SETTINGS_DIR "/spindle_ee.json");
 
 QList<double> readPose(const QJsonValue& entry)
 {
   const QJsonArray array = entry.toArray();
-  if (array.size() != 6) return {};
   QList<double> pose;
   for (const auto value : array) {
     if (!value.isDouble()) return {};
@@ -26,27 +23,6 @@ QJsonArray poseArray(const QList<double>& pose)
   QJsonArray array;
   for (double value : pose) array.append(value);
   return array;
-}
-
-// Normalizes the axis columns; rejects a nonorthogonal basis or a nonfinite origin.
-std::optional<M4d> frameTransform(const M3d& axes, const V3d& origin)
-{
-  if (!origin.allFinite()) return std::nullopt;
-  const auto basis = vecs2basis(axes.col(0), axes.col(1), axes.col(2));
-  if (!basis) return std::nullopt;
-  return makeTransform(basis2rot(*basis), origin);
-}
-
-std::optional<M4d> spindleColletTransform()
-{
-  const auto y = normalize(V3d{0.999995, -0.000312, -0.003129});
-  if (!y) return std::nullopt;
-  // Provisional roll: ER Z is the flange's positive Z projected perpendicular to ER Y.
-  const auto z = prjUnitOnPlane(V3d::UnitZ(), *y);
-  if (!z) return std::nullopt;
-  M3d axes;
-  axes << y->cross(*z), *y, *z;
-  return frameTransform(axes, V3d{142.187099, -0.182323, 122.895995});
 }
 
 std::optional<M4d> poseTransform(const QList<double>& pose)
@@ -77,34 +53,45 @@ bool matchesTransform(const std::optional<M4d>& current, const M4d& candidate)
 
 } // namespace
 
-SceneEndEffectors::SceneEndEffectors(QObject* parent)
-    : QObject(parent), m_spindleColletFrame(spindleColletTransform()),
-      m_spindleColletPose(m_spindleColletFrame ? transformPose(*m_spindleColletFrame) : QList<double>{}),
-      m_measuringTcpFrame(poseTransform(m_measuringTcp))
+SceneEndEffectors::SceneEndEffectors(SceneModel& scene) : m_scene(scene)
 {
-  std::error_code statusError;
-  const auto status = std::filesystem::symlink_status(SpindleSettingsPath.toStdWString(), statusError);
-  if (status.type() == std::filesystem::file_type::not_found) return;
-  const auto [root, error] = ProbeSettingsIo::readObjectFile(SpindleSettingsPath);
-  if (!error.isEmpty()) m_spindleSettingsError = error;
-  else if (root.value("version") != 1) m_spindleSettingsError = tr("Expected spindle settings version 1.");
-  else
-    m_spindleSettingsError = updateSpindlePoses(readPose(root.value("erInFlange")), readPose(root.value("tcpInEr")), false);
-  if (!m_spindleSettingsError.isEmpty())
-    m_spindleSettingsError = tr("%1: %2").arg(QDir::toNativeSeparators(SpindleSettingsPath), m_spindleSettingsError);
+  loadMeasuringTcp();
 }
 
-bool SceneEndEffectors::applyMeasuringTcp(const QList<double>& pose)
+QString SceneEndEffectors::restoreSpindle()
 {
-  if (m_measuringTcpFrame && m_measuringTcp == pose) return true;
-  const auto frame = poseTransform(pose);
-  if (!frame) return false;
-  const bool centreChanged = pose[0] != m_measuringTcp[0] || pose[1] != m_measuringTcp[1] || pose[2] != m_measuringTcp[2];
+  const auto spindle = m_scene.section("spindle");
+  return updateSpindlePoses(readPose(spindle.value("erInFlange")), readPose(spindle.value("tcpInEr")), false);
+}
+
+void SceneEndEffectors::loadMeasuringTcp()
+{
+  const auto measuring = m_scene.section("measuring");
+  const auto pose = readPose(measuring.value("ballCentreF")) + readPose(measuring.value("orientationAbcDeg"));
+  if (m_measuringTcp == pose) return;
+  const bool centreChanged = m_measuringTcp.mid(0, 3) != pose.mid(0, 3);
   m_measuringTcp = pose;
-  m_measuringTcpFrame = frame;
-  emit measuringTcpChanged();
+  m_measuringTcpFrame = poseTransform(pose);
   if (centreChanged) emit measuringBallCentreChanged();
-  return true;
+  emit measuringTcpChanged();
+}
+
+QString SceneEndEffectors::applyMeasuringTcp(const QList<double>& pose)
+{
+  if (pose == m_measuringTcp && m_measuringTcpFrame) return {};
+  if (const auto* path = m_scene.ownedPath(); path && path->touchPath()) return tr("The probe attempt owns the measuring TCP.");
+  if (!poseTransform(pose)) return tr("The measuring TCP requires six finite XYZABC values.");
+  auto measuring = m_scene.section("measuring");
+  const auto centre = poseArray(pose.mid(0, 3));
+  if (measuring.value("ballCentreF") != centre) {
+    measuring.insert("ballCentreF", centre);
+    measuring.insert("tcpSource", "manual");
+    measuring.insert("appliedCalibration", QJsonValue::Null);
+  }
+  measuring.insert("orientationAbcDeg", poseArray(pose.mid(3)));
+  const QString error = m_scene.commitSections({{"measuring", measuring}});
+  if (error.isEmpty()) loadMeasuringTcp();
+  return error;
 }
 
 std::optional<M4d> SceneEndEffectors::spindleTcpInErFrame() const
@@ -112,10 +99,11 @@ std::optional<M4d> SceneEndEffectors::spindleTcpInErFrame() const
   return poseTransform(m_spindleTcpInCollet);
 }
 
-bool SceneEndEffectors::applySpindlePoses(const QList<double>& colletPose, const QList<double>& tcpInCollet)
+QString SceneEndEffectors::applySpindlePoses(const QList<double>& colletPose, const QList<double>& tcpInCollet)
 {
-  m_spindleSettingsError = updateSpindlePoses(colletPose, tcpInCollet, true);
-  return m_spindleSettingsError.isEmpty();
+  if (const auto* path = m_scene.ownedPath(); path && path->machiningPath())
+    return tr("The machining attempt owns the spindle settings.");
+  return updateSpindlePoses(colletPose, tcpInCollet, true);
 }
 
 QString SceneEndEffectors::updateSpindlePoses(const QList<double>& colletPose, const QList<double>& tcpInCollet, bool save)
@@ -140,10 +128,9 @@ QString SceneEndEffectors::updateSpindlePoses(const QList<double>& colletPose, c
   if (!acceptedTcpFrame) return tr("Cannot reconstruct the flange-relative spindle TCP.");
 
   if (save) {
-    const QJsonObject document{{"version", 1},
-                               {"erInFlange", poseArray(colletChanged ? colletPose : m_spindleColletPose)},
+    const QJsonObject document{{"erInFlange", poseArray(colletChanged ? colletPose : m_spindleColletPose)},
                                {"tcpInEr", poseArray(tcpInCollet)}};
-    if (const auto error = ProbeSettingsIo::writeSettingsDocument(SpindleSettingsPath, document); !error.isEmpty())
+    if (const auto error = m_scene.commitSections({{"spindle", document}}); !error.isEmpty())
       return error;
   }
 
@@ -168,6 +155,7 @@ bool SceneEndEffectors::setActiveTool(Tool tool)
 {
   if (tool != Measuring && tool != Spindle) return false;
   if (m_activeTool == tool) return true;
+  if (m_scene.ownedPath()) return false;
   m_activeTool = tool;
   emit activeToolChanged();
   return true;

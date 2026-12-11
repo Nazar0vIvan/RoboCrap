@@ -8,6 +8,7 @@ import Styles 1.0
 QxPropertiesPanel {
   id: root
   required property bool measuring
+  property bool applyAvailable: true
   required property string measuringName
   required property real ballDiameter
   required property real stylusLength
@@ -31,7 +32,7 @@ QxPropertiesPanel {
   function poseDraft(values) {
     const result = []
     for (let i = 0; i < 6; ++i)
-      result.push(values.length === 6 ? root.formatReal(values[i]) : "0.0000")
+      result.push(i < values.length ? root.formatReal(values[i]) : root.measuring ? "" : "0.0000")
     return result
   }
   function loadTcpDraft() {
@@ -194,11 +195,11 @@ QxPropertiesPanel {
         Layout.fillWidth: true
         QxButton {
           text: qsTr("Apply")
-          enabled: root.validDraft
+          enabled: root.applyAvailable && root.validDraft
           onClicked: {
             const values = root.drafts.map((value, index) => {
               const entered = Number(value)
-              return root.tcp.length === 6 && entered === Number(root.formatReal(root.tcp[index]))
+              return index < root.tcp.length && entered === Number(root.formatReal(root.tcp[index]))
                   ? root.tcp[index] : entered
             })
             if (root.measuring) root.measuringTcpRequested(values)

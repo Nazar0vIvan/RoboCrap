@@ -1,7 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
-import QtQuick.Dialogs as Dialogs
 import QtQuick.Layouts
 import robocrap_qml_module 1.0 as App
 import RoboCrap.Viewport3D 1.0 as Viewport3D
@@ -11,24 +10,17 @@ import Styles 1.0
 QxPropertiesPanel {
   id: root
 
-  property App.SceneObject workpiece: null
-  property App.SceneObject pendingWorkpiece: null
-  property App.SceneObject savedJob: null
-  readonly property bool editingJob: !!savedJob
-  property bool restoreSavedFaces: false
+  required property App.SceneObject workpiece
   property App.statusMessage placementStatus
   property App.statusMessage pickStatus
   property alias placementMessage: root.placementStatus.text
   property alias pickError: root.pickStatus.text
   property string gridMessage: ""
-  property bool restoreFaceOnGridEdit: false
   property bool pickingFace: false
   property bool pickingPoints: false
   property list<int> invalidOffsets: []
-  readonly property bool picking: App.WorkspaceController.pickingWorkpiece
   readonly property App.statusMessage status: {
     if (root.pickError) return root.pickStatus
-    if (root.picking) return {text: qsTr("Click a placed workpiece in the viewport."), kind: App.Status.Guidance}
     if (root.pickingFace) return {text: qsTr("Pick a planar face for %1Plane.").arg(root.activePlane.axis), kind: App.Status.Guidance}
     if (root.pickingPoints) {
       const prompt = qsTr("Pick points to skip or restore · Esc to finish")
@@ -56,10 +48,6 @@ QxPropertiesPanel {
     property int faceIndex: 0
     property bool firstPickPending: true
     readonly property int defaultUCount: axis === "X" ? 4 : 2
-    readonly property bool configured: faceIndex > 0 || reversed || skipped.length > 0
-                                       || u.editedSpacing > 0 || v.editedSpacing > 0
-                                       || u.count !== defaultUCount || v.count !== 2
-                                       || margins.some(value => value !== "0")
     property bool reversed: false
     readonly property GridAxis u: GridAxis { count: draft.defaultUCount }
     readonly property GridAxis v: GridAxis {}
@@ -80,42 +68,6 @@ QxPropertiesPanel {
     return object ? qsTr("#%1  %2").arg(object.objectId).arg(object.name) : ""
   }
 
-  function canTarget(object: App.SceneObject): bool {
-    return !!object && App.WorkspaceController.acceptsObject(object)
-           && (object.kind === App.SceneObject.EndGauge || object.kind === App.SceneObject.Workpiece)
-           && Viewport3D.OccController.workpieceModelRevision(object.objectId).length > 0
-  }
-
-  function setTarget(object: App.SceneObject) {
-    root.pickingPoints = false
-    root.invalidOffsets = []
-    root.placementStatus = {text: ""}
-    if (root.workpiece && root.workpiece !== object) {
-      for (const plane of root.planeDrafts) {
-        plane.faceIndex = 0
-        plane.firstPickPending = true
-        plane.u.fittedSpacing = 1
-        plane.v.fittedSpacing = 1
-        plane.reversed = false
-        plane.selectedSkip = -1
-        plane.skipped = []
-      }
-    }
-    if (!object || object !== root.workpiece)
-      Viewport3D.OccController.setRefineTarget(object ? object.objectId : 0)
-    else if (!root.showFace(0, false, false)) return
-    root.restoreFaceOnGridEdit = !!object && root.activePlane.faceIndex > 0
-    root.gridMessage = ""
-    root.workpiece = object
-    root.syncGridVisibility()
-    root.pickingFace = false
-    if (object) App.WorkspaceController.selectObject(object.objectId, false)
-    root.pickStatus = {text: ""}
-    App.WorkspaceController.pickingWorkpiece = !object
-    if (object && root.restoreSavedFaces) root.restoreFaces()
-    else if (object && !root.editingJob && !root.activePlane.faceIndex) root.activatePlane(root.activePlane)
-  }
-
   function activatePlane(slot: PlaneDraft) {
     const startPicking = !!root.workpiece && slot.faceIndex === 0 && slot.firstPickPending
     if (!root.showFace(slot.faceIndex, slot.reversed, startPicking)) return
@@ -132,11 +84,7 @@ QxPropertiesPanel {
       root.gridMessage = ""
       return
     }
-    if (root.restoreFaceOnGridEdit) {
-      root.showFace(slot.faceIndex, slot.reversed, false)
-      return
-    }
-    if (!root.picking && !root.pickingFace) root.pickStatus = {text: ""}
+    if (!root.pickingFace) root.pickStatus = {text: ""}
     const preview = Viewport3D.OccController.updateRefineGrid(
         Qt.size(uDirection.acceptsInput() ? slot.u.count : 0, vDirection.acceptsInput() ? slot.v.count : 0),
         Qt.size(slot.u.editedSpacing || -1, slot.v.editedSpacing || -1), slot.margins)
@@ -159,12 +107,17 @@ QxPropertiesPanel {
     }))
   }
 
-  function restoreFaces() {
-    root.restoreSavedFaces = false
-    const job = root.savedJob.refineJob
+  function restoreFaces(job) {
     for (let i = 0; i < root.planeDrafts.length; ++i) {
       const slot = root.planeDrafts[i]
       const plane = job.planes[i]
+      slot.margins = plane.marginsMmLeftTopBottomRight.map(value => String(value))
+      const axes = [slot.u, slot.v]
+      for (let j = 0; j < axes.length; ++j) {
+        axes[j].count = plane.countsUV[j]
+        axes[j].fittedSpacing = plane.spacingMmUV[j]
+        axes[j].editedSpacing = plane.autoSpacingUV[j] ? 0 : plane.spacingMmUV[j]
+      }
       slot.faceIndex = plane.faceIndex
       slot.reversed = plane.reversed
       slot.skipped = plane.skippedUV.map(pair => Qt.point(pair[0], pair[1]))
@@ -180,23 +133,11 @@ QxPropertiesPanel {
       return
     }
     if (result.error) root.placementStatus = {text: result.error, kind: App.Status.Error}
-    else if (result.placementChanged)
-      root.placementStatus = {text: qsTr("Workpiece placement changed. Recheck fixture clearance before generation."), kind: App.Status.Guidance}
     root.syncGridVisibility()
     if (root.showFace(root.activePlane.faceIndex, root.activePlane.reversed, false)) {
       root.syncGridSelection()
       Qt.callLater(root.refreshGrid)
     }
-  }
-
-  function saveDraft() {
-    const result = App.Scene.saveRefineJob(root.savedJob?.objectId || 0, root.workpiece?.objectId || 0, root.draftPlanes())
-    if (result.error) {
-      root.pickStatus = {text: result.error, kind: App.Status.Error}
-      return
-    }
-    App.WorkspaceController.selectObject(result.objectId, false)
-    root.cancelRequested()
   }
 
   function showFace(index: int, reversed: bool, picking: bool): bool {
@@ -206,10 +147,6 @@ QxPropertiesPanel {
     if (root.pickError.length > 0) {
       root.pickingPoints = wasPickingPoints
       return false
-    }
-    if (index && root.restoreFaceOnGridEdit) {
-      root.restoreFaceOnGridEdit = false
-      Qt.callLater(root.refreshGrid)
     }
     root.pickingFace = picking
     return true
@@ -230,8 +167,6 @@ QxPropertiesPanel {
       return
     }
     if (!root.pickingPoints) {
-      App.WorkspaceController.pickingWorkpiece = false
-      App.WorkspaceController.selectObject(root.workpiece.objectId, false)
       if (!root.showFace(slot.faceIndex, slot.reversed, false)) return
       root.pickingPoints = true
     }
@@ -280,9 +215,6 @@ QxPropertiesPanel {
 
   Connections {
     target: Viewport3D.OccController
-    function onWorkpieceModelsChanged() {
-      if (root.restoreSavedFaces && !root.workpiece) root.bindSavedTarget()
-    }
     function onGridEditKeyPressed(key) {
       if (key === Qt.Key_Escape) root.finishPointPicking()
       else root.removeSkip(root.activePlane.selectedSkip)
@@ -313,7 +245,6 @@ QxPropertiesPanel {
         root.pickStatus = {text: qsTr("Face %1 is already assigned to %2Plane.").arg(index).arg(other.axis), kind: App.Status.Error}
         return
       }
-      App.WorkspaceController.selectObject(root.workpiece.objectId, false)
       const reversed = (slot.faceIndex === 0 || slot.faceIndex === index) && slot.reversed
       if (!root.showFace(index, reversed, false)) return
       if (slot.faceIndex !== index) {
@@ -329,92 +260,17 @@ QxPropertiesPanel {
   }
 
   Component.onCompleted: {
-    const selected = App.WorkspaceController.selectedObject
-    if (selected?.kind === App.SceneObject.RefineJob) {
-      root.savedJob = selected
-      const job = selected.refineJob
-      for (let i = 0; i < root.planeDrafts.length; ++i) {
-        const slot = root.planeDrafts[i]
-        const plane = job.planes[i]
-        slot.margins = plane.marginsMmLeftTopBottomRight.map(value => String(value))
-        const axes = [slot.u, slot.v]
-        for (let j = 0; j < axes.length; ++j) {
-          axes[j].count = plane.countsUV[j]
-          axes[j].fittedSpacing = plane.spacingMmUV[j]
-          axes[j].editedSpacing = plane.autoSpacingUV[j] ? 0 : plane.spacingMmUV[j]
-        }
-      }
-      root.restoreSavedFaces = true
-      root.bindSavedTarget()
-    } else root.setTarget(root.canTarget(selected) ? selected : null)
+    if (!root.workpiece) return
+    Viewport3D.OccController.setRefineTarget(root.workpiece.objectId)
+    const definition = App.Scene.planarDefinition(root.workpiece.objectId)
+    if (definition.planes) {
+      groupBox.currentIndex = definition.group - 1
+      searchFeed.text = String(definition.searchFeedMmS)
+      root.restoreFaces(definition)
+    } else root.activatePlane(root.activePlane)
   }
 
-  function bindSavedTarget() {
-    const target = App.Scene.findObject(App.Scene.resolveRefineTarget(root.savedJob.objectId))
-    root.setTarget(root.canTarget(target) ? target : null)
-    if (!root.workpiece)
-      root.pickStatus = {text: qsTr("Pick the mounted workpiece for %1 when its model is visible.").arg(root.savedJob.name), kind: App.Status.Guidance}
-  }
-  Component.onDestruction: {
-    App.WorkspaceController.pickingWorkpiece = false
-    Viewport3D.OccController.setRefineTarget(0)
-  }
-
-  Connections {
-    target: App.WorkspaceController
-    function onWorkpiecePicked(id, tool) {
-      const candidate = App.Scene.findObject(id)
-      if (!root.canTarget(candidate)) {
-        const error = tool ? qsTr("The end effector is a tool. Pick a workpiece.")
-                      : candidate ? qsTr("%1 has no loaded workpiece model.").arg(root.objectLabel(candidate))
-                                  : qsTr("No workpiece at this position. Pick its solid.")
-        root.pickStatus = {text: error, kind: App.Status.Error}
-        return
-      }
-      if (root.workpiece && candidate !== root.workpiece && root.planeDrafts.some(plane => plane.configured)) {
-        root.pickStatus = {text: ""}
-        root.pendingWorkpiece = candidate
-        confirmSwitch.open()
-      } else {
-        root.setTarget(candidate)
-      }
-    }
-  }
-
-  Connections {
-    target: App.Scene
-    function onObjectRemoved(id) {
-      if (root.savedJob?.objectId === id) {
-        root.cancelRequested()
-        return
-      }
-      if (root.workpiece?.objectId === id || root.pendingWorkpiece?.objectId === id) {
-        confirmSwitch.close()
-        root.pendingWorkpiece = null
-        if (root.workpiece?.objectId === id) root.setTarget(null)
-        root.pickStatus = {text: qsTr("Workpiece removed from the scene. Pick another."), kind: App.Status.Error}
-      }
-    }
-  }
-
-  Dialogs.MessageDialog {
-    id: confirmSwitch
-    title: qsTr("Switch workpiece?")
-    text: qsTr("Switch from %1 to %2 and clear all face assignments and skipped points?")
-            .arg(root.objectLabel(root.workpiece)).arg(root.objectLabel(root.pendingWorkpiece))
-    buttons: Dialogs.MessageDialog.Ok | Dialogs.MessageDialog.Cancel
-    onAccepted: {
-      if (root.canTarget(root.pendingWorkpiece)) root.setTarget(root.pendingWorkpiece)
-      else root.pickStatus = {text: qsTr("The proposed workpiece is no longer available."), kind: App.Status.Error}
-      root.pendingWorkpiece = null
-    }
-    onRejected: {
-      root.pendingWorkpiece = null
-      App.WorkspaceController.pickingWorkpiece = !root.workpiece
-    }
-  }
-
-  title: qsTr("Properties")
+  title: qsTr("Planar Scan")
   leftPadding: Metrics.w1
   rightPadding: Metrics.w1
   spacing: Metrics.sp6
@@ -492,7 +348,7 @@ QxPropertiesPanel {
     spacing: Metrics.sp6
 
     function acceptsInput(): bool {
-      return !!settings.itemAt(0)?.valid && !!settings.itemAt(1)?.valid
+      return settings.count === 2 && !!settings.itemAt(0)?.valid && !!settings.itemAt(1)?.valid
     }
 
     Caption { text: qsTr("%1-direction · mm").arg(direction.axis) }
@@ -566,37 +422,25 @@ QxPropertiesPanel {
       width: scroll.availableWidth
       spacing: Metrics.sp10
 
-      PickRow {
-        Layout.leftMargin: Metrics.sp8
-        Layout.rightMargin: Metrics.sp12
-        labelText: qsTr("Object")
-        value: root.objectLabel(root.workpiece)
-        pickName: qsTr("Pick workpiece")
-        pickEnabled: true
-        picking: root.picking
-        onPickRequested: {
-          root.finishPointPicking()
-          if (root.pickingFace && !root.showFace(root.activePlane.faceIndex, root.activePlane.reversed, false)) return
-          root.pickStatus = {text: ""}
-          App.WorkspaceController.pickingWorkpiece = !root.picking
-        }
+      NamedRow {
+        labelText: qsTr("Target")
+        Field { readOnly: true; text: root.objectLabel(root.workpiece) }
       }
       NamedRow {
-        Layout.leftMargin: Metrics.sp8
-        Layout.rightMargin: Metrics.sp12 + root.pickColumn
-        Layout.bottomMargin: Metrics.sp6
-        labelText: qsTr("Method")
+        labelText: qsTr("Group")
         QxComboBox {
+          id: groupBox
           Layout.fillWidth: true
-          Layout.minimumWidth: 0
-          Layout.preferredHeight: Metrics.h24
-          font: Fonts.caption
-          leftPadding: Metrics.sp6
-          topPadding: Metrics.sp4
-          bottomPadding: Metrics.sp4
-          model: [qsTr("By 3 Planes")]
-          Accessible.name: qsTr("Refinement method")
+          model: ["G1", "G2"]
+          currentIndex: 1
         }
+      }
+      Caption { text: qsTr("Search feed, mm/s") }
+      Field {
+        id: searchFeed
+        text: "1"
+        validator: DoubleValidator { locale: "C"; bottom: 0 }
+        Accessible.name: qsTr("Search feed, mm/s")
       }
 
       QxCollapsibleSection {
@@ -619,10 +463,6 @@ QxPropertiesPanel {
               ButtonGroup.group: planes
               onClicked: {
                 plane.forceActiveFocus()
-                if (root.workpiece) {
-                  App.WorkspaceController.pickingWorkpiece = false
-                  App.WorkspaceController.selectObject(root.workpiece.objectId, false)
-                }
                 root.activatePlane(plane.modelData)
               }
             }
@@ -654,8 +494,6 @@ QxPropertiesPanel {
           pickEnabled: !!root.workpiece
           picking: root.pickingFace
           onPickRequested: {
-            App.WorkspaceController.pickingWorkpiece = false
-            App.WorkspaceController.selectObject(root.workpiece.objectId, false)
             root.showFace(root.activePlane.faceIndex, root.activePlane.reversed, !root.pickingFace)
           }
         }
@@ -763,21 +601,19 @@ QxPropertiesPanel {
     Layout.rightMargin: Metrics.sp8
     spacing: Metrics.sp8
     QxButton {
-      text: root.editingJob ? qsTr("Save Changes") : qsTr("Create Refine Job")
-      reservedText: root.editingJob ? qsTr("Create Refine Job") : qsTr("Save Changes")
-      enabled: !!root.workpiece && uDirection.acceptsInput() && vDirection.acceptsInput()
+      text: qsTr("Generate")
+      enabled: !!root.workpiece && !App.Calibration.calculating && uDirection.acceptsInput() && vDirection.acceptsInput()
+               && searchFeed.acceptableInput && Number(searchFeed.text) > 0
       onClicked: {
         forceActiveFocus()
-        Qt.callLater(root.saveDraft)
+        App.Calibration.generateScan(root.workpiece.objectId, {planes: root.draftPlanes(), group: groupBox.currentIndex + 1,
+                                                              searchFeedMmS: Number(searchFeed.text)})
       }
     }
     QxButton {
       text: qsTr("Cancel")
       neutral: true
-      onClicked: {
-        if (root.savedJob) App.WorkspaceController.selectObject(root.savedJob.objectId, false)
-        root.cancelRequested()
-      }
+      onClicked: root.cancelRequested()
     }
   }
 }

@@ -192,43 +192,8 @@ QString OccController::showRefineFace(int index, bool reversed, bool picking)
   return {};
 }
 
-std::pair<quint32, QString> OccController::resolveRefineTarget(const QJsonObject& job) const
+RefineContacts OccController::refineContacts(const QJsonObject& job, quint32 target, bool checkNativeXyz) const
 {
-  const auto key = job.value("workpieceId").toString();
-  const auto mounting = job.value("mountingId").toString();
-  const auto savedPath = resolveSettingsPath(job.value("modelPath").toString());
-  const auto name = job.value("workpieceName").toString(job.value("name").toString());
-  QList<quint32> changedAtSavedPath;
-  quint32 match = 0;
-  for (const auto& object : m_document.objects) {
-    const auto* model = m_document.workpieceModel(object.id);
-    if (!model) continue;
-    if (key.isEmpty()) {
-      if (model->mountingId != mounting && model->alternateLineEndingSha256 != mounting) continue;
-      if (!model->source(m_document.models)) return {0, tr("Waiting for the workpiece CAD to load.")};
-      if (workpieceModelRevision(object.id) != job.value("modelSha256").toString()) {
-        if (model->path == savedPath) changedAtSavedPath.append(object.id);
-        continue;
-      }
-    } else if (model->workpieceId != key) continue;
-    if (match) return {0, tr("More than one workpiece matches %1 in the scene.").arg(name)};
-    match = object.id;
-  }
-  if (match) return {match, {}};
-  // Let the editor report a replaced BREP and reassign faces on the original mounting.
-  if (changedAtSavedPath.size() == 1) return {changedAtSavedPath.front(), {}};
-  if (!changedAtSavedPath.isEmpty()) return {0, tr("More than one workpiece matches %1 in the scene.").arg(name)};
-  return {0, tr("Workpiece %1 is missing from the scene.").arg(name)};
-}
-
-RefineContacts OccController::refineContacts(const QJsonObject& job, quint32 liveTarget, bool checkNativeXyz) const
-{
-  quint32 target = liveTarget;
-  if (!m_document.workpieceModel(target)) {
-    const auto [resolved, error] = resolveRefineTarget(job);
-    if (!resolved) return error;
-    target = resolved;
-  }
   auto face = m_document.workpieceFaces(target);
   if (!face.source) return tr("The workpiece CAD is unavailable. Wait for the model to load.");
   if (!face.source->error.isEmpty()) return face.source->error;
@@ -240,7 +205,7 @@ RefineContacts OccController::refineContacts(const QJsonObject& job, quint32 liv
   for (const auto& plane : planes) drafts.append(savedPlaneDraft(plane.toObject()));
   const auto datums = checkNativeXyz ? face.source->nativeXyzDatums() : NativeXyzDatums{};
   if (!datums.error.isEmpty()) return datums.error;
-  const auto checked = checkRefineJob(target, drafts, std::move(face));
+  const auto checked = checkGrid(target, drafts, std::move(face));
   if (!checked.error.isEmpty()) return checked.error;
 
   std::array<RefinePlaneContacts, 3> contacts;
@@ -278,24 +243,23 @@ QVariantMap OccController::restoreRefineGrids(const QJsonObject& job, const QJso
   const auto target = m_document.face.target;
   if (workpieceModelRevision(target) != job.value("modelSha256").toString())
     return {{"error", tr("The workpiece model has changed. Reassign the three faces.")}, {"staleFaces", true}};
-  auto [current, error, grids] = checkRefineJob(target, planes, m_document.face);
+  auto [current, error, grids] = checkGrid(target, planes, m_document.face);
   if (!error.isEmpty()) {
     if (!m_document.face.revisionError().isEmpty())
       return {{"error", tr("%1 Reload the workpiece model before assigning faces.").arg(error)}, {"staleFaces", true}};
     return {{"error", error}};
   }
   m_document.face.grids = std::move(grids);
-  return {{"placementChanged", current.value("modelInBase") != job.value("modelInBase")
-                            || current.value("mountingId") != job.value("mountingId")}};
+  return {};
 }
 
-std::pair<QJsonObject, QString> OccController::refineJobDefinition(quint32 target, const QJsonArray& planes) const
+std::pair<QJsonObject, QString> OccController::planarDefinition(quint32 target, const QJsonArray& planes) const
 {
-  auto result = checkRefineJob(target, planes, m_document.face);
+  auto result = checkGrid(target, planes, m_document.face);
   return {std::move(result.definition), std::move(result.error)};
 }
 
-OccController::CheckedRefineJob OccController::checkRefineJob(
+OccController::CheckedGrid OccController::checkGrid(
     quint32 target, const QJsonArray& planes, DrawingFaceSelection face) const
 {
   const auto* model = m_document.workpieceModel(target);
@@ -309,7 +273,6 @@ OccController::CheckedRefineJob OccController::checkRefineJob(
   QSet<int> faces;
   QHash<int, DrawingGrid> grids;
   QJsonArray savedPlanes;
-  int total = 0;
   for (int role = 0; role < 3; ++role) {
     const QString name = QStringLiteral("%1Plane").arg(QStringLiteral("XYZ").at(role));
     const QString prefix = name + QStringLiteral(": ");
@@ -349,7 +312,6 @@ OccController::CheckedRefineJob OccController::checkRefineJob(
     const auto plane = Plane::fromPoints(included);
     if (!plane) return {{}, prefix + tr("Included points must be distinct and noncollinear.")};
     normals.row(role) = plane->normal().transpose();
-    total += included.size();
     preview.grid.skipped = std::move(excluded);
     grids.insert(face.index, std::move(preview.grid));
     QJsonArray marginsMm;
@@ -358,21 +320,15 @@ OccController::CheckedRefineJob OccController::checkRefineJob(
         {"countsUV", QJsonArray{counts.width(), counts.height()}},
         {"spacingMmUV", QJsonArray{preview.spacing.width(), preview.spacing.height()}},
         {"autoSpacingUV", QJsonArray{requested.width() == -1, requested.height() == -1}},
-        {"marginsMmLeftTopBottomRight", marginsMm}, {"skippedUV", skipped}, {"includedCount", int(included.size())}});
+        {"marginsMmLeftTopBottomRight", marginsMm}, {"skippedUV", skipped}});
   }
   const Eigen::JacobiSVD<Eigen::Matrix3d> svd(normals);
   const double minimumRatio = std::sqrt(3.0) * 0.01 / 0.20;
   if (svd.info() != Eigen::Success || svd.singularValues().minCoeff() < minimumRatio * svd.singularValues().maxCoeff())
     return {{}, tr("The plane normals are dependent or ill-conditioned. Choose three independent directions.")};
 
-  QJsonArray placement;
-  for (int i = 0; i < 4; ++i)
-    placement.append(QJsonArray{model->modelInBase(i,0), model->modelInBase(i,1),
-                                model->modelInBase(i,2), model->modelInBase(i,3)});
-  return {QJsonObject{{"method", "byThreePlanes"}, {"coordinateConvention", "workpiece-metric-grid-v1"},
-                      {"workpieceSceneId", qint64(target)}, {"workpieceId", model->workpieceId}, {"mountingId", model->mountingId},
-                      {"modelPath", encodeSettingsPath(model->path)}, {"modelSha256", QString::fromLatin1(face.source->modelSha256.toHex())},
-                      {"modelInBase", placement}, {"planes", savedPlanes}, {"includedCount", total}}, {}, std::move(grids)};
+  return {QJsonObject{{"method", "planar"}, {"modelSha256", QString::fromLatin1(face.source->modelSha256.toHex())},
+                      {"planes", savedPlanes}}, {}, std::move(grids)};
 }
 
 QVariantMap OccController::updateRefineGrid(QSize counts, QSizeF spacing, const QStringList& margins)
@@ -499,7 +455,6 @@ EdgePick OccController::pickedEdge(quint32 target)
 void OccController::setSelectedEdge(std::shared_ptr<const DrawingEdge> edge)
 {
   m_document.selected.clear();
-  m_document.selectedContacts.reset();
   m_document.edge = std::move(edge);
   if (auto* drawing = viewport()) applySelection(*drawing);
 }
@@ -507,28 +462,8 @@ void OccController::setSelectedEdge(std::shared_ptr<const DrawingEdge> edge)
 void OccController::setSelectedObjects(const QList<quint32>& ids)
 {
   m_document.edge.reset();
-  m_document.selectedContacts.reset();
   m_document.selected = ids;
   if (auto* drawing = viewport()) applySelection(*drawing);
-}
-
-QString OccController::showRefineContacts(const QJsonObject& job, quint32 target)
-{
-  m_document.edge.reset();
-  m_document.selected.clear();
-  auto& markers = m_document.selectedContacts.emplace().markers;
-  QString error;
-  if (target) {
-    m_document.selected.append(target);
-    const auto contacts = refineContacts(job, target);
-    if (const auto* failure = std::get_if<QString>(&contacts)) error = *failure;
-    else {
-      for (const auto& plane : std::get<0>(contacts))
-        for (const auto& contact : plane.points) markers.append(contact.position);
-    }
-  }
-  if (auto* drawing = viewport()) applySelection(*drawing);
-  return error;
 }
 
 void OccController::setToolSelected(bool selected)

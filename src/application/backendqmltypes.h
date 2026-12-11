@@ -119,6 +119,7 @@ struct SceneModelQml
   Q_GADGET
   QML_FOREIGN(SceneModel)
   QML_NAMED_ELEMENT(SceneModel)
+  QML_UNCREATABLE("Use the installation scene")
 };
 
 struct SceneSingletonQml

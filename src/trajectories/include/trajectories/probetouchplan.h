@@ -40,8 +40,8 @@ struct ProbeTouch
   double roll = 0.0; // deg, about the stylus.
   int facePoint = 0; // Original 1-based point on a planar face, independent of traversal order.
   double overtravel = 2.0; // Maximum inward travel beyond predicted contact, mm.
-  QPoint cell; // Original 1-based grid cell of a Refine Job.
-  V3d localMaterialPoint = V3d::Zero(); // Refine Job material point in workpiece coordinates, mm.
+  QPoint cell; // Original 1-based cell of the submitted Planar grid.
+  V3d localMaterialPoint = V3d::Zero(); // Planar grid material point in workpiece coordinates, mm.
   double searchDistance() const { return (start.col(3) - contact.col(3)).norm() + overtravel; }
 };
 

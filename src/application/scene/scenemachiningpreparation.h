@@ -24,7 +24,7 @@ class SceneMachiningPreparation final : public QObject
   Q_PROPERTY(bool preparing READ preparing NOTIFY preparingChanged FINAL)
   Q_PROPERTY(QString error READ error NOTIFY errorChanged FINAL)
   Q_PROPERTY(QString summary READ summary NOTIFY preparedChanged FINAL)
-  Q_PROPERTY(StatusMessage machiningArchive READ machiningArchive NOTIFY availabilityChanged FINAL)
+  Q_PROPERTY(StatusMessage machiningArchive READ machiningArchive NOTIFY machiningArchiveChanged FINAL)
   Q_PROPERTY(QString machiningStatus READ machiningStatus NOTIFY availabilityChanged FINAL)
   Q_PROPERTY(bool machiningActive READ machiningActive NOTIFY availabilityChanged FINAL)
   Q_PROPERTY(MachiningCommand machiningCommand READ machiningCommand NOTIFY availabilityChanged FINAL)
@@ -77,7 +77,7 @@ public:
   QString calibrationArchiveError() const { return m_candidate ? m_candidate->archiveError : QString{}; }
   Q_INVOKABLE void retryCalibrationArchive();
   Q_INVOKABLE void discardCalibrationArchive();
-  bool calibrationRunning() const { return m_run.running(); }
+  bool calibrationRunning() const { return m_run.active(); }
   int calibrationDetected() const { return static_cast<int>(m_run.detections().size()); }
   int calibrationTouchCount() const;
   QString calibrationRunError() const { return m_run.statusError(); }
@@ -90,11 +90,12 @@ public:
   QString calibrationInterruption() const { return interruptionStatus().text; }
 
 signals:
+  void machiningArchiveChanged();
   void availabilityChanged();
   void preparingChanged();
   void preparedChanged();
   void errorChanged();
-  void retireCorrections();
+  bool retireCorrections();
   // Install numbered Search profiles or stream zero with the job ID.
   void correctionsReady(const QVector<QVector<V6d>>& streams, const ProbeAttempt& job,
                         const QVector<ProbeSearchProfile>& profiles = {});
@@ -123,7 +124,7 @@ private:
   };
   using SamplingResult = std::variant<SampledJob, QString>;
 
-  static SamplingResult sampleChamfer(const SceneMachiningData& data, const QString& pathName);
+  static SamplingResult sampleChamfer(const SceneMachiningData& data);
   static SamplingResult sampleProbe(const ProbeSamplingSource& source);
 
   void finishProbeMeasurements(const ProbeTouchMotion& motion);
@@ -140,8 +141,8 @@ private:
   void onControllerChanged();
   void invalidatePrepared(const QString& reason);
   void finishPreparation();
-  // Drops the held table and job files; returns the text of failed removals, empty when none remain.
-  QString clearPrepared();
+  // Retire the table/files and append any cleanup failures to the original diagnostic.
+  QString clearPrepared(const QString& reason = {});
   void setError(const QString& error);
 
   WorkspaceController* m_workspace;
@@ -158,7 +159,6 @@ private:
   StatusMessage m_machiningArchive;
   QString m_summary;
   QString m_pendingSamplingError;
-  QString m_cleanupError;
   QString m_error;
   bool m_shuttingDown = false;
   SessionRecorder* m_recorder = nullptr;

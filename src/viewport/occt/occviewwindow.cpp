@@ -198,7 +198,7 @@ void OccViewWindow::mouseReleaseEvent(QMouseEvent* event)
 
 void OccViewWindow::keyPressEvent(QKeyEvent* event)
 {
-  if (!m_document.face.target && !m_document.pickingWorkpiece
+  if (!m_document.face.target
       && event->key() == Qt::Key_Escape && event->modifiers() == Qt::NoModifier) {
     if (!event->isAutoRepeat()) emit applicationSelectionRequested(0, false, false);
     event->accept();

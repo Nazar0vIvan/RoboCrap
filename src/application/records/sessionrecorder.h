@@ -8,6 +8,7 @@
 
 #include <future>
 #include <optional>
+#include <utility>
 #include <vector>
 
 // Session records (docs/code context/RECORDS_FORMAT.md) on the GUI thread: the job of the installed
@@ -23,7 +24,6 @@ public:
   RecordWriteResult commitSampledJob(SessionJob job);
   static QString cleanSamplingStage();
   void disarm() { m_job.reset(); }
-  bool machiningArchivePending() const { return m_machiningWrite.has_value(); }
   // Claims the armed physical job and assigns its execution identity once.
   std::optional<ProbeAttempt> openAttempt();
   const SessionJob* armedJob() const { return m_job ? &*m_job : nullptr; }
@@ -78,7 +78,7 @@ private:
   // The PLC state at the session start (event "state") and every row until its end.
   QVector<PlcIoRecord> plcRows(const OpenSession& session) const;
   SessionRecord recordFor(const OpenSession& session, const QString& outcome) const;
-  void writeSession(const OpenSession& session);
+  void writeSession(const SessionRecord& record);
   // Writes the calibration session; note (a missing capture) is added to its error.
   void writeAttempt(const QString& note);
   void onTimer();
@@ -86,10 +86,9 @@ private:
   void reportWrites(bool wait);
 
   std::optional<SessionJob> m_job;
-  std::optional<ProbeAttempt> m_machiningWrite;
   std::optional<OpenSession> m_session;
   QVector<PlcIoRecord> m_plcRows; // Keep the PLC state preceding the oldest outstanding capture.
-  std::vector<std::future<RecordWriteResult>> m_writes;
+  std::vector<std::pair<RecordWriteResult, std::future<RecordWriteResult>>> m_writes;
   QHash<QUuid, SessionRecord> m_archives;
   QUuid m_rsiDrain;
   QUuid m_plcDrain;

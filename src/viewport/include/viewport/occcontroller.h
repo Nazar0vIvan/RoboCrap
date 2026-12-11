@@ -57,7 +57,6 @@ struct DrawingModel {
   M4d modelInBase = M4d::Identity(); // Rigid placement of the native CAD frame in {B}, mm.
   QString mountingId = {}; // Empty for models that are not mounted workpieces.
   QString workpieceId = {};
-  QString alternateLineEndingSha256 = {}; // Recognize legacy mounting IDs across LF/CRLF deployments.
   CadSource imported = {}; // Pins the selected STEP topology independently of the source path.
   CadSource source(const QHash<QString, CadSource>& deployed) const {
     return imported ? imported : deployed.value(path);
@@ -165,8 +164,6 @@ struct DrawingDocument {
   std::shared_ptr<const DrawingEdge> edge;
   QMap<quint32, DrawingObject> objects;
   QList<quint32> selected;
-  std::optional<DrawingDiagnostics> selectedContacts; // Present while displaying a saved job, including a missing target.
-  bool pickingWorkpiece = false; // Refine Object picker takes whole-solid hits.
   bool toolSelected = false; // The displayed end-effector model is selected.
   std::optional<DrawingAxis> axis;
   QHash<QString, std::shared_ptr<const CadLoadResult>> models; // Finished DrawingModel loads, failures included.
@@ -221,11 +218,9 @@ public:
   void setSpindleFrames(const std::optional<M4d>& tcp, const std::optional<M4d>& collet);
   Q_INVOKABLE void setRefineTarget(quint32 objectId);
   Q_INVOKABLE QString showRefineFace(int index, bool reversed, bool picking);
-  std::pair<quint32, QString> resolveRefineTarget(const QJsonObject& job) const;
-  QString showRefineContacts(const QJsonObject& job, quint32 target);
   RefineContacts refineContacts(const QJsonObject& job, quint32 liveTarget, bool checkNativeXyz = false) const;
   Q_INVOKABLE QVariantMap restoreRefineGrids(const QJsonObject& job, const QJsonArray& planes);
-  std::pair<QJsonObject, QString> refineJobDefinition(quint32 target, const QJsonArray& planes) const;
+  std::pair<QJsonObject, QString> planarDefinition(quint32 target, const QJsonArray& planes) const;
   Q_INVOKABLE QVariantMap updateRefineGrid(QSize counts, QSizeF spacing, const QStringList& margins);
   Q_INVOKABLE void setGridVisibility(bool showAll, const QList<int>& assignedFaces);
   Q_INVOKABLE void setGridSelection(const QList<QPoint>& skipped, QPoint highlighted, bool picking);
@@ -233,7 +228,6 @@ public:
   QString workpieceRevisionError(quint32 id) const { return m_document.workpieceFaces(id).revisionError(); }
   QString workpieceRevisionError(quint32 id, const QString& expected, const QString& changedMessage) const;
   Q_INVOKABLE void setSelectedObjects(const QList<quint32>& ids);
-  void setPickingWorkpiece(bool picking) { m_document.pickingWorkpiece = picking; }
   EdgePick pickedEdge(quint32 target);
   QString chamferBindingError(const DrawingEdge& binding) const;
   std::variant<StraightEdgeSource, QString> chamferEdge(const DrawingEdge& binding) const;
@@ -265,12 +259,12 @@ signals:
   void gridEditKeyPressed(int key);
 
 private:
-  struct CheckedRefineJob {
+  struct CheckedGrid {
     QJsonObject definition;
     QString error;
     QHash<int, DrawingGrid> grids;
   };
-  CheckedRefineJob checkRefineJob(quint32 target, const QJsonArray& planes, DrawingFaceSelection face) const;
+  CheckedGrid checkGrid(quint32 target, const QJsonArray& planes, DrawingFaceSelection face) const;
   QString initializeOcct() const;
   void createWindow();
   void onViewWindowDestroyed();

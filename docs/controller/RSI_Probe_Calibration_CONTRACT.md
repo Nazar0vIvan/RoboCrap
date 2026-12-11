@@ -20,7 +20,7 @@ acknowledgement and digest, then publishes the sampled archive and arms the reco
 ## AUT EXT start
 
 *Start Calibration* requires the selected, current measured combined job, its installed RSI table and current PLC Run conditions.
-Preparation opens the execution session, writes the operation, job ID and execution UUID to `scan_in_progress` and checks the live file against its sampled SHA-256 before requesting program 1.
+Preparation opens the execution session, binds the operation, sampled job ID and execution UUID in memory and checks the live file against its sampled SHA-256 before requesting program 1.
 For a new Start, the PLC sends PGNO 0 and `CELL.SRC` calls `RSI_Probe_Calibration ( )` in CASE 0 (`controller/krl/R1/cell.src`). After a Passive STOP, acknowledge the message on the smartPAD before using *Resume* to continue the same attempt.
 A new start requires `$IN_HOME`, because the program
 begins with `PTP HOME` and in AUT EXT there is no BCO run; after a `StepLimit` end or a missed search
@@ -160,9 +160,9 @@ sampled plan, a copy of the exported job and `session.json`. `plc.csv` contains 
 rows. When there is a capture, `rsi.csv` and `rsi_timing.csv` cover the individual searches.
 A failed start can produce a session before any RSI traffic or touch.
 
-After failure, hold the file, table and marker until capture closure and a fresh connected PLC frame with
+After failure, hold the file and table until capture closure and a fresh connected PLC frame with
 no pending command, step IDLE, APPL_RUN off and state neither Running nor Interrupted. RSI must be connected and idle.
-Outside AUT EXT, PRO_ACT must also be off. Startup honors the same marker. Release clears the job. Repeat Start requires fresh Sampling.
+Outside AUT EXT, PRO_ACT must also be off. Release clears the job; startup does not reconstruct the interrupted attempt. Repeat Start requires fresh Sampling.
 
 `touches.csv` keeps the first reported joint angles per detected touch, including on failure.
 A computed fit supplies `residual_sets.csv`. A successful session also stores the fitted values

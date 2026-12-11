@@ -19,6 +19,7 @@ QxPanel {
 
   signal selectionRequested(double objectId, bool additive)
   signal visibilityRequested(Backend.SceneObject object, bool visible)
+  signal editPlanarRequested(double target)
   signal renameRequested(Backend.SceneObject object, string name)
 
   // Groups and expansion are browser state, not properties of scene objects.
@@ -27,7 +28,6 @@ QxPanel {
     ListElement { name: qsTr("Rough Geometry"); kind: "rough"; badge: "R"; expanded: true }
     ListElement { name: qsTr("Precise Geometry"); kind: "precise"; badge: "P"; expanded: true }
     ListElement { name: qsTr("Edges"); kind: "edges"; badge: ""; expanded: true }
-    ListElement { name: qsTr("Refine Jobs"); kind: "refineJobs"; badge: ""; expanded: true }
     ListElement { name: qsTr("Scan Paths"); kind: "scanPaths"; badge: ""; expanded: true }
     ListElement { name: qsTr("Machining Paths"); kind: "machiningPaths"; badge: ""; expanded: true }
     ListElement { name: qsTr("Calibration"); kind: "calibration"; badge: ""; expanded: true }
@@ -40,7 +40,6 @@ QxPanel {
       case "rough": return object.kind !== Backend.SceneObject.Edge && object.classification === Backend.SceneObject.Rough
       case "precise": return object.kind !== Backend.SceneObject.Edge && object.classification === Backend.SceneObject.Precise
       case "edges": return object.kind === Backend.SceneObject.Edge
-      case "refineJobs": return object.kind === Backend.SceneObject.RefineJob
       case "scanPaths": return object.kind === Backend.SceneObject.ScanPath
       case "machiningPaths": return object.kind === Backend.SceneObject.MachiningPath
       case "calibration": return object.kind === Backend.SceneObject.Sphere
@@ -60,7 +59,6 @@ QxPanel {
     case Backend.SceneObject.Sphere: return "qrc:/icons/sphere.svg"
     case Backend.SceneObject.Workpiece: return "qrc:/icons/rough.svg"
     case Backend.SceneObject.EndGauge: return "qrc:/icons/measuring.svg"
-    case Backend.SceneObject.RefineJob: return "qrc:/icons/refine_frame.svg"
     case Backend.SceneObject.ScanPath:
     case Backend.SceneObject.MachiningPath:
     case Backend.SceneObject.CalibrationPath: return "qrc:/icons/path.svg"
@@ -107,7 +105,7 @@ QxPanel {
                                               : Colors.minColor
 
           width: scroll.availableWidth
-          visible: group.kind === "refineJobs" || group.kind === "scanPaths" ? root.preciseScanning
+          visible: group.kind === "scanPaths" ? root.preciseScanning
                    : (group.kind === "calibration") === root.calibration
 
           ItemDelegate {
@@ -290,9 +288,19 @@ QxPanel {
                   }
 
                   ToolButton {
+                    visible: objectRow.modelData.planarTarget !== 0
+                    Layout.preferredWidth: Metrics.sz24
+                    Layout.fillHeight: true
+                    padding: Metrics.sp4
+                    icon.source: "qrc:/icons/refine_frame.svg"
+                    icon.width: Metrics.sz16
+                    icon.height: Metrics.sz16
+                    Accessible.name: qsTr("Edit %1").arg(objectRow.modelData.name)
+                    onClicked: root.editPlanarRequested(objectRow.modelData.planarTarget)
+                  }
+                  ToolButton {
                     id: visibilityButton
                     objectName: "sceneVisibilityButton"
-                    visible: objectRow.modelData.kind !== Backend.SceneObject.RefineJob
 
                     Layout.preferredWidth: Metrics.sz24
                     Layout.fillHeight: true

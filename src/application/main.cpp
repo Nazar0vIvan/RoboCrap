@@ -7,6 +7,10 @@
 #endif
 
 #include <QApplication>
+#include <QLockFile>
+#include <QMessageBox>
+#include <qt_windows.h>
+#include <memory>
 
 #include <QFontDatabase>
 #include <QLocale>
@@ -45,6 +49,30 @@ int main(int argc, char* argv[])
   QApplication app(argc, argv);
   qSetMessagePattern(QStringLiteral("[%{time yyyy-MM-dd hh:mm:ss}] %{message}"));
 
+  // Every installation on this Windows host exports to C:/RoboCrapJobs.
+  // Kernel handle lifetime also releases the name after an abnormal exit.
+  const std::unique_ptr<void, decltype(&CloseHandle)> exchange(
+      CreateMutexW(nullptr, FALSE, L"Global\\RoboCrapJobs.Owner"), &CloseHandle);
+  const DWORD exchangeError = GetLastError();
+  if (!exchange || exchangeError == ERROR_ALREADY_EXISTS) {
+    QMessageBox::critical(nullptr, QObject::tr("Installation unavailable"),
+                          QObject::tr("Cannot own C:/RoboCrapJobs (Windows error %1).").arg(exchangeError));
+    return 1;
+  }
+  QLockFile stateLock(SceneModel::StatePath + QStringLiteral(".lock"));
+  stateLock.setStaleLockTime(0);
+  if (!stateLock.tryLock(0)) {
+    QMessageBox::critical(nullptr, QObject::tr("Installation unavailable"),
+                          QObject::tr("Cannot lock %1 (lock error %2).").arg(SceneModel::StatePath).arg(stateLock.error()));
+    return 1;
+  }
+  auto [state, error] = ProbeSettingsIo::readObjectFile(SceneModel::StatePath);
+  if (error.isEmpty()) error = SceneModel::stateError(state);
+  if (!error.isEmpty()) {
+    QMessageBox::critical(nullptr, QObject::tr("Invalid installation state"), SceneModel::StatePath + ": " + error);
+    return 1;
+  }
+
 #ifdef USE_FELGO_HOT_RELOAD
   FelgoApplication felgo;
 #endif
@@ -65,6 +93,16 @@ int main(int argc, char* argv[])
   qRegisterMetaType<RsiCapture>("RsiCapture");
   qRegisterMetaType<PlcIoRecord>("PlcIoRecord");
 
+  // The scene outlives the QML engine and survives workspace recreation.
+  SceneModel scene(std::move(state));
+  SceneEndEffectors endEffectors(scene);
+  if (const auto reason = endEffectors.restoreSpindle(); !reason.isEmpty()) {
+    QMessageBox::critical(nullptr, QObject::tr("Invalid installation state"), SceneModel::StatePath + ": " + reason);
+    return 1;
+  }
+  SceneSingletonQml::s_inst = &scene;
+  SceneEndEffectorsQml::s_inst = &endEffectors;
+
   auto* plcDev = new PlcDevice(QStringLiteral("PLC_AS332T"));
   auto* ftsDev = new FtsDevice(QStringLiteral("FTS_Delta"));
   auto* rsiDev = new RsiDevice(QStringLiteral("KRC4_RSI"));
@@ -79,12 +117,6 @@ int main(int argc, char* argv[])
 
   hub.startAll();
 
-  // The scene outlives the QML engine and survives workspace recreation.
-  SceneModel scene;
-  SceneSingletonQml::s_inst = &scene;
-  SceneEndEffectors endEffectors;
-  SceneEndEffectorsQml::s_inst = &endEffectors;
-
   ScenePlayback playback(&scene);
   ScenePlaybackQml::s_inst = &playback;
   SceneMachining machining(&scene, &endEffectors, &playback);
@@ -92,7 +124,7 @@ int main(int argc, char* argv[])
 
   WorkspaceController workspaceController(&scene, &machining, &endEffectors);
   SceneCalibration calibration(&workspaceController, &endEffectors, &playback);
-  machining.attachPlacement(calibration.placement());
+  machining.attachPlacement(calibration.placement(), &workspaceController);
   SceneCalibrationQml::s_inst = &calibration;
 
   // Declared before preparation, which calls it until its own destruction.
@@ -144,8 +176,6 @@ int main(int argc, char* argv[])
   QObject::connect(&workspaceController, &WorkspaceController::resetRequested, &playback, &ScenePlayback::stop);
   QObject::connect(&viewportController, &RoboCrap3D::OccController::workpieceModelsChanged,
                    &calibration, &SceneCalibration::availabilityChanged);
-  QObject::connect(&workspaceController, &WorkspaceController::pickingWorkpieceChanged,
-                   &viewportController, &RoboCrap3D::OccController::setPickingWorkpiece);
   QObject::connect(&viewportController, &RoboCrap3D::OccController::applicationSelectionRequested,
                    &workspaceController, &WorkspaceController::pickObject);
   QObject::connect(&viewportController, &RoboCrap3D::OccController::toolSelectionRequested,
@@ -158,7 +188,10 @@ int main(int argc, char* argv[])
   QObject::connect(&viewportController, &RoboCrap3D::OccController::message, &app, &logViewportMessage);
   QObject::connect(&robotController, &RoboCrap3D::RobotController::message, &app, &logViewportMessage);
 
-  if (const auto error = scene.installTable(); !error.isEmpty()) logViewportMessage(error, true);
+  if (const auto error = scene.installTable(); !error.isEmpty()) {
+    QMessageBox::critical(nullptr, QObject::tr("Cannot install table"), SceneModel::StatePath + ": " + error);
+    return 1;
+  }
   calibration.restorePlacement();
   robotController.loadRobot();
 

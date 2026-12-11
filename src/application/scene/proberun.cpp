@@ -4,7 +4,6 @@
 #include "records/sessionrecorder.h"
 
 #include <QDebug>
-#include <QFile>
 #include <QJsonDocument>
 #include <utility>
 
@@ -34,8 +33,6 @@ QJsonObject probePlcState(const QQmlPropertyMap& data)
           {"robot_result", data.value("robotResult").toInt()}, {"program_state", data.value("robotProgramState").toInt()}};
 }
 
-const QString MarkerPath = QStringLiteral(ROBOCRAP_SETTINGS_DIR "/scan_in_progress");
-
 } // namespace
 
 ProbeRun::ProbeRun()
@@ -43,24 +40,6 @@ ProbeRun::ProbeRun()
   m_deadline.setSingleShot(true);
   m_deadline.setInterval(41000); // PLC start sequence plus two snapshots.
   connect(&m_deadline, &QTimer::timeout, this, &ProbeRun::onCommandTimeout);
-  QFile marker(MarkerPath);
-  if (marker.exists()) {
-    m_phase = Phase::Recovering;
-    m_attempt.kind = SessionKind::TestLin; // An unreadable marker cannot prove a recoverable probe run.
-    if (marker.open(QIODevice::ReadOnly)) {
-      const auto bytes = marker.readAll().trimmed();
-      const auto fields = QJsonDocument::fromJson(bytes).object();
-      const int selected = fields.value("operation").toInt();
-      if (selected >= 1 && selected <= 3) {
-        m_attempt = {static_cast<SessionKind>(selected), fields.value("job_id").toString(),
-                     QUuid(fields.value("execution_uuid").toString())};
-        if (m_attempt.jobId.isEmpty() || m_attempt.executionId.isNull()) m_attempt.kind = SessionKind::TestLin;
-      } else if (bytes.startsWith("calibration_") || bytes.startsWith("scan_")) {
-        m_attempt.kind = bytes.startsWith("scan_") ? SessionKind::Scan : SessionKind::Calibration;
-      }
-    }
-    m_error = tr("Previous robot program awaits recovery.");
-  }
 }
 
 void ProbeRun::attachDevices(DeviceRunner* plc, DeviceRunner* rsi)
@@ -133,24 +112,29 @@ bool ProbeRun::installed(const ProbeAttempt& table) const
       && m_rsi->data()->value("rsiOperation").toInt() == static_cast<int>(table.kind);
 }
 
-bool ProbeRun::canResume() const
+QString ProbeRun::resumeBlocker() const
 {
-  if (!m_attempt.numbered() || m_phase != Phase::Paused || !m_plc || !m_plc->isConnected() || !installed(m_attempt)) return false;
+  if (!m_attempt.numbered() || m_phase != Phase::Paused) return tr("No interrupted probe attempt.");
+  if (!installed(m_attempt)) return tr("RSI is disconnected or the sampled table is no longer installed.");
+  if (!m_plc->isConnected() || !m_plc->data()->value("plcIoCurrent").toBool()) return tr("Waiting for current PLC feedback.");
   const auto& data = *m_plc->data();
   const auto x1 = data.value("x1").toList();
-  return data.value("plcIoCurrent").toBool() && data.value("robotProgramState").toInt() == ProgramInterrupted
-      && data.value("robotProgram").toInt() == m_expectedProgram
-      && data.value("robotStep").toInt() == 0 && x1.value(X1AutExt).toBool() && x1.value(X1PeriRdy).toBool()
-      && x1.value(X1ApplRun).toBool() && !x1.value(X1ProAct).toBool() && !x1.value(X1StopMess).toBool();
+  if (x1.size() != 8) return tr("PLC I/O feedback is incomplete.");
+  if (x1.at(X1StopMess).toBool()) return tr("Acknowledge the stop message on the smartPAD.");
+  if (!x1.at(X1AutExt).toBool() || !x1.at(X1PeriRdy).toBool()) return tr("Resume requires AUT EXT with drives ready.");
+  if (data.value("robotProgram").toInt() != m_expectedProgram) return tr("PLC program no longer matches the interrupted attempt.");
+  if (data.value("robotStep").toInt() != 0) return tr("PLC start sequence is not idle.");
+  if (data.value("robotProgramState").toInt() != ProgramInterrupted || !x1.at(X1ApplRun).toBool() || x1.at(X1ProAct).toBool())
+    return tr("PLC does not confirm an interrupted, active application.");
+  return {};
 }
 
 StatusMessage ProbeRun::interruptionStatus() const
 {
   if (m_phase == Phase::Resuming || m_phase == Phase::ResumeStarting) return {tr("Resuming…")};
   if (m_phase != Phase::Paused) return {};
-  const auto x1 = m_plc->data()->value("x1").toList();
-  const QString state = x1.value(X1StopMess).toBool() ? tr("Interrupted · acknowledge the message on the smartPAD")
-      : tr("Interrupted · press Resume");
+  const QString blocker = resumeBlocker();
+  const QString state = blocker.isEmpty() ? tr("Interrupted · press Resume") : blocker;
   if (!m_resumeError.isEmpty()) return {m_resumeError + QStringLiteral(" · ") + state, Status::Error};
   return {state, Status::Guidance};
 }
@@ -178,13 +162,6 @@ bool ProbeRun::open(const std::shared_ptr<const ProbeTouchMotion>& motion, int t
   m_spindleOn = false;
   m_spindleOffConfirmed = false;
   m_terminal = probePlcState(*m_plc->data());
-  const QJsonObject marker{{"operation", program()}, {"job_id", m_attempt.jobId},
-                           {"execution_uuid", m_attempt.executionId.toString(QUuid::WithoutBraces)}};
-  if (const auto error = saveJobFile(MarkerPath, QJsonDocument(marker).toJson(QJsonDocument::Compact)); !error.isEmpty()) {
-    m_terminated = true;
-    fail(error);
-    return false;
-  }
   if (machining) {
     m_deadline.start(2000);
     emit changed();
@@ -436,7 +413,7 @@ QString ProbeRun::machiningRecoveryBlocker() const
   if (!x1.at(X1AutExt).toBool()) return tr("Select AUT EXT to release the machining job.");
   if (hardwareBusy(true)) return tr("Waiting for the PLC program, start sequence and RSI to be idle.");
   if (!x1.at(X1InHome).toBool()) return tr("Waiting for the robot to reach HOME.");
-  if (running() && !m_recorder->acquisitionDrained(m_attempt.executionId)) return tr("Waiting for PLC and RSI acquisition to finish.");
+  if (!m_recorder->acquisitionDrained(m_attempt.executionId)) return tr("Waiting for PLC and RSI acquisition to finish.");
   return {};
 }
 
@@ -472,7 +449,7 @@ void ProbeRun::observeRsi(const QVariantHash& values)
 
 void ProbeRun::onRsiState()
 {
-  if (running() && !installed(m_attempt))
+  if (active() && !installed(m_attempt))
     fail(tr("RSI connection or installed job was lost during program %1.").arg(program()));
   emit availabilityChanged();
 }
@@ -500,7 +477,7 @@ void ProbeRun::close()
 
 void ProbeRun::fail(const QString& reason)
 {
-  if (!running() || m_phase == Phase::Recovering || reason.isEmpty() || !m_error.isEmpty()) return;
+  if (!active() || m_phase == Phase::Recovering || reason.isEmpty() || !m_error.isEmpty()) return;
   m_error = reason;
   if (m_phase == Phase::Requested) m_terminated = true;
   if (!m_terminated) {
@@ -558,11 +535,6 @@ void ProbeRun::captureClosed(const QString& id)
 
 void ProbeRun::release()
 {
-  if (QFile::exists(MarkerPath) && !QFile::remove(MarkerPath)) {
-    emit diagnostic(tr("Cannot release %1.").arg(MarkerPath));
-    return;
-  }
-  if (m_terminal.isEmpty()) m_error.clear(); // Recovery of a marker from the previous process.
   m_phase = Phase::Idle;
   const auto kind = m_attempt.kind;
   m_attempt = {};

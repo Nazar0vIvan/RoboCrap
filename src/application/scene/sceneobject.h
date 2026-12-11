@@ -29,19 +29,18 @@ class SceneObject final : public QObject
   Q_PROPERTY(bool showBallCenterSphere READ showBallCenterSphere NOTIFY sphereDisplayChanged FINAL)
   Q_PROPERTY(bool showCompensatedSphere READ showCompensatedSphere NOTIFY sphereDisplayChanged FINAL)
   Q_PROPERTY(QUrl sourceUrl READ sourceUrl CONSTANT FINAL)
-  Q_PROPERTY(QJsonObject refineJob READ refineJob NOTIFY refineJobChanged FINAL)
+  Q_PROPERTY(quint32 planarTarget READ planarTarget CONSTANT FINAL)
   // The saved machining path's QObject; null for every other kind.
   Q_PROPERTY(QObject* geometry READ geometry CONSTANT FINAL)
   // Formatted {label, value} rows for the Properties panel.
   Q_PROPERTY(QVariantList properties READ properties NOTIFY propertiesChanged FINAL)
 
 public:
-  enum Kind { Plane, Cylinder, Cone, Edge, ScanPath, MachiningPath, Sphere, CalibrationPath, EndGauge, RefineJob, Workpiece };
+  enum Kind { Plane, Cylinder, Cone, Edge, ScanPath, MachiningPath, Sphere, CalibrationPath, EndGauge, Workpiece };
   Q_ENUM(Kind)
   enum Classification { Unclassified, Rough, Precise };
   Q_ENUM(Classification)
-  // Refine jobs own their saved definition without a drawing.
-  using Shape = std::variant<std::monostate, BoundedPlane, BoundedCylinder, SceneEdge, SceneSphere, SceneTouchPath, SceneWorkpiece, QJsonObject>;
+  using Shape = std::variant<std::monostate, BoundedPlane, BoundedCylinder, SceneEdge, SceneSphere, SceneTouchPath, SceneWorkpiece>;
 
   std::optional<RoboCrap3D::DrawingObject> drawing(bool placementPreview = false) const;
   RoboCrap3D::DrawingDiagnostics drawingDiagnostics() const;
@@ -60,13 +59,12 @@ public:
   const SceneWorkpiece* workpiece() const { return std::get_if<SceneWorkpiece>(&m_shape); }
   const SceneTouchPath* touchPath() const { return std::get_if<SceneTouchPath>(&m_shape); }
   void setWorkpieceError(const QString& error);
+  quint32 planarTarget() const { return isRefineScan() && !touchPath()->source.sphereScan() ? touchPath()->source.target : 0; }
   bool isRefineScan() const { return touchPath() && touchPath()->source.target != 0; }
   const ChamferMotion* machiningPath() const { return m_machiningPath ? &m_machiningPath->motion() : nullptr; }
   std::shared_ptr<const TimedMotion> playbackMotion() const;
   QVariantList properties() const;
   QVariantList edgeProperties(const RoboCrap3D::DrawingEdge& edge) const;
-  QJsonObject refineJob() const;
-  quint32 refineTarget() const { return m_refineTarget; }
   QString name() const { return m_name; }
   Kind kind() const { return m_kind; }
   Classification classification() const {
@@ -83,7 +81,6 @@ public:
 
 signals:
   void propertiesChanged();
-  void refineJobChanged();
   void nameChanged();
   void visibleChanged();
   void diagnosticOverlaysChanged();
@@ -92,8 +89,6 @@ signals:
 private:
   friend class SceneModel;
   SceneObject(quint32 objectId, const Description& description, QObject* parent);
-  void setRefineJob(const QJsonObject& job, quint32 target);
-  void setRefineTarget(quint32 target) { m_refineTarget = target; }
   Shape takeShape() { return std::move(m_shape); }
   void setShape(Shape shape) { m_shape = std::move(shape); }
   void setMachiningPath(SceneMachiningData data);
@@ -113,6 +108,5 @@ private:
   bool m_showCompensatedSphere = true;
   const QUrl m_sourceUrl;
   Shape m_shape;
-  quint32 m_refineTarget = 0; // Matched scene instance in this process only.
   SceneMachiningPath* m_machiningPath = nullptr;
 };

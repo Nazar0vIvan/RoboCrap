@@ -47,7 +47,7 @@ struct CalibrationSummary
   std::optional<ProbeSettingsIo::GaugeCalibration> gauge;
 };
 
-// Contents of ROBOCRAP_SETTINGS_DIR/probe_calibration.json.
+// Live applied parameters and the last result available for review.
 struct ProbeSettings
 {
   PrimaryCentres primary;
@@ -76,8 +76,9 @@ public:
   const SceneEndGaugePlacement& placement() const { return m_placement; }
   StatusMessage gaugeStatus() const;
   StatusMessage measuredFixtureStatus() const;
-  QString gaugeUseError() const { return gaugeStatus().text; }
+  QString gaugeUseError(const std::optional<ProbeGaugeMount>& held) const;
   QString savedPrimaryError(const QJsonObject& sampled) const;
+  static QString stateError(const QJsonObject& state);
   void restorePlacement();
   Q_INVOKABLE QVariantMap previewSphereFile(const QUrl& url);
   Q_INVOKABLE QString applySpherePlacement();
@@ -90,9 +91,9 @@ public:
   void shutdown();
   bool applyScanObservations(quint32 target, const QJsonObject& document);
   QVariantList lastCalibrationRows() const;
-  // Saves the archived fit under its actual folder name. A rejection leaves the prior result in place
+  // Holds the archived fit for review under its actual folder name. A rejection keeps the previous result
   // and reports settingsError.
-  QString recordCalibrationResult(const ProbeCalibrationFit& fit, const QString& id, const QString& jobId, double referenceRadius);
+  QString recordCalibrationResult(const ProbeCalibrationFit& fit, const RecordWriteResult& archive, double referenceRadius);
   // Makes the centres, contact distances and optional gauge radii of the last result primary, applies
   // the ball centre (A, B, C kept) and, in the submode, moves the sphere. False without a last
   // result or when the file cannot be written (settingsError).
@@ -105,15 +106,15 @@ public:
   SceneObject* sphereScanTarget() const { return m_workspace->calibrationActive() ? m_scene->findObject(m_sphereId) : nullptr; }
   bool selectedCombined() const;
   ScenePlayback& playback() const { return *m_playback; }
-  QJsonObject spherePlacement() const { return m_settingsDocument.value("spherePlacement").toObject(); }
+  QJsonObject spherePlacement() const { return m_scene->section("sphere"); }
   QString spherePlacementError(const QJsonObject& placement, std::optional<quint32> target = {}) const;
   bool ownsPlayback() const;
   bool canGenerate() const { return unavailableReason().isEmpty(); }
   StatusMessage availabilityStatus() const;
   QString unavailableReason() const { return availabilityStatus().text; }
-  bool calculating() const { return m_calculation.valid(); }
+  bool calculating() const { return m_calculationTimer.isActive(); }
   Q_INVOKABLE void generate(double searchFeed);
-  Q_INVOKABLE void generateScan(quint32 jobId, int group, double searchFeed) { m_scan.generate(jobId, group, searchFeed); }
+  Q_INVOKABLE void generateScan(quint32 target, const QJsonObject& draft) { m_scan.generate(target, draft); }
   QJsonObject scanProbeInputs() const;
   // The generated calibration path, or null.
   const SceneTouchPath* path() const;
@@ -145,20 +146,19 @@ private:
   QString acceptSpherePlacement(SceneSphere sphere, const QJsonObject& placement, const std::optional<PrimaryCentres>& primary = {});
   // A changed sphere, measuring TCP or robot model makes the calibration path invalid.
   void invalidatePath();
-  void invalidateGeneration() { ++m_revision; }
+  void invalidateGeneration() { m_inputsChanged = true; }
   void invalidateProbeMotions();
   StatusMessage probeSetupStatus() const;
   void trackCalculation(std::future<ProbeTouchMotionResult> calculation);
+  bool startMotion(ProbeTouchPlan plan, ChamferRobotSetup robot);
+  bool selectGenerated(quint32 id) { return m_workspace->selectGenerated(id, m_submittedAction); }
   void finishCalculation();
+  void finishCombined(ProbeTouchMotionResult result);
   void onObjectAdded(SceneObject* object);
   void setError(const QString& error);
   // Saves X, Y, Z of a changed measuring TCP as the manual primary ball centre.
   void onMeasuringTcpChanged();
-  // Replaces X, Y, Z of the measuring TCP by the ball centre; A, B, C stay.
-  void applyBallCentre(const V3d& ball);
   void setSettingsError(const QString& error);
-  // Compare and merge only the supplied settings members under the file lock.
-  QString saveSettings(QJsonObject changes);
 
   SceneModel* m_scene;
   SceneEndEffectors* m_effectors;
@@ -171,13 +171,12 @@ private:
   QList<quint32> m_hiddenIds; // Objects hidden on entry, shown again on exit.
   QString m_error;
   QString m_sphereError; // Sphere restoration or drawing error for calibration.
-  QJsonObject m_settingsDocument; // Last observed values for per-member conflict detection.
   QJsonObject m_sphereDraft; // Observations and file provenance of the staged drawing.
   ProbeSettings m_settings; // Empty when the file is missing or invalid.
   QString m_settingsError;
-  QString m_settingsReadError; // The start read's error; while set, nothing is written to the settings file.
-  quint64 m_revision = 0; // Increased by invalidatePath.
-  quint64 m_calculationRevision = 0;
+  bool m_inputsChanged = false;
+  quint64 m_submittedAction = 0;
+  quint32 m_submittedPath = 0;
   QTimer m_calculationTimer;
   std::future<ProbeTouchMotionResult> m_calculation;
 };

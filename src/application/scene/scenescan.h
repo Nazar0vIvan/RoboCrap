@@ -18,7 +18,7 @@ struct ProbeSamplingSource
   std::shared_ptr<const ProbeTouchMotion> motion;
   quint32 pathId = 0;
   QJsonObject probeInputs;
-  QJsonObject inputs; // Accepted fixture or Refine Job and compensation fields for the archive.
+  QJsonObject inputs; // Accepted fixture or owner-bound Planar grid and compensation fields for the archive.
   std::variant<QJsonObject, QString> compensationInputs() const;
 };
 
@@ -28,10 +28,9 @@ class SceneScan final : public QObject
 
 public:
   SceneScan(SceneCalibration* calibration, SceneModel* scene);
-  void generate(quint32 jobId, int group, double searchFeed);
+  void generate(quint32 target, const QJsonObject& draft);
   bool generating() const { return m_pending.has_value(); }
   void finishGeneration(ProbeTouchMotionResult result, bool current);
-  void invalidatePending();
   void invalidatePaths();
   StatusMessage routeStatus(const SceneTouchPath& path) const;
   std::variant<ProbeSamplingSource, QString> samplingSource(const SceneObject& object) const;

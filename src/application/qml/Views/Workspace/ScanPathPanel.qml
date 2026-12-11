@@ -10,12 +10,9 @@ QxPropertiesPanel {
   required property bool spherePreset
   required property string jobName
   required property bool generationAvailable
-  signal generateRequested(int group, real searchFeed)
+  signal generateRequested(real searchFeed)
   signal cancelRequested()
-  onSpherePresetChanged: {
-    if (searchFeed) searchFeed.text = "1.0"
-    if (groupBox) groupBox.currentIndex = 0
-  }
+  onSpherePresetChanged: if (searchFeed) searchFeed.text = "1.0"
 
   title: root.combinedPreset ? qsTr("Calibration Path") : qsTr("Scan Path")
 
@@ -47,7 +44,7 @@ QxPropertiesPanel {
 
     Label {
       id: targetLabel
-      text: root.combinedPreset || root.spherePreset ? qsTr("Target") : qsTr("Refine Job")
+      text: qsTr("Target")
       color: Colors.foreground.high
       font: Fonts.body
     }
@@ -64,20 +61,6 @@ QxPropertiesPanel {
     ReadOnlyField {
       visible: root.spherePreset
       text: "G1 + G2"
-      Accessible.name: qsTr("Group")
-    }
-    QxComboBox {
-      id: groupBox
-      visible: !root.combinedPreset && !root.spherePreset
-      Layout.fillWidth: true
-      Layout.minimumWidth: 0
-      Layout.preferredHeight: Metrics.h24
-      font: Fonts.caption
-      leftPadding: Metrics.sp6
-      topPadding: Metrics.sp4
-      bottomPadding: Metrics.sp4
-      model: ["G1", "G2"]
-      currentIndex: 0
       Accessible.name: qsTr("Group")
     }
     Label {
@@ -107,7 +90,7 @@ QxPropertiesPanel {
     PanelButton {
       text: qsTr("Generate")
       enabled: root.generationAvailable && searchFeed.acceptableInput && isFinite(searchFeed.value) && searchFeed.value > 0
-      onClicked: root.generateRequested(groupBox.currentIndex + 1, searchFeed.value)
+      onClicked: root.generateRequested(searchFeed.value)
     }
     PanelButton {
       text: qsTr("Cancel")

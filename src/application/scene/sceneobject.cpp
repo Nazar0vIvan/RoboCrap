@@ -78,20 +78,6 @@ SceneObject::SceneObject(quint32 objectId, const Description& description, QObje
     m_classification(description.classification), m_sourceUrl(description.sourceUrl)
 {}
 
-QJsonObject SceneObject::refineJob() const
-{
-  const auto* job = std::get_if<QJsonObject>(&m_shape);
-  return job ? *job : QJsonObject{};
-}
-
-void SceneObject::setRefineJob(const QJsonObject& job, quint32 target)
-{
-  m_shape = job;
-  m_refineTarget = target;
-  emit refineJobChanged();
-  emit propertiesChanged();
-}
-
 QString SceneWorkpiece::endGaugeCadPath()
 {
   return QDir(RoboCrap3D::ViewportAssets::applicationAssets().cadDirectory).filePath(QStringLiteral("EG22.brep"));
@@ -151,18 +137,9 @@ QVariantList SceneObject::properties() const
             propertyRow(tr("Probe orientation"), path->source.sphereScan() ? QStringLiteral("G1 + G2")
                                                                           : QStringLiteral("G%1").arg(plan.passes.front().group))};
     if (path->source.sphereScan()) rows.append(propertyRow(tr("Target"), QStringLiteral("SPH25")));
-    else {
-      rows.append(propertyRow(tr("Job ID"), path->source.uuid));
-      rows.append(propertyRow(tr("Job revision"), QString::number(path->source.revision)));
-    }
+    else rows.append(propertyRow(tr("Search feed, mm/s"), formatReal(plan.searchFeed())));
     return rows;
   }
-  if (const auto* job = std::get_if<QJsonObject>(&m_shape))
-    return {propertyRow(tr("Object"), job->value("workpieceName").toString()),
-            propertyRow(tr("Method"), tr("By 3 Planes")),
-            propertyRow(tr("Included contacts"), QString::number(job->value("includedCount").toInt())),
-            propertyRow(tr("Revision"), QString::number(job->value("revision").toInt())),
-            propertyRow(tr("Job ID"), job->value("id").toString())};
   if (const auto* value = plane()) {
     const auto& normal = value->coefficients();
     return {propertyRow(tr("Normal"), formatVector({normal[0], normal[1], normal[2]})),
@@ -182,7 +159,8 @@ QVariantList SceneObject::properties() const
   }
   if (const auto* gauge = workpiece()) {
     if (gauge->external() && !gauge->imported.source)
-      return {propertyRow(tr("CAD model"), gauge->modelPath), propertyRow(tr("Status"), gauge->imported.datums.error)};
+      return {propertyRow(tr("CAD model"), gauge->modelPath), propertyRow(tr("Placement"), gauge->refined ? tr("Precise") : tr("Rough")),
+              propertyRow(tr("Status"), gauge->imported.datums.error)};
     const auto& frame = gauge->workpieceInBase;
     return {propertyRow(tr("Observations"), gauge->source),
             propertyRow(tr("Origin in {B}, mm"), formatVector(toArray(frame.col(3).head<3>()))),
@@ -276,7 +254,7 @@ std::optional<RoboCrap3D::DrawingObject> SceneObject::drawing(bool placementPrev
     if (gauge->external() && !gauge->imported.source) return std::nullopt;
     const QString& model = gauge->modelPath;
     result.parts.append({DrawingModel{model, frame, placementPreview ? QString{} : gauge->observationsSha256,
-                                      gauge->workpieceId, {}, gauge->imported.source}, {{160, 165, 170}}});
+                                      gauge->workpieceId, gauge->imported.source}, {{160, 165, 170}}});
     constexpr DrawingStyle axes[] = {{{255, 0, 0}, 2.0, true}, {{0, 180, 0}, 2.0, true}, {{0, 0, 255}, 2.0, true}};
     const V3d origin = frame.col(3).head<3>();
     for (int axis = 0; axis < 3; ++axis) {

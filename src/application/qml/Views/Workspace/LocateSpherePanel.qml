@@ -169,10 +169,7 @@ QxPropertiesPanel {
       onClicked: {
         const failure = root.threePlanes ? App.Calibration.applyGaugePlacement() : App.Calibration.applySpherePlacement()
         if (!failure) root.closed()
-        else {
-          if (root.workpiece) root.preview = Object.assign({}, root.preview, { ready: false })
-          root.error = failure
-        }
+        else root.error = failure
       }
     }
     QxButton {

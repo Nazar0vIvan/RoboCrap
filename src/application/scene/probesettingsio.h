@@ -17,14 +17,30 @@
 
 namespace ProbeSettingsIo {
 
+// In valid JSON each colon outside a string introduces exactly one object member.
+inline qsizetype memberCount(const QByteArray& json)
+{
+  qsizetype count = 0;
+  bool quoted = false;
+  for (qsizetype i = 0; i < json.size(); ++i) {
+    if (quoted && json[i] == '\\') ++i;
+    else if (json[i] == '"') quoted = !quoted;
+    else if (!quoted && json[i] == ':') ++count;
+  }
+  return count;
+}
+
 inline std::pair<QJsonObject, QString> readObjectFile(const QString& path)
 {
   QFile file(path);
   if (!file.open(QIODevice::ReadOnly)) return {{}, file.errorString()};
   QJsonParseError parse;
-  const auto document = QJsonDocument::fromJson(file.readAll(), &parse);
+  const auto bytes = file.readAll();
+  const auto document = QJsonDocument::fromJson(bytes, &parse);
   if (file.error() != QFileDevice::NoError) return {{}, file.errorString()};
   if (!document.isObject()) return {{}, QObject::tr("Expected a JSON object in %1 (%2).").arg(path, parse.errorString())};
+  if (memberCount(bytes) != memberCount(document.toJson(QJsonDocument::Compact)))
+    return {{}, QObject::tr("Duplicate JSON member in %1.").arg(path)};
   return {document.object(), {}};
 }
 
@@ -125,8 +141,6 @@ inline std::variant<QJsonObject, QString> scanCompensation(const QJsonObject& pr
 inline QString writeSettingsDocument(const QString& path, const QJsonObject& root)
 {
   const QByteArray contents = QJsonDocument(root).toJson(QJsonDocument::Indented);
-  if (!QDir().mkpath(QStringLiteral(ROBOCRAP_SETTINGS_DIR)))
-    return QObject::tr("Cannot create %1.").arg(QDir::toNativeSeparators(QStringLiteral(ROBOCRAP_SETTINGS_DIR)));
   QSaveFile file(path);
   if (!file.open(QIODevice::WriteOnly) || file.write(contents) != contents.size() || !file.commit())
     return QObject::tr("Cannot save %1: %2").arg(QDir::toNativeSeparators(path), file.errorString());

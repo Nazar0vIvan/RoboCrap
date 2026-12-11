@@ -1,4 +1,5 @@
 #include "cadloadworker.h"
+#include "viewport/stepimport.h"
 #include "stepreader.h"
 #include <Standard_Version.hxx>
 #include <TopoDS_Iterator.hxx>
@@ -25,12 +26,21 @@
 
 namespace RoboCrap3D {
 
+NativeXyzDatums nativeXyzConvention()
+{
+  NativeXyzDatums datums;
+  datums.normals = M3d::Identity();
+  datums.normals(0, 0) = -1;
+  datums.toleranceMm = Precision::Confusion();
+  return datums;
+}
+
 NativeXyzDatums CadLoadResult::nativeXyzDatums() const
 {
-  NativeXyzDatums result;
+  const auto nominal = nativeXyzConvention();
+  auto result = nominal;
   result.error = error;
   if (!error.isEmpty()) return result;
-  result.toleranceMm = Precision::Confusion();
   try {
     NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> solids;
     if (shapes.size() == 1) TopExp::MapShapes(shapes.front(), TopAbs_SOLID, solids);
@@ -58,7 +68,7 @@ NativeXyzDatums CadLoadResult::nativeXyzDatums() const
       const double offset = normal.dot(V3d{point.X(), point.Y(), point.Z()});
       if (std::abs(offset) > result.toleranceMm) continue;
       for (int axis = 0; axis < 3; ++axis) {
-        const V3d expected = (axis == 0 ? -1.0 : 1.0) * V3d::Unit(axis);
+        const V3d expected = nominal.normals.row(axis).transpose();
         if ((normal + expected).norm() <= Precision::Angular()) {
           result.error = QStringLiteral("Native %1=0 datum has the wrong outward side.").arg(QStringLiteral("XYZ")[axis]);
           return result;

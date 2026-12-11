@@ -19,12 +19,9 @@ the entry and exit staging poses. For a hole, both origins lie at the same point
   displayed read-only. The TCP pose relative to the ER collet is edited and committed with Apply.
   Changing the spindle TCP invalidates saved machining paths until they are regenerated.
 - Measuring EE (Measuring mode): name, ruby ball diameter and stylus length are displayed
-  read-only. The ruby ball centre relative to the flange (default: controller TOOL_DATA[5]) is
-  edited and committed with Apply. The application saves X, Y, Z (not A, B, C) in
-  `probe_calibration.json` under the configurable `ROBOCRAP_SETTINGS_DIR`. The default file is
-  `settings/probe_calibration.json`. On startup the application loads the centre and draws the ball there. Changing it removes the calibration path.
+  read-only. Apply commits the entered measuring TCP in the provisioned `settings/application_state.json`. Unknown orientation is not a zero pose. Changing the ball centre clears its applied compensation; a failed write retains the old pose, compensation and editable draft.
 - Hole geometry comes from measured plane and cylinder point files (JSON). External edges come from a placed STEP solid.
-- At startup the viewport draws the work table from `settings/table.json`. Its centre is given in
+- At startup the viewport draws the work table from the installation state. Its centre is given in
   robot base coordinates, with its sides along base X and Y. The table stays visible in every mode.
   Scan Path generation checks the ruby ball against the finite table surface, including its edges.
 
@@ -33,11 +30,9 @@ the entry and exit staging poses. For a hole, both origins lie at the same point
 1. **Prepare, animate and run the probe calibration (Measuring mode, Calibration submode).**
    **Placement / Locate SPH25** previews rough JSON observations in BASE and displays the fitted count and RMS.
    Apply saves the placement and raw observations. Cancel restores the accepted drawing. Startup restores the
-   accepted sphere and strut, initially fitting `SPH25_rough.json` in `ROBOCRAP_SETTINGS_DIR`.
+   accepted sphere and strut. For an unplaced fixture, Locate offers the provisioned first-use measurements.
    Explicit calibration-result *Reassign* updates the sphere centre and accepted probe parameters together. **Placement / Locate EG22** shows the point count and RMS for each of the three measured faces.
-   Apply places the built-in EG22 solid and axes. Calibration owns the gauge and its Refine Jobs and Scan Paths.
-   The active mounting is restored from `workpiece_placements.json`. The initial synthetic mounting
-   comes from `EG22_rough.json`. Select **EG22** to inspect the observation source, origin and axes in robot base coordinates.
+   Apply places the built-in EG22 solid and axes from real measurements. Select **EG22** to inspect the observation source, origin and axes in robot base coordinates.
    With measured SPH25 and EG22 placements, clear the selection or select the combined Calibration Path. Then *Generate Path* opens **Calibration Path** for the fixed target **SPH25 + EG22**.
    Set **Search feed** (default 1.0 mm/s) and choose **Generate** to compute one motion from HOME back to HOME. It includes 48
    calibration touches in six passes, 44 verification touches in two passes and 32 end-gauge touches. Each pass
@@ -56,7 +51,7 @@ the entry and exit staging poses. For a hole, both origins lie at the same point
    **Path / Sphere Scan** opens the SPH25 preset with fixed G1 + G2 groups. Set the search feed (default 1.0 mm/s)
    and choose **Generate**. The selected sphere path supports *Dry Run* with EG22 absent. Executable Sampling, Start and Resume are unavailable.
 
-   Select a compatible EG22 Refine Job to open the Scan Path editor. Generate a G1 or G2 path and select it for
+   Open **Create Scan / Planar** to edit the EG22 grid. Generate a G1 or G2 path and select it for
    *Dry Run*. With a connected RSI device, an eligible planar path also supports *RSI Sampling*. The PC exports the numbered job (header `4;2`), confirms its installed profiles and live file, then commits the sampled archive.
    For EG22, *Start Scan* requires a measured mounting, the verified CAD digest, the current job and three G2 passes at 1 mm/s, matching installed RSI job, verified file bytes
    and fresh PLC feedback for Automatic External, idle and HOME. *Resume* follows the interrupted run from either
@@ -71,12 +66,9 @@ the entry and exit staging poses. For a hole, both origins lie at the same point
 
    **Locate Workpiece** opens the three-plane placement editor. Select the rough measurements JSON
    and one STEP solid with native X=0, Y=0 and Z=0 datum faces. Inspect the counts, RMS values and
-   ball radius, then Apply to save the workpiece. Select that workpiece to reposition it. With no
-   external workpiece selected, Apply creates a separate instance. Browse the CAD field again to
-   reimport a changed file. Refine Jobs retain their native faces on compatible CAD revisions.
+   ball radius, then Apply to save the workpiece. Locate reopens this physical blank regardless of selection. Delete it before locating another blank. Repositioning on the same import retains its grid; accepting a different revision clears the face assignments. A missing STEP leaves its measured placement and input definition intact.
 
-   *Refine Frame* creates or opens a planar Refine Job for the external instance. Select the job for
-   *Generate Path*, then select its path for *Dry Run* or *RSI Sampling*. Both built-in fixtures may be absent.
+   **Create Scan / Planar** or the edit icon beside an existing Scan Path opens the same grid, group and search feed. Generate replaces the definition and path only on success. Select the path for *Dry Run* or *RSI Sampling*. Both built-in fixtures may be absent.
    Only verified BlankHoles qualifies for external physical Scan. Start and Resume require the same measured mounting, current job and probe setup, applied EG22 G2 radius and three G2 passes at 1 mm/s. See the [Scan contract](../controller/RSI_Probe_Scan_CONTRACT.md). Reassign associates archived measurements with their original
    instance. Locate Workpiece reopens its retained rough observations.
 
@@ -112,7 +104,7 @@ the entry and exit staging poses. For a hole, both origins lie at the same point
    The status bar reports success only after table confirmation, source and digest checks and archive commit.
    Browsing another path does not transfer or retire this job. A rejected request leaves it intact; an admitted
    replacement retires it first. Disconnecting an idle prepared job requires fresh Sampling, not a reconnect.
-   Close Locate Workpiece and the chamfer editor. Start Machining requires no busy operation or pending machining execution write, connected idle PLC and RSI, APPL_RUN low, the current measured Precise placement, matching path, live file and installed table, current AUT EXT inputs at HOME and spindle command off. Choose the Lead-in span and machining speed so the spindle can reach operating speed before the cutter can first touch material. The first eligible RSI request after the matched spindle ON confirmation starts the sampled Lead-in. During an attempt the same slot offers Stop machining. This revokes PC corrections and requests spindle OFF. It cannot halt running KRL. After failure inspect the edge and use Release job once the cell returns to idle at HOME. A failed machining execution write is reported in the status bar without Retry. The KRL reader also accepts historical v2 hole jobs.
+   Close Locate Workpiece and the chamfer editor. Start Machining requires no busy operation, connected idle PLC and RSI, APPL_RUN low, the current measured Precise placement, matching path, live file and installed table, current AUT EXT inputs at HOME and spindle command off. Choose the Lead-in span and machining speed so the spindle can reach operating speed before the cutter can first touch material. The first eligible RSI request after the matched spindle ON confirmation starts the sampled Lead-in. During an attempt the same slot displays a disabled Stop machining button. The PC does not provide an all-phase motion stop. After failure inspect the edge and use Release job once the cell returns to idle at HOME. After capture and release, earlier Machining archive writes do not block Sampling or Start. The status bar reports each saved folder or error for its original job and execution UUID, without Retry. The KRL reader also accepts historical v2 hole jobs.
    See the [record format](RECORDS_FORMAT.md).
 
 ## Device panels

@@ -135,9 +135,11 @@ struct SceneSphere
 
 struct SceneWorkpiece : ProbeGaugeMount
 {
-  QJsonObject placementRecord; // Accepted external inputs and the value expected under the store lock.
+  QJsonObject placementRecord; // The accepted placement, independent of the Planar definition.
   RoboCrap3D::StepImport imported;
-  QStringList roughMountingDigests; // Original LF/CRLF mounting references of legacy Refine Jobs.
+  QString sectionName() const { return external() ? QStringLiteral("workpiece") : QStringLiteral("endGauge"); }
+  QString modelName() const { return external() ? roughInput().value("observations").toObject().value("model").toString() : QStringLiteral("EG22"); }
+  QJsonObject roughInput() const { return placementRecord.value("roughInput").toObject(); }
   QString modelPath;
   bool refined = false;
   QJsonObject nextPlacementRecord(const QJsonObject& observations, const QString& roughFile, bool precise) const;
@@ -146,11 +148,9 @@ struct SceneWorkpiece : ProbeGaugeMount
 
 struct RefineScanSource
 {
-  quint32 job = 0;
   quint32 target = 0;
-  QString uuid;
-  int revision = 0;
-  QString modelSha256;
+  quint32 predecessor = 0;
+  QJsonObject definition;
   QJsonObject spherePlacement; // Accepted SPH25 geometry, observations and provenance for Sphere Scan.
   bool sphereScan() const { return !spherePlacement.isEmpty(); }
 };

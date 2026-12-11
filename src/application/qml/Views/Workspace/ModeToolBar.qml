@@ -109,6 +109,28 @@ ToolBar {
     }
   }
 
+  component MenuCaption: Row {
+    id: caption
+    required property Tool owner
+    anchors.horizontalCenter: parent.horizontalCenter
+    anchors.bottom: parent.bottom
+    anchors.bottomMargin: Metrics.sp8
+    spacing: Metrics.sp8
+
+    Label {
+      text: caption.owner.text
+      font: Fonts.caption
+      color: caption.owner.available ? "white" : Colors.foreground.disabled
+    }
+    Image {
+      anchors.verticalCenter: parent.verticalCenter
+      width: Metrics.sz12
+      height: Metrics.sp6
+      source: "qrc:/icons/arrow_dropdown.svg"
+      opacity: caption.owner.available ? 1 : 0.4
+    }
+  }
+
   component SubToolBar: Frame {
     id: group
 
@@ -186,25 +208,7 @@ ToolBar {
           available: root.planeImportAvailable || root.cylinderImportAvailable
           onTriggered: importMenu.open()
 
-          captionRow: Row {
-            anchors.horizontalCenter: parent.horizontalCenter
-            anchors.bottom: parent.bottom
-            anchors.bottomMargin: Metrics.sp8
-            spacing: Metrics.sp8
-
-            Label {
-              text: importTool.text
-              font: Fonts.caption
-              color: importTool.available ? "white" : Colors.foreground.disabled
-            }
-            Image {
-              anchors.verticalCenter: parent.verticalCenter
-              width: Metrics.sz12
-              height: Metrics.sp6
-              source: "qrc:/icons/arrow_dropdown.svg"
-              opacity: importTool.available ? 1 : 0.4
-            }
-          }
+          captionRow: MenuCaption { owner: importTool }
 
           Menu {
             id: importMenu
@@ -289,10 +293,19 @@ ToolBar {
 
         Tool {
           visible: root.measuring
-          text: qsTr("Refine Frame")
+          id: createScan
+          text: qsTr("Create Scan")
+          captionRow: MenuCaption { owner: createScan }
           iconSource: "qrc:/icons/refine_frame.svg"
-          available: true
-          onTriggered: root.refineFrameRequested()
+          available: root.placementAvailable
+          onTriggered: methodMenu.open()
+          Menu {
+            id: methodMenu
+            parent: createScan
+            y: createScan.height
+            width: createScan.width
+            Action { text: qsTr("Planar"); onTriggered: root.refineFrameRequested() }
+          }
         }
 
         Tool {
@@ -304,6 +317,7 @@ ToolBar {
           onTriggered: root.sphereScanRequested()
         }
         Tool {
+          visible: !root.geometryActive
           text: qsTr("Generate Path")
           iconSource: "qrc:/icons/generate_path.svg"
           available: root.generationAvailable
@@ -369,8 +383,9 @@ ToolBar {
                                   executionFont.advanceWidth(qsTr("Release job")), executionFont.advanceWidth(qsTr("Start Scan"))) + 2 * Metrics.sp8
           iconSource: root.measuring ? "qrc:/icons/scan.svg" : "qrc:/icons/run.svg"
           available: root.measuring ? root.startAvailable && root.pathKind === App.SceneObject.ScanPath
-                     : executionTool.command !== App.MachiningPreparation.StartMachining
-                       || (root.startAvailable && root.pathKind === App.SceneObject.MachiningPath)
+                     : executionTool.command === App.MachiningPreparation.ReleaseMachining
+                       || (executionTool.command === App.MachiningPreparation.StartMachining
+                           && root.startAvailable && root.pathKind === App.SceneObject.MachiningPath)
           unavailableReason: root.measuring && root.pathKind !== App.SceneObject.ScanPath ? qsTr("Select the prepared Scan Path.") : root.preparation.startStatus.text
           onTriggered: root.measuring ? root.preparation.start(App.SceneObject.ScanPath) : root.preparation.executeMachining(executionTool.command)
           preserveIconColors: true

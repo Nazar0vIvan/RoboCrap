@@ -116,7 +116,11 @@ public:
   Q_INVOKABLE void confirmSpindle(const QVariantMap& confirmation);
 
 public slots:
-  void clearCorrections() { setCorrections({}, {}); }
+  bool clearCorrections()
+  {
+    setCorrections({}, {});
+    return m_attempt.jobId.isEmpty() && m_streams.isEmpty() && m_profiles.isEmpty();
+  }
   // Discard buffered requests and reset run/peer state; install the table in Idle.
   // Numbered probes use profiles[TouchIndex - 1]. Chamfer and Test LIN use streams[0].
   void setCorrections(const QVector<QVector<V6d>>& streams, const ProbeAttempt& job,

@@ -10,62 +10,22 @@
 #include <QDateTime>
 #include <QFileInfo>
 #include <QJsonArray>
-#include <QLockFile>
 #include <QSet>
 #include <QUuid>
-#include <filesystem>
 #include <limits>
 
 using namespace ProbeSettingsIo;
 using RoboCrap3D::encodeSettingsPath;
 using RoboCrap3D::resolveSettingsPath;
 
-const QString SceneEndGaugePlacement::StorePath = QStringLiteral(ROBOCRAP_SETTINGS_DIR "/workpiece_placements.json");
-
 namespace {
 
-const QString PreciseGaugePath = QStringLiteral(ROBOCRAP_SETTINGS_DIR "/EG22_precise.json");
-
-const QString RoughPath = QStringLiteral(ROBOCRAP_SETTINGS_DIR "/EG22_rough.json");
 const auto& GaugeKey = SceneWorkpiece::GaugeKey;
 
 bool stepPath(const QString& path)
 {
   const auto suffix = QFileInfo(path).suffix().toLower();
   return suffix == "stp" || suffix == "step";
-}
-
-std::pair<QJsonObject, QString> readStore()
-{
-  std::error_code error;
-  const auto status = std::filesystem::symlink_status(SceneEndGaugePlacement::StorePath.toStdWString(), error);
-  if (status.type() == std::filesystem::file_type::not_found)
-    return {QJsonObject{{"version", 1}, {"placements", QJsonObject{}}}, {}};
-  const auto [store, reason] = readObjectFile(SceneEndGaugePlacement::StorePath);
-  if (!reason.isEmpty()) return {{}, reason};
-  const auto records = store.value("placements");
-  if (store.value("version") != 1 || !records.isObject())
-    return {{}, QObject::tr("Invalid workpiece placement store.")};
-  for (const auto& record : records.toObject())
-    if (!record.isObject() || record.toObject().value("revision").toInt() < 1)
-      return {{}, QObject::tr("Invalid active placement revision.")};
-  return {store, {}};
-}
-
-QString replaceRecord(const QString& key, const QJsonObject& previous, const QJsonObject& next)
-{
-  QLockFile lock(SceneEndGaugePlacement::StorePath + QStringLiteral(".lock"));
-  if (!lock.tryLock(0)) return QObject::tr("Cannot lock %1.").arg(SceneEndGaugePlacement::StorePath);
-  auto [store, error] = readStore();
-  if (!error.isEmpty()) return error;
-  auto placements = store.value("placements").toObject();
-  if (placements.value(key).toObject() != previous)
-    return QObject::tr("The placement changed on disk. Restart to reload its accepted inputs.");
-  if (previous == next) return {};
-  if (next.isEmpty()) placements.remove(key);
-  else placements.insert(key, next);
-  store.insert("placements", placements);
-  return writeSettingsDocument(SceneEndGaugePlacement::StorePath, store);
 }
 
 QString fileDigest(const QString& path)
@@ -116,10 +76,16 @@ QString preciseInputError(const QJsonObject& root, const QString& revision)
       || key.trimmed().isEmpty() || key != inputs.value("workpiece_id").toString()
       || root.value("session_folder").toString().trimmed().isEmpty()
       || !QDateTime::fromString(root.value("acquired_at").toString(), Qt::ISODateWithMs).isValid()
-      || QUuid(inputs.value("refine_job_id").toString()).isNull() || inputs.value("refine_job_revision").toInt() < 1
+      || (!inputs.value("planar").isObject() && (QUuid(inputs.value("refine_job_id").toString()).isNull() || inputs.value("refine_job_revision").toInt() < 1))
       || provenance != "measured" || digest.size() != 64 || QByteArray::fromHex(digest).toHex() != digest
       || inputs.value("robot_model").toString().trimmed().isEmpty() || setup.value("probe").toString().trimmed().isEmpty())
     return SceneEndGaugePlacement::tr("Invalid scan identity, acquisition or mounting provenance.");
+  if (inputs.contains("planar")) {
+    const auto definition = inputs.value("planar").toObject();
+    if (const auto error = SceneModel::planarError(definition, revision); !error.isEmpty()) return error;
+    if (definition.value("group") != inputs.value("group") || definition.value("searchFeedMmS") != inputs.value("search_feed_mm_s"))
+      return SceneEndGaugePlacement::tr("The archived grid and sampled group or feed disagree.");
+  }
   const auto tool = inputs.value("tool_xyzabc").toArray();
   if (!finiteArray(tool, 6) || !readFrame(historical ? inputs.value("gauge_workpiece_in_base") : mounting.value("workpiece_in_base")))
     return SceneEndGaugePlacement::tr("Invalid sampled workpiece or tool transform.");
@@ -166,8 +132,8 @@ std::variant<EndGaugeObservations, QString> decodeObservations(const QJsonObject
   if (!legacy && !current)
     return SceneEndGaugePlacement::tr("Unsupported three-plane observation version or model.");
   const auto source = root.value(QStringLiteral("source")).toString();
-  if (source != QStringLiteral("synthetic") && source != QStringLiteral("measured"))
-    return SceneEndGaugePlacement::tr("Expected a synthetic or measured source.");
+  if (source != QStringLiteral("measured"))
+    return SceneEndGaugePlacement::tr("Expected measured observations.");
   if (precise) {
     const auto error = preciseInputError(root, revision);
     if (!error.isEmpty()) return error;
@@ -197,6 +163,7 @@ std::variant<EndGaugeObservations, QString> decodeObservations(const QJsonObject
   std::array<QSet<QPoint>, 3> cells;
   std::array<int, 3> sourceFaces{};
   const auto inputs = root.value("inputs").toObject();
+  const auto grid = inputs.value("planar").toObject().value("planes").toArray();
   int previousStep = 0;
   for (qsizetype i = 0; i < entries.size(); ++i) {
     const auto entry = entries.at(i);
@@ -219,6 +186,15 @@ std::variant<EndGaugeObservations, QString> decodeObservations(const QJsonObject
       if (row.value("touch").toInt() != i + 1 || sourceFace < 1 || cell.x() < 1 || cell.y() < 1
           || (sourceFaces[face] && sourceFaces[face] != sourceFace) || cells[face].contains(cell))
         return SceneEndGaugePlacement::tr("Invalid touch, source face or repeated grid cell at observation %1.").arg(i + 1);
+      if (!grid.isEmpty()) {
+        const auto plane = grid.at(face).toObject();
+        const auto counts = plane.value("countsUV").toArray();
+        const auto skipped = plane.value("skippedUV").toArray();
+        if (plane.value("faceIndex").toInt() != sourceFace || cell.x() > counts[0].toInt() || cell.y() > counts[1].toInt()
+            || skipped.contains(QJsonArray{cell.x(), cell.y()})
+            || qint64(counts[0].toInt()) * counts[1].toInt() - skipped.size() != root.value("expected_counts").toArray().at(face).toInt())
+          return SceneEndGaugePlacement::tr("Observation %1 disagrees with its sampled grid.").arg(i + 1);
+      }
       sourceFaces[face] = sourceFace;
       cells[face].insert(cell);
     }
@@ -243,6 +219,62 @@ QString inputDigest(const QJsonObject& observations)
 }
 
 } // namespace
+
+QString SceneEndGaugePlacement::stateError(const QJsonObject& owner, bool external)
+{
+  const auto key = owner.value("id").toString();
+  const auto cad = owner.value("cad").toObject();
+  const auto file = cad.value("file").toString();
+  if (external ? QUuid(key).isNull() || !stepPath(file)
+               : key != GaugeKey || (file != "EG22.brep" && file != "@cad/EG22.brep"))
+    return tr("Invalid physical owner or CAD file.");
+  const auto record = owner.value("placement").toObject();
+  const bool placed = owner.contains("placement");
+  const auto input = placed ? record.value("roughInput") : owner.value("firstUse");
+  if ((placed && owner.contains("firstUse")) || (!placed && (external || !owner.contains("firstUse") || owner.contains("planar"))))
+    return tr("Conflicting first-use and accepted placement inputs.");
+  if (!placed && input.isNull()) return {};
+  const auto rough = input.toObject().value("observations").toObject();
+  const auto model = external ? rough.value("model").toString() : QStringLiteral("EG22");
+  if (input.toObject().value("file").toString().isEmpty() || model.trimmed().isEmpty()
+      || (rough.contains("workpieceId") && rough.value("workpieceId") != key)
+      || (rough.value("version") == 1 ? external || rough.value("model") != "GE-22" : rough.value("model") != model))
+    return tr("Invalid rough measurement reference or model.");
+  const auto decoded = decodeObservations(rough, false, {});
+  if (const auto* error = std::get_if<QString>(&decoded)) return *error;
+  const auto nominal = RoboCrap3D::nativeXyzConvention();
+  const auto& points = std::get<EndGaugeObservations>(decoded);
+  auto fit = external ? points.fit(nominal) : points.fitGauge(nominal);
+  if (!fit.workpieceInBase) return fit.diagnostic;
+  if (!placed) return {};
+  const auto saved = readFrame(record.value("workpieceInBase"));
+  const auto revision = cad.value("modelSha256").toString().toLatin1();
+  const auto bytes = cad.value("fileSha256").toString().toLatin1();
+  if (owner.value("model") != model || revision.size() != 64 || QByteArray::fromHex(revision).toHex() != revision
+      || (!cad.value("fileSha256").isNull() && (bytes.size() != 64 || QByteArray::fromHex(bytes).toHex() != bytes))
+      || (!external && bytes != revision) || !saved || record.value("revision").toInt() < 1)
+    return tr("Invalid CAD digest, placement revision or transform.");
+  if (record.value("state") == "precise") {
+    const auto evidence = record.value("scanEvidence").toObject();
+    const auto inputs = evidence.value("inputs").toObject();
+    if (evidence.value("workpieceId") != key
+        || evidence.value("model") != (evidence.value("version") == 1 && !external ? QStringLiteral("GE-22") : model)
+        || (external && inputs.value("step_file_sha256") != cad.value("fileSha256"))
+        || (inputs.contains("mounting") && (inputs.value("placement_revision").toInt() != record.value("revision").toInt() - 1
+                                            || inputs.value("workpiece_model") != model)))
+      return tr("Precise evidence does not match the physical placement.");
+    const auto scan = decodeObservations(evidence, true, QString::fromLatin1(revision));
+    if (const auto* error = std::get_if<QString>(&scan)) return *error;
+    const auto& measured = std::get<EndGaugeObservations>(scan);
+    fit = external ? measured.fit(nominal) : measured.fitGauge(nominal);
+    if (!fit.workpieceInBase) return fit.diagnostic;
+  } else if (record.value("state") != "rough" || record.contains("scanEvidence")) return tr("Invalid placement state.");
+  // The actual three native planes can each be displaced from zero by the import tolerance.
+  if ((saved->topRightCorner<3, 1>() - fit.workpieceInBase->topRightCorner<3, 1>()).norm() > 2 * nominal.toleranceMm
+      || (saved->topLeftCorner<3, 3>() - fit.workpieceInBase->topLeftCorner<3, 3>()).norm() > GeomConst::Eps)
+    return tr("Accepted transform disagrees with its measured Native XYZ placement.");
+  return {};
+}
 
 SceneEndGaugePlacement::SceneEndGaugePlacement(SceneModel* scene) : m_scene(scene)
 {
@@ -274,7 +306,7 @@ SceneWorkpiece SceneEndGaugePlacement::gaugeSource() const
   source.workpieceId = GaugeKey;
   source.modelSha256 = m_datums.revision;
   source.modelPath = SceneWorkpiece::endGaugeCadPath();
-  source.placementRecord = m_record;
+  source.placementRecord = m_scene->section("endGauge").value("placement").toObject();
   return source;
 }
 
@@ -282,27 +314,9 @@ QJsonObject SceneWorkpiece::nextPlacementRecord(const QJsonObject& observations,
 {
   const int previous = placementRecord.value("revision").toInt();
   const int revision = previous == std::numeric_limits<int>::max() ? 0 : previous + 1;
-  QJsonObject record{{"revision", revision}, {"model", external() ? observations.value("model").toString() : QStringLiteral("EG22")},
-                     {"modelFile", external() ? encodeSettingsPath(modelPath) : QStringLiteral("EG22.brep")},
-                     {"modelSha256", modelSha256}, {"datumCorrespondence", "Native XYZ"},
-                     {"state", precise ? "precise" : "rough"}, {"roughFile", encodeSettingsPath(roughFile)}, {"observations", observations},
-                     {"legacyMountings", placementRecord.value("modelSha256") == modelSha256 ? placementRecord.value("legacyMountings").toArray() : QJsonArray{}}};
-  if (!external() && !precise && observations.value("version") == 1) {
-    QFile file(resolveSettingsPath(roughFile));
-    if (file.open(QIODevice::ReadOnly)) {
-      const auto bytes = file.readAll();
-      if (file.error() == QFileDevice::NoError && QJsonDocument::fromJson(bytes).object() == observations) {
-        const auto lf = QByteArray(bytes).replace("\r\n", "\n");
-        auto aliases = record.value("legacyMountings").toArray();
-        for (const auto& text : {lf, QByteArray(lf).replace("\n", "\r\n")}) {
-          const QString hash = QString::fromLatin1(QCryptographicHash::hash(text, QCryptographicHash::Sha256).toHex());
-          if (!aliases.contains(hash)) aliases.append(hash);
-        }
-        record.insert("legacyMountings", aliases);
-      }
-    }
-  }
-  if (precise) record.insert("roughInput", placementRecord.value(placementRecord.contains("roughInput") ? "roughInput" : "observations"));
+  QJsonObject record{{"revision", revision}, {"state", precise ? "precise" : "rough"},
+                     {"roughInput", precise ? roughInput() : QJsonObject{{"file", encodeSettingsPath(roughFile)}, {"observations", observations}}}};
+  if (precise) record.insert("scanEvidence", observations);
   return record;
 }
 
@@ -312,30 +326,18 @@ std::variant<SceneEndGaugePlacement::Candidate, QString> SceneEndGaugePlacement:
   const auto& cad = external ? source.imported.datums : m_datums;
   if (!cad.error.isEmpty()) return cad.error;
   if (cad.revision.isEmpty()) return tr("Waiting for workpiece CAD.");
-  if (record.value("revision").toInt() < 1 || record.value("modelSha256") != cad.revision
-      || record.value("datumCorrespondence") != "Native XYZ")
-    return tr("The placement revision or its native CAD association is invalid.");
-  if (!record.value("roughFile").isString() || !record.value("legacyMountings").isArray())
-    return tr("Missing observation provenance.");
+  if (record.value("revision").toInt() < 1 || source.modelSha256 != cad.revision)
+    return tr("The placement revision or native CAD association is invalid.");
   const bool precise = record.value("state") == "precise";
-  if (precise && !record.value("roughInput").isObject()) return tr("Missing original rough observations.");
-  if (!precise && record.value("state") != "rough") return tr("Invalid active placement state.");
-  const auto input = record.value("observations").toObject();
-  const auto inputs = input.value("inputs").toObject();
-  if (precise && inputs.contains("mounting") && (inputs.value("placement_revision").toInt() < 1
-      || inputs.value("placement_revision").toInt() != record.value("revision").toInt() - 1
-      || inputs.value("workpiece_model") != record.value("model")))
-    return tr("The sampled model or previous placement revision disagrees with the precise record.");
-  if (external) {
-    if (input.value("version") != 2 || record.value("model") != input.value("model")
-        || (precise && inputs.value("step_file_sha256") != source.imported.fileSha256)
-        || resolveSettingsPath(record.value("modelFile").toString()) != source.modelPath)
-      return tr("Invalid external STEP or observation association.");
-  } else if (record.value("model") != "EG22" || record.value("modelFile") != "EG22.brep"
-             || input.value("model") != (input.value("version") == 1 ? "GE-22" : "EG22"))
-    return tr("Expected EG22 observations and its built-in CAD.");
+  const auto rough = record.value("roughInput").toObject().value("observations").toObject();
+  const auto input = precise ? record.value("scanEvidence").toObject() : rough;
   if (input.contains("workpieceId") && input.value("workpieceId") != source.workpieceId)
     return tr("Observations belong to another workpiece.");
+  if (external ? input.value("version") != 2 || input.value("model") != rough.value("model")
+               : input.value("model") != (input.value("version") == 1 ? "GE-22" : "EG22"))
+    return tr("Observation model differs from its placement.");
+  if (precise && external && input.value("inputs").toObject().value("step_file_sha256") != source.imported.fileSha256)
+    return tr("The STEP bytes differ from the measured placement.");
   const auto decoded = decodeObservations(input, precise, cad.revision);
   if (const auto* error = std::get_if<QString>(&decoded)) return *error;
   const auto& observations = std::get<EndGaugeObservations>(decoded);
@@ -348,22 +350,15 @@ std::variant<SceneEndGaugePlacement::Candidate, QString> SceneEndGaugePlacement:
   gauge.workpieceInBase = *fit.workpieceInBase;
   gauge.observationsSha256 = inputDigest(input);
   gauge.source = input.value("source").toString();
-  gauge.modelSha256 = record.value("modelSha256").toString();
+  gauge.modelSha256 = cad.revision;
   gauge.placementRevision = record.value("revision").toInt();
   gauge.refined = precise;
-  gauge.roughMountingDigests.clear();
-  for (const auto& value : record.value("legacyMountings").toArray()) {
-    const auto hash = value.toString().toLatin1();
-    if (hash.size() != 64 || QByteArray::fromHex(hash).toHex() != hash) return tr("Invalid legacy mounting digest.");
-    gauge.roughMountingDigests.append(value.toString());
-  }
   if (record.contains("workpieceInBase")) {
     const auto saved = readFrame(record.value("workpieceInBase"));
     if (!saved || (*saved - gauge.workpieceInBase).cwiseAbs().maxCoeff() > GeomConst::Eps)
       return tr("Saved workpiece transform disagrees with its observations.");
   } else {
     record.insert("workpieceInBase", frameRows(gauge.workpieceInBase));
-    record.insert("fitDiagnostic", fit.diagnostic);
   }
   gauge.placementRecord = std::move(record);
   candidate.radiusMm = observations.physicalBallRadiusMm;
@@ -377,6 +372,7 @@ std::variant<SceneEndGaugePlacement::Candidate, QString> SceneEndGaugePlacement:
 
 QString SceneEndGaugePlacement::publish(const Candidate& candidate, bool save, quint32 target)
 {
+  if (m_scene->ownsInput(target)) return tr("The current robot attempt owns this placement.");
   const auto& mount = candidate.mount;
   const auto& key = mount.workpieceId;
   if (fileDigest(mount.modelPath) != (mount.external() ? mount.imported.fileSha256 : mount.modelSha256))
@@ -386,21 +382,32 @@ QString SceneEndGaugePlacement::publish(const Candidate& candidate, bool save, q
   if (target && (!prior || prior->workpieceId != key)) return tr("The placement target was removed.");
   const bool moved = !prior || prior->placementRevision != mount.placementRevision
       || prior->observationsSha256 != mount.observationsSha256 || prior->refined != mount.refined
-      || prior->modelPath != mount.modelPath || (mount.external() && !prior->imported.source);
+      || prior->modelSha256 != mount.modelSha256 || prior->modelPath != mount.modelPath || (mount.external() && !prior->imported.source);
   const bool update = moved || prior->placementRecord != mount.placementRecord;
   auto error = update ? m_scene->stagePlacement(target, mount, false) : m_scene->restorePlacementDrawing(key);
-  if (error.isEmpty()) error = replaceRecord(key, save ? candidate.previous : mount.placementRecord, mount.placementRecord);
+  if (save && error.isEmpty()) {
+    const auto section = mount.sectionName();
+    const auto previous = m_scene->section(section);
+    if ((!previous.isEmpty() && previous.value("id") != key) || previous.value("placement").toObject() != candidate.previous)
+      error = tr("The physical placement changed before Apply.");
+    else {
+      const auto retained = previous.value("cad").toObject().value("modelSha256") == mount.modelSha256
+          ? previous.value("planar") : QJsonValue(QJsonValue::Null);
+      const QJsonObject cad{{"file", encodeSettingsPath(mount.modelPath)}, {"modelSha256", mount.modelSha256},
+                            {"fileSha256", mount.external() ? mount.imported.fileSha256 : mount.modelSha256}};
+      const QJsonObject owner{{"id", key}, {"model", mount.modelName()}, {"placement", mount.placementRecord},
+                              {"cad", cad}, {"planar", retained.isUndefined() ? QJsonValue(QJsonValue::Null) : retained}};
+      error = m_scene->commitSections({{section, owner}});
+    }
+  }
   if (!error.isEmpty()) {
     const auto restore = m_scene->restorePlacementDrawing(key);
     return restore.isEmpty() ? error : error + QLatin1Char('\n') + restore;
   }
-  if (!mount.external()) {
-    m_record = mount.placementRecord;
-    m_gaugeError.clear();
-  }
+  if (!mount.external()) m_gaugeError.clear();
   if (!update) return {};
   const auto* accepted = m_scene->acceptStagedPlacement(key);
-  if (moved && target) m_scene->removeObjects(m_scene->refinePathIds({}, target));
+  if (moved && target) m_scene->removePlacementPaths(target);
   if (!mount.external()) {
     m_endGaugeId = accepted->objectId();
     if (moved) emit invalidated();
@@ -414,41 +421,29 @@ QString SceneEndGaugePlacement::reload()
   return m_gaugeError;
 }
 
+QString SceneEndGaugePlacement::changedCad(const QString& section)
+{
+  auto owner = m_scene->section(section);
+  owner.insert("planar", QJsonValue::Null);
+  const auto error = m_scene->commitSections({{section, owner}});
+  const auto reason = tr("The imported CAD revision changed. Locate it again and assign the three faces.");
+  return error.isEmpty() ? reason : reason + " " + error;
+}
+
 QString SceneEndGaugePlacement::restore()
 {
   if (m_datums.revision.isEmpty()) m_datums = m_scene->nativeXyzDatums(SceneWorkpiece::endGaugeCadPath());
   if (!m_datums.error.isEmpty()) return m_datums.error;
   if (m_datums.revision.isEmpty()) return tr("Waiting for EG22 CAD.");
-  const auto [store, error] = readStore();
-  if (!error.isEmpty()) return error;
-  auto record = store.value("placements").toObject().value(GaugeKey).toObject();
-  const bool migrate = record.isEmpty();
-  if (migrate) {
-    if (!m_record.isEmpty()) return tr("The active EG22 record was removed on disk.");
-    const auto [input, reason] = readObjectFile(RoughPath);
-    if (!reason.isEmpty()) return reason;
-    record = gaugeSource().nextPlacementRecord(input, RoughPath, false);
-    // Old Refine Jobs may identify the prior mounting by either newline convention.
-    const auto [history, historicalError] = readObjectFile(PreciseGaugePath);
-    if (historicalError.isEmpty() && history.value("workpieceId").toString(GaugeKey) == GaugeKey
-        && history.value("inputs").toObject().value("model_sha256") == m_datums.revision) {
-      auto aliases = record.value("legacyMountings").toArray();
-      for (const auto& hash : history.value("rough_mounting_sha256").toArray())
-        if (!aliases.contains(hash)) aliases.append(hash);
-      record.insert("legacyMountings", aliases);
-    }
-  } else {
-    if (!record.contains("workpieceInBase")) return tr("Missing accepted EG22 transform.");
-    if (record.value("modelSha256") != m_datums.revision) {
-      // Keep the disk revision for an explicit Locate against the replacement CAD.
-      m_record = record;
-      return tr("EG22 CAD has changed. Locate it again and reassign the saved faces.");
-    }
-    if (record == m_record && mount(m_endGaugeId)) return m_scene->workpieceRevisionError(m_endGaugeId, m_datums.revision);
-  }
+  const auto owner = m_scene->section("endGauge");
+  const auto record = owner.value("placement").toObject();
+  if (record.isEmpty()) return {};
+  if (owner.value("cad").toObject().value("modelSha256") != m_datums.revision)
+    return changedCad("endGauge");
+  if (mount(m_endGaugeId)) return m_scene->workpieceRevisionError(m_endGaugeId, m_datums.revision);
   const auto result = locate(record, gaugeSource());
   if (const auto* reason = std::get_if<QString>(&result)) return *reason;
-  return publish(std::get<Candidate>(result), migrate, m_endGaugeId);
+  return publish(std::get<Candidate>(result), false, m_endGaugeId);
 }
 
 ThreePlaneFit SceneEndGaugePlacement::fitPlacement(const SceneWorkpiece& target, const EndGaugeObservations& observations) const
@@ -461,11 +456,8 @@ StatusMessage SceneEndGaugePlacement::recordStatus(quint32 target) const
   if (target == m_endGaugeId && !m_gaugeError.isEmpty()) return {m_gaugeError, Status::Error};
   const auto* mounted = mount(target);
   if (!mounted || mounted->placementRevision < 1) return {tr("The workpiece has no accepted placement."), Status::Guidance};
-  if (mounted->external() && !mounted->imported.source) return {tr("The placed STEP solid is unavailable."), Status::Error};
-  const auto [store, error] = readStore();
-  if (!error.isEmpty()) return {error, Status::Error};
-  if (store.value("placements").toObject().value(mounted->workpieceId).toObject() != mounted->placementRecord)
-    return {tr("The workpiece placement changed on disk. Reload its accepted placement."), Status::Error};
+  if (mounted->external() && !mounted->imported.source)
+    return {tr("STEP unavailable: %1. %2").arg(mounted->modelPath, mounted->imported.datums.error), Status::Error};
   return {};
 }
 
@@ -476,11 +468,13 @@ QVariantMap SceneEndGaugePlacement::preview(const QUrl& url)
   if (!m_external) {
     draft.source = gaugeSource();
     draft.target = m_endGaugeId;
-    draft.roughFile = resolveSettingsPath(m_record.value("roughFile").toString(RoughPath));
-    draft.observations = m_record.value(m_record.contains("roughInput") ? "roughInput" : "observations").toObject();
+    const auto owner = m_scene->section("endGauge");
+    const auto input = owner.contains("placement") ? draft.source.roughInput() : owner.value("firstUse").toObject();
+    draft.roughFile = resolveSettingsPath(input.value("file").toString());
+    draft.observations = input.value("observations").toObject();
   }
-  if (!url.isEmpty() || (!m_external && draft.observations.isEmpty())) {
-    if (!url.isEmpty()) draft.roughFile = resolveSettingsPath(url.toLocalFile());
+  if (!url.isEmpty()) {
+    draft.roughFile = resolveSettingsPath(url.toLocalFile());
     auto [input, error] = readObjectFile(draft.roughFile);
     draft.observations = std::move(input);
     draft.inputError = draft.observations.isEmpty() && error.isEmpty() ? tr("The measurements document is empty.") : error;
@@ -490,6 +484,7 @@ QVariantMap SceneEndGaugePlacement::preview(const QUrl& url)
 
 QVariantMap SceneEndGaugePlacement::stagePreview(const RoughDraft& draft)
 {
+  if (m_scene->ownsInput(draft.target)) return {{"error", tr("The current robot attempt owns this placement.")}};
   m_draft.reset();
   const auto& source = draft.source;
   const auto& prior = source.placementRecord;
@@ -508,12 +503,11 @@ QVariantMap SceneEndGaugePlacement::stagePreview(const RoughDraft& draft)
                               : tr("EG22 CAD is unavailable or has changed.");
   }
   if (error.isEmpty() && !cad.revision.isEmpty() && !draft.observations.isEmpty()) {
-    const bool same = prior.value("state") == "rough" && prior.value("modelSha256") == cad.revision
-        && prior.value("observations") == draft.observations
-        && (!source.external() || resolveSettingsPath(prior.value("modelFile").toString()) == source.modelPath);
+    const auto currentCad = m_scene->section(source.sectionName()).value("cad").toObject();
+    const bool same = prior.value("state") == "rough" && currentCad.value("modelSha256") == cad.revision
+        && source.roughInput().value("observations") == draft.observations
+        && resolveSettingsPath(source.roughInput().value("file").toString()) == draft.roughFile;
     auto record = same ? prior : source.nextPlacementRecord(draft.observations, draft.roughFile, false);
-    if (same && resolveSettingsPath(prior.value("roughFile").toString()) != draft.roughFile)
-      record.insert("roughFile", encodeSettingsPath(draft.roughFile));
     auto result = locate(record, source);
     if (const auto* reason = std::get_if<QString>(&result)) error = *reason;
     else {
@@ -544,12 +538,16 @@ QVariantMap SceneEndGaugePlacement::openWorkpiece(quint32 target)
   cancel();
   auto& draft = m_external.emplace();
   const auto* object = m_scene->findObject(target);
+  if (!object || object->kind() != SceneObject::Workpiece) {
+    for (const auto* placed : m_scene->objectList())
+      if (placed->kind() == SceneObject::Workpiece) { object = placed; break; }
+  }
   if (object && object->kind() == SceneObject::Workpiece) {
-    draft.target = target;
+    draft.target = object->objectId();
     draft.source = *object->workpiece();
-    const auto& record = draft.source.placementRecord;
-    draft.roughFile = resolveSettingsPath(record.value("roughFile").toString());
-    draft.observations = record.value(record.contains("roughInput") ? "roughInput" : "observations").toObject();
+    const auto input = draft.source.roughInput();
+    draft.roughFile = resolveSettingsPath(input.value("file").toString());
+    draft.observations = input.value("observations").toObject();
   } else {
     draft.source.workpieceId = QUuid::createUuid().toString(QUuid::WithoutBraces);
   }
@@ -569,27 +567,21 @@ QVariantMap SceneEndGaugePlacement::selectWorkpieceCad(const QUrl& url)
   return stagePreview(draft);
 }
 
-QString SceneEndGaugePlacement::removeExternal(const SceneWorkpiece& mount)
-{
-  return replaceRecord(mount.workpieceId, mount.placementRecord, {});
-}
-
 void SceneEndGaugePlacement::restoreExternal()
 {
-  const auto [store, error] = readStore();
-  if (!error.isEmpty()) return; // Gauge restoration reports errors in the same store.
-  const auto records = store.value("placements").toObject();
-  for (auto it = records.begin(); it != records.end(); ++it) {
-    if (QUuid(it.key()).isNull()) continue;
-    SceneWorkpiece source;
-    source.workpieceId = it.key();
-    source.placementRecord = it.value().toObject();
-    source.modelPath = resolveSettingsPath(source.placementRecord.value("modelFile").toString());
-    const bool valid = stepPath(source.modelPath) && source.placementRecord.contains("workpieceInBase");
-    source.imported.datums.error = valid ? tr("Loading STEP…") : tr("Invalid saved STEP placement.");
-    auto* object = m_scene->addUnavailableWorkpiece(source);
-    if (object && valid) m_restoring.insert(m_scene->requestStep(source.modelPath), object->objectId());
-  }
+  const auto owner = m_scene->section("workpiece");
+  if (owner.isEmpty()) return;
+  SceneWorkpiece source;
+  source.workpieceId = owner.value("id").toString();
+  source.placementRecord = owner.value("placement").toObject();
+  const auto cad = owner.value("cad").toObject();
+  source.modelPath = resolveSettingsPath(cad.value("file").toString());
+  source.modelSha256 = cad.value("modelSha256").toString();
+  source.refined = source.placementRecord.value("state") == "precise";
+  source.placementRevision = source.placementRecord.value("revision").toInt();
+  source.imported.datums.error = tr("Loading STEP: %1").arg(source.modelPath);
+  auto* object = m_scene->addUnavailableWorkpiece(source);
+  if (object) m_restoring = {m_scene->requestStep(source.modelPath), object->objectId()};
 }
 
 void SceneEndGaugePlacement::finishRestore(quint32 target, const RoboCrap3D::StepImport& imported)
@@ -599,14 +591,21 @@ void SceneEndGaugePlacement::finishRestore(quint32 target, const RoboCrap3D::Ste
   auto source = *object->workpiece();
   source.imported = imported;
   QString error = imported.datums.error;
-  if (error.isEmpty() && source.placementRecord.value("modelSha256") != imported.datums.revision)
-    error = tr("The STEP revision changed. Select the CAD file in Locate Workpiece to reimport.");
+  const auto savedBytes = m_scene->section("workpiece").value("cad").toObject().value("fileSha256");
+  if (error.isEmpty() && (source.modelSha256 != imported.datums.revision
+                          || (!savedBytes.isNull() && savedBytes.toString() != imported.fileSha256)))
+    error = fileDigest(source.modelPath) == imported.fileSha256 ? changedCad(source.sectionName())
+        : tr("STEP changed during import. Select it again in Locate Workpiece.");
   if (error.isEmpty()) {
     auto result = locate(source.placementRecord, source);
     if (const auto* reason = std::get_if<QString>(&result)) error = *reason;
     else error = publish(std::get<Candidate>(result), false, target);
   }
-  if (!error.isEmpty()) object->setWorkpieceError(error);
+  if (!error.isEmpty()) {
+    const auto reason = tr("%1: %2").arg(source.modelPath, error);
+    object->setWorkpieceError(reason);
+    emit restoreFailed(reason);
+  }
   if (m_external && m_external->target == target && !m_external->request
       && m_external->source.modelPath == source.modelPath && !m_external->source.imported.source) {
     m_external->source = *object->workpiece();
@@ -616,7 +615,9 @@ void SceneEndGaugePlacement::finishRestore(quint32 target, const RoboCrap3D::Ste
 
 void SceneEndGaugePlacement::onStepLoaded(quint64 request, const RoboCrap3D::StepImport& imported)
 {
-  if (const auto target = m_restoring.take(request)) {
+  if (request && request == m_restoring.first) {
+    const auto target = m_restoring.second;
+    m_restoring = {};
     finishRestore(target, imported);
     return;
   }
@@ -631,7 +632,9 @@ QString SceneEndGaugePlacement::apply()
 {
   if (!m_draft) return tr("Select valid measurements and CAD before applying.");
   const auto candidate = *m_draft; // Publishing can change the selection and close this editor.
-  const auto error = publish(candidate, true, m_external ? m_external->target : m_endGaugeId);
+  const auto target = m_external ? m_external->target : m_endGaugeId;
+  if (m_scene->ownsInput(target)) return tr("The current robot attempt owns this placement.");
+  const auto error = publish(candidate, true, target);
   if (error.isEmpty()) m_draft.reset();
   else if (const auto restore = m_scene->restorePlacementDrawing(candidate.mount.workpieceId); !restore.isEmpty()) {
     if (!m_external) m_gaugeError = restore;
@@ -657,12 +660,12 @@ QString SceneEndGaugePlacement::commit(quint32 target, const QJsonObject& docume
   const auto mounting = inputs.value("mounting").toObject();
   const auto* mounted = mount(target);
   if (!mounted || mounted->workpieceId != document.value("workpieceId").toString()
-      || mounted->placementRecord.value("model") != document.value("model")
+      || mounted->modelName() != document.value("model")
       || mounted->placementRevision != inputs.value("placement_revision").toInt()
       || mounted->observationsSha256 != mounting.value("observations_sha256").toString()
       || frameRows(mounted->workpieceInBase) != mounting.value("workpiece_in_base").toArray())
     return tr("The sampled workpiece placement changed.");
-  const auto next = mounted->nextPlacementRecord(document, mounted->placementRecord.value("roughFile").toString(), true);
+  const auto next = mounted->nextPlacementRecord(document, mounted->roughInput().value("file").toString(), true);
   const auto result = locate(next, *mounted);
   if (const auto* reason = std::get_if<QString>(&result)) return *reason;
   if (const auto error = calibration.savedPrimaryError(inputs.value("measuring_setup").toObject().value("primary").toObject());

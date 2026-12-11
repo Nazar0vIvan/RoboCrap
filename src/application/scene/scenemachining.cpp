@@ -1,5 +1,6 @@
 #include "scenemachining.h"
 #include "sceneendgaugeplacement.h"
+#include "workspacecontroller.h"
 
 #include <utility>
 #include <QDebug>
@@ -7,6 +8,7 @@
 #include <QSet>
 #include <algorithm>
 #include <chrono>
+#include <exception>
 
 SceneMachiningSettings SceneMachiningSettings::fromMotion(const ChamferMotion& motion)
 {
@@ -95,8 +97,9 @@ SceneMachining::SceneMachining(SceneModel* scene, SceneEndEffectors* effectors, 
   connect(playback, &ScenePlayback::robotAvailabilityChanged, this, &SceneMachining::refreshCompatibility);
 }
 
-void SceneMachining::attachPlacement(const SceneEndGaugePlacement& placement)
+void SceneMachining::attachPlacement(const SceneEndGaugePlacement& placement, WorkspaceController* workspace)
 {
+  m_workspace = workspace;
   m_placement = &placement;
   connect(&placement, &SceneEndGaugePlacement::invalidated, this, &SceneMachining::refreshCompatibility);
 }
@@ -118,8 +121,6 @@ void SceneMachining::setInput(quint32 id, std::shared_ptr<const RoboCrap3D::Draw
   const auto* saved = machiningPath(id);
   if (saved) edge = saved->data().cadEdge;
   if (id == m_inputId && (saved || edge == m_edge)) return;
-  if (m_calculation.valid() && m_calculationError.isEmpty())
-    m_calculationError = tr("The selected machining input changed during Generate. Generate again.");
   closeEditor();
   m_inputId = id;
   m_edge = std::move(edge);
@@ -180,7 +181,7 @@ QString SceneMachining::admitStraightEdge()
 
 bool SceneMachining::openEditor()
 {
-  if (m_calculating) return false;
+  if (calculating()) return false;
   if (m_originalSettings) return true;
   if (!m_inputId && !m_edge) return false;
   m_draftSourceError = m_edge ? admitStraightEdge() : QString{};
@@ -197,8 +198,6 @@ bool SceneMachining::openEditor()
 void SceneMachining::closeEditor()
 {
   if (!m_originalSettings) return;
-  if (m_calculation.valid() && m_calculationError.isEmpty())
-    m_calculationError = tr("The machining editor closed during Generate. Generate again.");
   if (m_admitted) {
     m_admitted.reset();
     if (auto* viewport = m_scene->viewport()) viewport->setChamferPreview({});
@@ -242,7 +241,8 @@ std::optional<ChamferPathParameters> SceneMachining::sourceParameters() const
 
 StatusMessage SceneMachining::availabilityStatus() const
 {
-  if (m_calculating) return {tr("Calculating trajectory…")};
+  if (m_scene->ownedPath()) return {tr("The current robot attempt owns the job."), Status::Guidance};
+  if (calculating()) return {tr("Calculating trajectory…")};
   if (m_playback->active()) return {tr("Stop Dry Run before generating a trajectory."), Status::Guidance};
   if (!m_playback->robotModel() || !m_playback->robotAvailable()) return {tr("Robot preview is not ready."), Status::Error};
   if (!m_effectors->spindleTcpFrame()) return {tr("Apply the spindle TCP first."), Status::Guidance};
@@ -295,7 +295,7 @@ void SceneMachining::synchronizeStraightPreview()
 
 void SceneMachining::generate()
 {
-  if (m_calculating) return;
+  if (calculating()) return;
   const QString reason = unavailableReason();
   if (!reason.isEmpty()) { setError(reason); return; }
   auto source = sourceParameters();
@@ -329,20 +329,19 @@ void SceneMachining::generate()
   }
   robot.timing = *timing;
   m_calculationInputId = m_inputId;
+  m_submittedAction = m_workspace->selectionAction();
   m_calculationEdge = m_edge;
   m_calculationRevision = m_revision;
   m_calculationError.clear();
   setError({});
   // The worker owns numerical copies only; its result returns through the future.
-  m_calculation = std::async(std::launch::async, &ChamferMotion::create, *path.path, std::move(robot));
-  setCalculating(true);
+  try {
+    m_calculation = std::async(std::launch::async, &ChamferMotion::create, *path.path, std::move(robot));
+  } catch (const std::exception& failure) {
+    setError(tr("Cannot start Generate: %1").arg(QString::fromLocal8Bit(failure.what())));
+    return;
+  }
   m_calculationTimer.start();
-}
-
-void SceneMachining::setCalculating(bool calculating)
-{
-  if (m_calculating == calculating) return;
-  m_calculating = calculating;
   emit calculatingChanged();
   emit availabilityChanged();
 }
@@ -351,54 +350,48 @@ void SceneMachining::finishCalculation()
 {
   if (!m_calculation.valid()) return;
   if (m_calculation.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
+  ChamferMotionResult result;
+  try {
+    result = m_calculation.get();
+  } catch (const std::exception& failure) {
+    result.error = QString::fromLocal8Bit(failure.what());
+  }
+  setError(acceptCalculation(std::move(result)));
+  m_calculationEdge.reset();
   m_calculationTimer.stop();
-  auto result = m_calculation.get();
+  updateSourceWatches();
+  emit calculatingChanged();
+  emit availabilityChanged();
+}
+
+QString SceneMachining::acceptCalculation(ChamferMotionResult result)
+{
   if (result.motion)
     qInfo().noquote() << QStringLiteral("Chamfer preparation: %1 points, %2 s movement")
                              .arg(result.motion->points().size()).arg(result.motion->duration(), 0, 'g', 12);
   else
     qInfo().noquote() << "Chamfer preparation failed:" << result.error;
-  if (const auto error = calculationError(); !error.isEmpty()) {
-    setError(error);
-    setCalculating(false);
-    return;
-  }
-  if (!result.motion) {
-    setError(result.error);
-    setCalculating(false);
-    return;
-  }
-  const auto binding = std::exchange(m_calculationEdge, {});
-  const auto* previous = m_scene->findObject(m_calculationInputId ? m_calculationInputId : binding->target);
-  const auto* saved = qobject_cast<const SceneMachiningPath*>(previous->geometry());
-  const quint32 replaceId = saved ? previous->objectId() : 0;
-  const quint32 sourceId = binding ? 0 : saved ? saved->sourceEdgeId() : previous->objectId();
-  const QString name = saved ? previous->name() : QString{};
-  const bool visible = previous->visible();
+  if (const auto error = calculationError(); !error.isEmpty()) return error;
+  if (!result.motion) return result.error;
+  const auto* previous = m_scene->findObject(m_pathId);
+  const auto* submitted = machiningPath(m_calculationInputId);
+  const quint32 sourceId = m_calculationEdge ? 0 : submitted ? submitted->sourceEdgeId() : m_calculationInputId;
   SceneMachiningData data{std::make_shared<const ChamferMotion>(std::move(*result.motion)), sourceId, m_calculationRevision,
-                          binding, std::move(m_calculationPlacement)};
-  auto* inserted = m_scene->addMachiningPath(std::move(data), name);
-  if (!inserted) {
-    setError(tr("Cannot insert trajectory: scene IDs or drawing installation failed."));
-    setCalculating(false);
-    return;
-  }
+                          m_calculationEdge, std::move(m_calculationPlacement)};
+  auto* inserted = m_scene->addMachiningPath(std::move(data), previous ? previous->name() : QString{});
+  if (!inserted) return tr("Cannot insert trajectory: scene IDs or drawing installation failed.");
   const quint32 id = inserted->objectId();
   if (const auto* path = machiningPath(id); !path->compatible()) {
     const auto error = path->incompatibility();
     m_scene->removeObjects({id});
-    setError(error);
-    setCalculating(false);
-    return;
+    return error;
   }
-  if (replaceId) {
-    m_scene->setObjectVisible(inserted, visible);
-    m_scene->removeObjects({replaceId});
-  }
-  setInputId(id);
-  setError({});
+  const auto replaced = std::exchange(m_pathId, id);
+  if (previous && !previous->visible()) m_scene->setObjectVisible(inserted, false);
+  m_scene->removeObjects({replaced});
+  m_workspace->selectGenerated(id, m_submittedAction);
   emit generated(id);
-  setCalculating(false);
+  return {};
 }
 
 void SceneMachining::applyRobotModel()
@@ -424,7 +417,7 @@ void SceneMachining::refreshCompatibility()
   updateSourceWatches();
   if (m_calculation.valid() && m_calculationError.isEmpty()) m_calculationError = calculationError();
   if (m_admitted) m_draftSourceError = straightSourceError(*m_edge, {});
-  for (auto* object : m_scene->objectList()) updateCompatibility(object);
+  if (auto* path = m_scene->findObject(m_pathId)) updateCompatibility(path);
   emit availabilityChanged();
 }
 
@@ -432,11 +425,8 @@ void SceneMachining::updateSourceWatches()
 {
   QSet<QString> files;
   if (m_edge) files.insert(m_edge->path);
-  for (const auto* object : m_scene->objectList()) {
-    const auto* path = qobject_cast<const SceneMachiningPath*>(object->geometry());
-    if (path && path->data().cadEdge) files.insert(path->data().cadEdge->path);
-  }
-  if (!files.isEmpty()) files.insert(SceneEndGaugePlacement::StorePath);
+  if (calculating() && m_calculationEdge) files.insert(m_calculationEdge->path);
+  if (const auto* path = machiningPath(m_pathId); path && path->data().cadEdge) files.insert(path->data().cadEdge->path);
   QSet<QString> wanted;
   for (const auto& file : files) {
     const QFileInfo info(file);
@@ -458,19 +448,22 @@ QString SceneMachining::straightSourceError(const RoboCrap3D::DrawingEdge& edge,
   if (mount->workpieceInBase != edge.modelInBase || (!placement.isEmpty() && mount->placementRecord != placement))
     return tr("The workpiece placement changed. Reopen Generate Path.");
   const auto watched = m_sourceWatches.files();
-  if (!watched.contains(edge.path) || !watched.contains(SceneEndGaugePlacement::StorePath))
-    return tr("Cannot monitor the workpiece CAD or its accepted placement.");
+  if (!watched.contains(edge.path))
+    return tr("Cannot monitor the workpiece CAD.");
   return {};
 }
 
 QString SceneMachining::calculationError() const
 {
   if (!m_calculationError.isEmpty()) return m_calculationError;
-  if (m_inputId != m_calculationInputId || m_edge != m_calculationEdge)
-    return tr("The selected machining input changed during Generate. Generate again.");
   if (m_revision != m_calculationRevision || !m_playback->robotAvailable())
     return tr("The robot model, TCP or preview readiness changed. Generate again.");
-  if (!sourceParameters()) return tr("The machining source is unavailable. Generate again.");
+  const auto* source = m_scene->findObject(m_calculationInputId);
+  if (m_calculationInputId && !source) return tr("The submitted machining source was removed.");
+  if (source && source->edge()) {
+    for (const auto id : source->edge()->sources)
+      if (!m_scene->findObject(id)) return tr("An intersection source was removed.");
+  }
   if (m_calculationEdge) return straightSourceError(*m_calculationEdge, m_calculationPlacement);
   return {};
 }
@@ -506,6 +499,7 @@ void SceneMachining::onObjectAdded(SceneObject* object)
 
 void SceneMachining::onObjectRemoved(quint32 id)
 {
+  if (m_pathId == id) m_pathId = 0;
   if (m_inputId == id) setInputId(0);
   refreshCompatibility();
 }

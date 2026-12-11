@@ -344,8 +344,7 @@ void OccViewport::setFacePickShape(const Handle(AIS_Shape)& shape)
 
 ViewportOperationResult OccViewport::displaySelection()
 {
-  const DrawingFaceSelection noFace;
-  const auto& face = m_document.selectedContacts ? noFace : m_document.face;
+  const auto& face = m_document.face;
   const bool active = face.target && (face.picking || m_document.selected == QList<quint32>{face.target});
   const auto& preview = m_document.chamfer;
   const auto* edge = face.picking ? nullptr : (preview.edge ? preview.edge : m_document.edge).get();
@@ -406,10 +405,6 @@ ViewportOperationResult OccViewport::displaySelection()
   }
   const bool drawGrid = !edge && !shape.IsNull() && load == face.source && model->path == face.path
                         && (axis || face.showAllPoints);
-  if (!parts.empty() && m_document.selectedContacts && !m_document.selectedContacts->markers.isEmpty()) {
-    const auto* workpiece = m_document.workpieceModel(m_document.selected.front());
-    if (workpiece) return m_application.setDraftAxis({}, &*m_document.selectedContacts, workpiece->modelInBase);
-  }
   if (edge && preview.edge && !shape.IsNull()) {
     DrawingDiagnostics arrows;
     arrows.normalLines = preview.travel.arrowLines();
@@ -508,7 +503,7 @@ void OccViewport::clearHover()
 
 void OccViewport::setPickModifiers(Qt::KeyboardModifiers modifiers)
 {
-  m_scene.setEdgePicking(!modifiers.testFlag(Qt::ControlModifier) && !m_document.pickingWorkpiece
+  m_scene.setEdgePicking(!modifiers.testFlag(Qt::ControlModifier)
                          && !m_document.face.target, m_facePickShape);
 }
 
