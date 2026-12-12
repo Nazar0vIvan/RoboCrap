@@ -53,6 +53,7 @@ private:
 	bool isSocketReady() const;
 	bool canRecord() const;
 	bool canSave() const;
+	void finishStream();
 	void publishControlState();
 	void appendLogSample(const RDTResponse& sample);
 	static LogSaveResult writeLogFile(QVector<RDTResponse> samples, QString filePath);
@@ -79,8 +80,7 @@ private:
 	quint32 m_baseSeq = 0;
 	bool m_needBase = true;
 
-	// Set by the first valid connectDevice and never cleared, so a bound socket always has it.
-	std::optional<SocketEndpoints> m_endpoints;
+	SocketEndpoints m_endpoints; // Peer for requests and sender filtering while bound.
 
 	bool m_logEnabled = false;
 	QVector<RDTResponse> m_log;

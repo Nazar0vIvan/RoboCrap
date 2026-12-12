@@ -1,5 +1,4 @@
 #include "devices/rsi/rsidevice.h"
-#include "../common/socketconfigutils.h"
 #include "devices/recordclock.h"
 
 #include <QAbstractEventDispatcher>
@@ -58,7 +57,6 @@ std::optional<V6d> decodeAxes(const QXmlStreamAttributes& attributes)
 }
 
 // Requires exactly one IPOC, Start (0/1) and Result (LONG) in a well-formed <Rob> document.
-// Only the standalone Probe Check uses the legacy unconnected Ethernet inputs.
 std::optional<RsiDevice::Request> decodeRequest(const QByteArray& datagram, SessionKind kind)
 {
   QXmlStreamReader xml(datagram);
@@ -67,7 +65,6 @@ std::optional<RsiDevice::Request> decodeRequest(const QByteArray& datagram, Sess
   bool hasIpoc = false;
   bool hasStart = false;
   bool hasResult = false;
-  const bool legacy = kind == SessionKind::TestLin;
   bool hasTouchIndex = false;
   bool hasTouch = false;
   bool hasOperation = false;
@@ -92,21 +89,20 @@ std::optional<RsiDevice::Request> decodeRequest(const QByteArray& datagram, Sess
       hasResult = true;
     } else if (xml.name() == QLatin1String("TouchIndex")) {
       const QString text = xml.readElementText().trimmed();
-      bool ok = legacy && text == QLatin1String("not linked:3");
-      if (!legacy && isDigits(text)) request.touchIndex = text.toLongLong(&ok);
+      bool ok = false;
+      if (isDigits(text)) request.touchIndex = text.toLongLong(&ok);
       valid = valid && !hasTouchIndex && ok;
       hasTouchIndex = true;
     } else if (xml.name() == QLatin1String("Touch")) {
       const QString text = xml.readElementText().trimmed();
       request.touch = text == QLatin1String("1");
-      valid = valid && !hasTouch && (legacy ? text == QLatin1String("not linked:4") : request.touch || text == QLatin1String("0"));
+      valid = valid && !hasTouch && (request.touch || text == QLatin1String("0"));
       hasTouch = true;
     } else if (xml.name() == QLatin1String("Operation")) {
       const QString text = xml.readElementText().trimmed();
       bool ok = false;
       const int operation = text.toInt(&ok);
-      valid = valid && !hasOperation && (legacy ? text == QLatin1String("not linked:5")
-                                                : ok && operation == static_cast<int>(kind));
+      valid = valid && !hasOperation && ok && operation == static_cast<int>(kind);
       hasOperation = true;
     } else if (xml.name() == QLatin1String("Delay")) {
       if (kind == SessionKind::Chamfer && hasDelay) valid = false;
@@ -124,7 +120,8 @@ std::optional<RsiDevice::Request> decodeRequest(const QByteArray& datagram, Sess
   while (!xml.atEnd()) xml.readNext();
   if (xml.hasError() || !hasIpoc || !hasStart || !hasResult) return std::nullopt;
   const bool indexMatches = kind == SessionKind::Chamfer ? request.touchIndex == 0 : request.touchIndex > 0;
-  request.validSignals = valid && (kind != SessionKind::Chamfer || hasDelay) && (legacy || (hasOperation && hasTouch && hasTouchIndex && indexMatches));
+  request.validSignals = valid && hasOperation && hasTouch && hasTouchIndex && indexMatches
+      && (kind != SessionKind::Chamfer || hasDelay);
   return request;
 }
 
@@ -181,31 +178,22 @@ void RsiDevice::stopDevice()
 // Reached only through AbstractDevice::invoke, which refuses calls while the device is stopped.
 void RsiDevice::connectDevice(const QVariantMap& config)
 {
-  if (!config.isEmpty()) {
-    auto parsed = parseSocketEndpoints(config);
-    if (!parsed) {
-      qInfo().noquote() << "[ERROR]" << objectName() + ":" << "Invalid socket configuration";
-      return;
-    }
-    parsed->peerPort.reset(); // Learned from the controller (m_pp), never configured.
-    m_endpoints = parsed;
-  }
-  if (!m_endpoints) {
-    qInfo().noquote() << "[ERROR]" << objectName() + ":" << "Socket configuration is incomplete";
+  const auto endpoints = parseSocketEndpoints(config);
+  if (!endpoints) {
+    qInfo().noquote() << "[ERROR]" << objectName() + ":" << "Invalid socket configuration";
     return;
   }
-  const SocketEndpoints& endpoints = *m_endpoints;
   if (m_sock->state() != QAbstractSocket::UnconnectedState) disconnectDevice();
-  emit stateReady({{"connectionConfig", connectionConfigMap(endpoints)}});
+  m_peerAddress = endpoints->peerAddress;
   // Allocate before peer traffic can start; emitCapture keeps the capacity.
   m_capture.records.reserve(CaptureRecords);
   m_capture.requestXml.reserve(CaptureXmlBytes);
-  if (!m_sock->bind(endpoints.localAddress, endpoints.localPort)) {
+  if (!m_sock->bind(endpoints->localAddress, endpoints->localPort)) {
     qInfo().noquote() << "[ERROR]" << objectName() + ":" << QString("Bind failed: %1").arg(m_sock->errorString());
     return;
   }
   qInfo().noquote() << "[OK]" << objectName() + ":"
-      << QString("Socket connected: %1:%2").arg(endpoints.localAddress.toString()).arg(endpoints.localPort);
+      << QString("Socket connected: %1:%2").arg(endpoints->localAddress.toString()).arg(endpoints->localPort);
 }
 
 // Callers run while the device is started (stopDevice, connectDevice, invoke), so m_sock exists.
@@ -234,8 +222,8 @@ void RsiDevice::setCorrections(const QVector<QVector<V6d>>& streams, const Probe
   const bool streamZero = streams.size() == 1 && !streams.constFirst().isEmpty();
   const bool valid = job.numbered() && !diagnosticId.isEmpty()
       ? streams.isEmpty() && !profiles.isEmpty() && std::all_of(profiles.cbegin(), profiles.cend(), validInitialProfile)
-      : profiles.isEmpty() && (diagnosticId.isEmpty() ? streams.isEmpty() : streamZero);
-  m_scanAccess = job.kind == SessionKind::TestLin ? ScanAccess::LegacyTest : ScanAccess::Prepared;
+      : profiles.isEmpty() && (diagnosticId.isEmpty() ? streams.isEmpty() : job.kind == SessionKind::Chamfer && streamZero);
+  m_scanAccess = valid ? ScanAccess::Prepared : ScanAccess::Revoked;
   m_chamferPhase = MachiningRunPhase::Approach;
   m_lastRequestNs = -1;
   m_phaseDeadlineNs = -1;
@@ -256,7 +244,6 @@ void RsiDevice::setCorrections(const QVector<QVector<V6d>>& streams, const Probe
   if (valid) {
     qInfo().noquote() << "[INFO]" << objectName() + ": RSI corrections installed:" << diagnosticId;
   } else {
-    m_scanAccess = ScanAccess::Revoked;
     qInfo().noquote() << "[ERROR]" << objectName() + ": Invalid RSI correction payload for job" << diagnosticId;
   }
   publishState();
@@ -284,7 +271,7 @@ void RsiDevice::armMachiningCapture(const ProbeAttempt& attempt)
 
 void RsiDevice::permitMotion(const ProbeAttempt& attempt, bool paused)
 {
-  if (m_scanAccess == ScanAccess::LegacyTest || m_scanAccess == ScanAccess::Revoked) return;
+  if (m_scanAccess == ScanAccess::Revoked) return;
   if (!m_attempt.executionId.isNull() && attempt.executionId != m_attempt.executionId) return;
   const bool invalidChamfer = m_attempt.kind == SessionKind::Chamfer && paused;
   if (invalidChamfer || (m_attempt.kind == SessionKind::Chamfer && m_attempt.executionId.isNull())
@@ -305,7 +292,7 @@ void RsiDevice::permitMotion(const ProbeAttempt& attempt, bool paused)
 
 bool RsiDevice::acceptsSender(const QNetworkDatagram& datagram) const
 {
-  return m_endpoints && datagram.senderAddress() == m_endpoints->peerAddress && datagram.senderPort() > 0
+  return datagram.senderAddress() == m_peerAddress && datagram.senderPort() > 0
       && (m_pp == 0 || datagram.senderPort() == m_pp);
 }
 
@@ -341,8 +328,8 @@ void RsiDevice::onReadyRead()
     newest = request;
     newestRecord = record;
     if (!request->validSignals) continue;
-    if (m_scanAccess == ScanAccess::LegacyTest || m_scanAccess == ScanAccess::Running) m_pp = replyPort;
-    if (m_scanAccess == ScanAccess::LegacyTest || m_scanAccess == ScanAccess::Prepared) continue;
+    if (m_scanAccess == ScanAccess::Running) m_pp = replyPort;
+    if (m_scanAccess == ScanAccess::Prepared) continue;
     const auto previousIpoc = m_highestSearchIpoc;
     stale = m_highestSearchIpoc && request->ipoc <= *m_highestSearchIpoc;
     if (!stale) m_highestSearchIpoc = request->ipoc;
@@ -415,7 +402,7 @@ void RsiDevice::onReadyRead()
   const QByteArray encoded = encodeReply(reply);
   const qint64 sentNs = recordClockNs();
   // A reply follows an accepted request, so the endpoints exist.
-  const qint64 written = m_sock->writeDatagram(encoded, m_endpoints->peerAddress, replyPort);
+  const qint64 written = m_sock->writeDatagram(encoded, m_peerAddress, replyPort);
   const qint64 writeNs = recordClockNs() - sentNs;
   const bool writtenOk = written == encoded.size();
   const bool numbered = m_attempt.numbered() && (access == ScanAccess::Running || access == ScanAccess::Paused);
@@ -502,7 +489,7 @@ void RsiDevice::onDispatcherAwake()
 
 qsizetype RsiDevice::storeRequest(const QByteArray& xml, qint64 receivedNs)
 {
-  if (m_attempt.jobId.isEmpty() || (m_scanAccess != ScanAccess::LegacyTest && m_attempt.executionId.isNull())) return -1;
+  if (m_attempt.jobId.isEmpty() || m_attempt.executionId.isNull()) return -1;
   QVector<RsiCaptureRecord>& records = m_capture.records;
   if (records.size() == CaptureRecords || xml.size() > CaptureXmlBytes - m_capture.requestXml.size()) {
     ++m_capture.dropped;
@@ -536,7 +523,7 @@ void RsiDevice::emitCapture(const QUuid& executionId)
 
 void RsiDevice::flushCapture(const QString& jobId, const QUuid& executionId)
 {
-  if (m_attempt.kind != SessionKind::TestLin && jobId == m_attempt.jobId && !executionId.isNull()
+  if (jobId == m_attempt.jobId && !executionId.isNull()
       && (m_attempt.executionId.isNull() || m_attempt.executionId == executionId)) {
     if (m_sock && m_sock->hasPendingDatagrams()) onReadyRead();
     emitCapture(executionId);
@@ -649,14 +636,7 @@ RsiDevice::Reply RsiDevice::advance(const Request& request)
     m_activeStream = request.touchIndex;
     setState(activeStreamSize() == 0 ? RunState::Stopping : RunState::Streaming);
   }
-  if (m_state == RunState::Streaming) {
-    if (m_scanAccess == ScanAccess::Running) return searchReply();
-    Reply reply;
-    // const access: no detach of the implicitly shared table inside the reply path.
-    reply.correction = m_streams.at(m_activeStream).at(m_index++);
-    if (m_index == activeStreamSize()) setState(RunState::Finished);
-    return reply;
-  }
+  if (m_state == RunState::Streaming) return searchReply();
   // Stop only after the controller echoes Result = 1, so KRL sees completion.
   if (m_state == RunState::Finished && request.result == 1) {
     setState(RunState::Stopping);

@@ -1,5 +1,0 @@
-<RCC>
-    <qresource prefix="/">
-        <file>config/db.json</file>
-    </qresource>
-</RCC>

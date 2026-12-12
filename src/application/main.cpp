@@ -7,10 +7,8 @@
 #endif
 
 #include <QApplication>
-#include <QLockFile>
 #include <QMessageBox>
-#include <qt_windows.h>
-#include <memory>
+#include <utility>
 
 #include <QFontDatabase>
 #include <QLocale>
@@ -23,6 +21,7 @@
 #include "robot/robotcontroller.h"
 
 #include "backendqmltypes.h"
+#include "scene/probesettingsio.h"
 #include "workspacecontroller.h"
 #include "devices/devicehub.h"
 #include "records/sessionrecorder.h"
@@ -49,23 +48,6 @@ int main(int argc, char* argv[])
   QApplication app(argc, argv);
   qSetMessagePattern(QStringLiteral("[%{time yyyy-MM-dd hh:mm:ss}] %{message}"));
 
-  // Every installation on this Windows host exports to C:/RoboCrapJobs.
-  // Kernel handle lifetime also releases the name after an abnormal exit.
-  const std::unique_ptr<void, decltype(&CloseHandle)> exchange(
-      CreateMutexW(nullptr, FALSE, L"Global\\RoboCrapJobs.Owner"), &CloseHandle);
-  const DWORD exchangeError = GetLastError();
-  if (!exchange || exchangeError == ERROR_ALREADY_EXISTS) {
-    QMessageBox::critical(nullptr, QObject::tr("Installation unavailable"),
-                          QObject::tr("Cannot own C:/RoboCrapJobs (Windows error %1).").arg(exchangeError));
-    return 1;
-  }
-  QLockFile stateLock(SceneModel::StatePath + QStringLiteral(".lock"));
-  stateLock.setStaleLockTime(0);
-  if (!stateLock.tryLock(0)) {
-    QMessageBox::critical(nullptr, QObject::tr("Installation unavailable"),
-                          QObject::tr("Cannot lock %1 (lock error %2).").arg(SceneModel::StatePath).arg(stateLock.error()));
-    return 1;
-  }
   auto [state, error] = ProbeSettingsIo::readObjectFile(SceneModel::StatePath);
   if (error.isEmpty()) error = SceneModel::stateError(state);
   if (!error.isEmpty()) {

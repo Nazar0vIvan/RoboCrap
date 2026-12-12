@@ -33,6 +33,8 @@ struct ThreePlaneObservations
   double physicalBallRadiusMm = 0.0;
 
   ThreePlaneFit fit(const NativeXyzDatums& cad) const;
+  // Without CAD the corner follows outward X and Z, not the workpiece axes.
+  ThreePlaneFit fitCorner(double toleranceMm, const std::optional<V3d>& signs = {}) const;
 };
 
 struct EndGaugeObservations : ThreePlaneObservations
@@ -40,4 +42,5 @@ struct EndGaugeObservations : ThreePlaneObservations
   static const QStringList FaceNames; // Legacy archive labels.
   static const QStringList& scanFaceNames(bool external);
   ThreePlaneFit fitGauge(const NativeXyzDatums& cad) const;
+  ThreePlaneFit checkGauge(ThreePlaneFit result) const;
 };

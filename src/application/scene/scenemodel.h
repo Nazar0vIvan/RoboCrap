@@ -44,6 +44,7 @@ public:
   Q_INVOKABLE SceneObject* findObject(quint32 objectId) const;
   void deleteObjects(const QList<quint32>& ids);
   void removeObjects(const QList<quint32>& ids);
+  std::optional<std::array<const SceneObject*, 2>> intersectionPair(const QList<quint32>& ids) const;
   Q_INVOKABLE bool canIntersect(const QList<quint32>& selectedIds) const;
   Q_INVOKABLE QList<quint32> intersect(const QList<quint32>& selectedIds);
   Q_INVOKABLE bool calibrationObject(SceneObject* object) const;
@@ -52,7 +53,7 @@ public:
   QString workpieceRevisionError(quint32 target, const QString& expected) const;
   void removePlacementPaths(quint32 target);
   QList<quint32> refinePathIds(quint32 target = 0) const;
-  std::pair<quint32, QString> publishRefineScan(const RefineScanSource& source, ProbeTouchMotion motion);
+  std::pair<quint32, QString> publishRefineScan(const RefineScanSource& source, ProbeTouchMotion motion, bool fromSaved);
   SceneObject* addMachiningPath(SceneMachiningData data, const QString& name);
 	SceneObject* addBoundedPlane(const QUrl& sourceUrl, const QString& name, BoundedPlane plane);
 	SceneObject* addBoundedCylinder(const QUrl& sourceUrl, const QString& name, BoundedCylinder cylinder);
@@ -76,7 +77,6 @@ signals:
   void objectDiagnosticOverlaysChanged(SceneObject* object);
 
 private:
-  std::optional<std::array<const SceneObject*, 2>> intersectionPair(const QList<quint32>& ids) const;
   static qsizetype objectCount(QQmlListProperty<SceneObject>* list);
   static SceneObject* objectAt(QQmlListProperty<SceneObject>* list, qsizetype index);
   SceneObject* appendObject(SceneObject* object);

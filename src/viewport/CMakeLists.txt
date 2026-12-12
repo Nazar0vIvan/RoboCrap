@@ -72,7 +72,7 @@ target_include_directories(RoboCrap3D
 )
 target_link_libraries(RoboCrap3D
   PUBLIC RoboCrapGeometry Qt6::Core Qt6::Gui Qt6::Qml
-  PRIVATE TKernel TKMath TKG3d TKBRep TKTopAlgo TKBO TKService TKV3d TKOpenGl TKDESTEP
+  PRIVATE TKernel TKMath TKG3d TKBRep TKTopAlgo TKPrim TKBO TKOffset TKService TKV3d TKOpenGl TKDESTEP
 )
 
 set(ROBOCRAP_OCCT_PREFIX "${OpenCASCADE_INSTALL_PREFIX}" PARENT_SCOPE)

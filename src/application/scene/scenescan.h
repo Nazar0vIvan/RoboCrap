@@ -6,6 +6,7 @@
 #include "records/sessionfiles.h"
 
 #include <QFileSystemWatcher>
+#include <QMap>
 #include <variant>
 
 class SceneCalibration;
@@ -31,18 +32,18 @@ public:
   void generate(quint32 target, const QJsonObject& draft);
   bool generating() const { return m_pending.has_value(); }
   void finishGeneration(ProbeTouchMotionResult result, bool current);
-  void invalidatePaths();
+  void invalidatePaths(bool updatedTcp = false);
+  void placementChanged(quint32 target);
   StatusMessage routeStatus(const SceneTouchPath& path) const;
   std::variant<ProbeSamplingSource, QString> samplingSource(const SceneObject& object) const;
   bool watchSource(const RefineScanSource& source);
   QString sourceError(const ProbeSamplingSource& source) const;
-  void releaseSampling();
   void attachRecorder(SessionRecorder* recorder, ProbeRun* run);
   void stopReviewNotifications();
   void finishMeasurements(const ProbeSamplingSource& source);
   bool holdsRunOrReview() const;
   bool reviewing() const { return m_candidate.has_value(); }
-  bool resultArchived() const { return m_candidate && m_candidate->document.contains("session_folder"); }
+  bool resultArchived() const { return m_candidate && !m_candidate->document.value("session_folder").toString().isEmpty(); }
   bool archiveFailed() const { return m_candidate && m_candidate->archiveFailed; }
   QVariantList displacement() const;
   QVariantList fittedCentre() const;
@@ -61,15 +62,20 @@ private:
   {
     ProbeAttempt attempt;
     ProbeSamplingSource probe;
+    quint32 target;
     QJsonObject document;
     std::optional<M4d> fittedFrame; // Planar registration only.
-    QString stale;
     bool archiveFailed = false;
   };
   QString pathError(const RefineScanSource& source, const ProbeTouchPlan& plan) const;
   QJsonObject finishPlanarMeasurements(const ProbeSamplingSource& source, const QVector<ProbeScanObservation>& rows);
   QJsonObject finishSphereMeasurements(const ProbeSamplingSource& source, const QVector<ProbeScanObservation>& rows);
-  void checkCandidate();
+  enum class Origin { Editor, Restore, UpdatedTcp };
+  void queuePlanar(quint32 target, Origin origin);
+  void recalculateNext();
+  QString startPlanar(RefineScanSource source, Origin origin);
+  void cadChanged(const QString& path);
+  void updateCadWatches();
   void onRunReleased();
   void onArchiveWritten(const RecordWriteResult& result);
   SceneCalibration* m_calibration;
@@ -77,6 +83,8 @@ private:
   SessionRecorder* m_recorder = nullptr;
   ProbeRun* m_run = nullptr;
   std::optional<RefineScanSource> m_pending;
+  Origin m_origin = Origin::Editor;
+  QMap<quint32, Origin> m_queue;
   QFileSystemWatcher m_scanCad;
   std::optional<Candidate> m_candidate;
 };

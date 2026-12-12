@@ -13,7 +13,6 @@ ToolBar {
   property bool cylinderImportAvailable: false
   property bool intersectionAvailable: false
   property bool generationAvailable: false
-  property string generationReason: ""
   required property bool editorBlocksPreparation
   readonly property App.MachiningPreparation preparation: App.MachiningPreparation
   readonly property bool startAvailable: !root.editorBlocksPreparation && !root.preparation.startStatus.text
@@ -56,12 +55,7 @@ ToolBar {
     property alias iconSource: button.icon.source
     property alias captionRow: button.indicator
     property alias reservedText: reservedCaption.text
-    property string unavailableReason: ""
     property bool available: false
-    HoverHandler { id: hover }
-    readonly property bool hovered: hover.hovered
-    ToolTip.visible: hover.hovered && !tool.available && tool.unavailableReason.length > 0
-    ToolTip.text: tool.unavailableReason
     property bool preserveIconColors: false
 
     signal triggered()
@@ -128,6 +122,46 @@ ToolBar {
       height: Metrics.sp6
       source: "qrc:/icons/arrow_dropdown.svg"
       opacity: caption.owner.available ? 1 : 0.4
+    }
+  }
+
+  component ToolMenu: Menu {
+    id: menu
+    y: parent.height + Metrics.sp4
+    popupType: Popup.Window
+    padding: Metrics.sp8
+    readonly property size itemsSize: {
+      let widest = 0
+      let totalHeight = 0
+      for (let i = 0; i < menu.count; ++i) {
+        const item = menu.itemAt(i)
+        widest = Math.max(widest, item.implicitWidth)
+        totalHeight += item.implicitHeight
+      }
+      return Qt.size(widest, totalHeight)
+    }
+    implicitWidth: Math.ceil(Math.max(parent.width, menu.itemsSize.width + leftPadding + rightPadding))
+    implicitHeight: Math.ceil(menu.itemsSize.height + topPadding + bottomPadding)
+    // Apply the logical size to the separate popup window after Qt has shown it.
+    width: opened ? implicitWidth : undefined
+    height: opened ? implicitHeight : undefined
+
+    background: Rectangle {
+      radius: Metrics.r4
+      color: Colors.background.dp01
+      border.width: Metrics.w1
+      border.color: Colors.background.dp24
+    }
+    delegate: MenuItem {
+      id: menuItem
+      padding: Metrics.sp8
+      font: Fonts.body
+      palette.windowText: Colors.foreground.high
+      palette.disabled.windowText: Colors.foreground.disabled
+      background: Rectangle {
+        radius: Metrics.r4
+        color: menuItem.enabled && menuItem.highlighted ? Colors.primary.highlight : "transparent"
+      }
     }
   }
 
@@ -210,31 +244,9 @@ ToolBar {
 
           captionRow: MenuCaption { owner: importTool }
 
-          Menu {
+          ToolMenu {
             id: importMenu
             parent: importTool
-            y: importTool.height + Metrics.sp4
-            width: importTool.width
-            popupType: Popup.Window
-            padding: Metrics.sp8
-
-            background: Rectangle {
-              radius: Metrics.r4
-              color: Colors.background.dp01
-              border.width: Metrics.w1
-              border.color: Colors.background.dp24
-            }
-            delegate: MenuItem {
-              id: menuItem
-              padding: Metrics.sp8
-              font: Fonts.body
-              palette.windowText: Colors.foreground.high
-              palette.disabled.windowText: Colors.foreground.disabled
-              background: Rectangle {
-                radius: Metrics.r4
-                color: menuItem.enabled && menuItem.highlighted ? Colors.primary.highlight : "transparent"
-              }
-            }
 
             Action {
               text: qsTr("Plane")
@@ -299,11 +311,9 @@ ToolBar {
           iconSource: "qrc:/icons/refine_frame.svg"
           available: root.placementAvailable
           onTriggered: methodMenu.open()
-          Menu {
+          ToolMenu {
             id: methodMenu
             parent: createScan
-            y: createScan.height
-            width: createScan.width
             Action { text: qsTr("Planar"); onTriggered: root.refineFrameRequested() }
           }
         }
@@ -313,7 +323,6 @@ ToolBar {
           text: qsTr("Sphere Scan")
           iconSource: "qrc:/icons/sphere.svg"
           available: root.placementAvailable && !!App.Calibration.sphereScanTarget
-          unavailableReason: App.Calibration.sphereScanTarget ? "" : qsTr("Locate SPH25 first.")
           onTriggered: root.sphereScanRequested()
         }
         Tool {
@@ -321,7 +330,6 @@ ToolBar {
           text: qsTr("Generate Path")
           iconSource: "qrc:/icons/generate_path.svg"
           available: root.generationAvailable
-          unavailableReason: root.measuring ? root.generationReason : ""
           onTriggered: root.generationRequested()
         }
       }
@@ -335,7 +343,6 @@ ToolBar {
           iconSource: App.Playback.playing ? "qrc:/icons/pause.svg" : "qrc:/icons/dry.svg"
           preserveIconColors: true
           available: App.Playback.playing || (!root.placementOpen && !root.preparation.dryRunStatus.text)
-          unavailableReason: root.placementOpen ? qsTr("Close the placement editor before Dry Run.") : root.preparation.dryRunStatus.text
           onTriggered: App.Playback.playing ? App.Playback.pause() : root.preparation.dryRun()
         }
 
@@ -356,7 +363,6 @@ ToolBar {
           reservedText: root.preparation.preparing ? qsTr("RSI Sampling") : qsTr("Sampling…")
           iconSource: "qrc:/icons/rsi_sampling.svg"
           available: !root.editorBlocksPreparation && !root.preparation.samplingStatus.text
-          unavailableReason: root.editorBlocksPreparation ? qsTr("Close the editor before Sampling.") : root.preparation.samplingStatus.text
           onTriggered: root.preparation.prepare()
         }
 
@@ -366,7 +372,6 @@ ToolBar {
           iconSource: "qrc:/icons/run.svg"
           preserveIconColors: true
           available: root.startAvailable && root.pathKind === App.SceneObject.CalibrationPath
-          unavailableReason: root.pathKind === App.SceneObject.CalibrationPath ? root.preparation.startStatus.text : qsTr("Select the prepared Calibration Path.")
           onTriggered: root.preparation.start(App.SceneObject.CalibrationPath)
         }
 
@@ -386,7 +391,6 @@ ToolBar {
                      : executionTool.command === App.MachiningPreparation.ReleaseMachining
                        || (executionTool.command === App.MachiningPreparation.StartMachining
                            && root.startAvailable && root.pathKind === App.SceneObject.MachiningPath)
-          unavailableReason: root.measuring && root.pathKind !== App.SceneObject.ScanPath ? qsTr("Select the prepared Scan Path.") : root.preparation.startStatus.text
           onTriggered: root.measuring ? root.preparation.start(App.SceneObject.ScanPath) : root.preparation.executeMachining(executionTool.command)
           preserveIconColors: true
         }
@@ -397,7 +401,6 @@ ToolBar {
           iconSource: "qrc:/icons/run.svg"
           preserveIconColors: true
           available: root.preparation.canResumeCalibration
-          unavailableReason: App.MachiningPreparation.calibrationInterruption || qsTr("Resume requires an interrupted probe run and current PLC and RSI feedback.")
           onTriggered: root.preparation.resumeCalibration()
         }
       }

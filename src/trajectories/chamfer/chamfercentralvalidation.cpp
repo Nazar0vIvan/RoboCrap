@@ -7,7 +7,7 @@
 namespace {
 
 constexpr double PreviewPositionTolerance = 0.01; // mm; Cartesian chord criterion only.
-constexpr double MaximumStraightPreviewSpacingMm = 4.0;
+constexpr double MaximumExternalPreviewSpacingMm = 4.0;
 
 struct PreviewSchedule
 {
@@ -41,8 +41,12 @@ PreviewSchedule makePreviewSchedule(const ChamferCentralMotion& motion)
       const double duration = stops[part] - stops[part - 1];
       double count = std::max(1.0, std::ceil(duration
           * std::sqrt(bound / (8.0 * PreviewPositionTolerance))));
-      if (motion.path().parameters().straight)
-        count = std::max(count, std::ceil(profile->speed * duration / MaximumStraightPreviewSpacingMm));
+      if (motion.path().parameters().external) {
+        count = std::max(count, std::ceil(profile->speed * duration / MaximumExternalPreviewSpacingMm));
+        // Bound total tangent rotation, including turns of opposite sign within the same cut.
+        if (phase == ChamferPhase::Machining)
+          count = std::max(count, std::ceil(profile->speed * duration * (*curvature)[index] / (0.5 * GeomConst::Pi)));
+      }
       if (!std::isfinite(bound) || !std::isfinite(duration) || duration <= 0.0
           || !std::isfinite(count) || count > MaximumScheduledPoints - schedule.points) {
         schedule.error = QStringLiteral("Preview geometric schedule exceeds numerical range or %1 points.")

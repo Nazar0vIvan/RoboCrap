@@ -5,7 +5,6 @@
 #include "workspacecontroller.h"
 #include "sceneendeffectors.h"
 #include "sceneplayback.h"
-#include "probesettingsio.h"
 
 #include <QList>
 #include <QObject>
@@ -15,44 +14,7 @@
 #include <future>
 #include <optional>
 
-// Accepted probe model and its historical calibration centre.
-struct PrimaryCentres
-{
-  QString source; // Optional provenance of the applied primary parameters.
-  std::optional<V3d> ballCentre; // {F}, mm.
-  std::optional<V3d> sphereCentre; // {B}, mm.
-  std::optional<double> contactVertical; // mm, stylus down.
-  std::optional<double> contactHorizontal; // mm, stylus horizontal.
-  double referenceRadius = 12.5; // mm, nominal SPH25 radius for legacy calibration records.
-  std::optional<ProbeSettingsIo::GaugeCalibration> gauge;
-};
-
-// The most recent successful calibration fit (ProbeCalibrationFit without its residual sets).
-struct CalibrationSummary
-{
-  QString id;
-  V3d ballCentre = V3d::Zero(); // {F}, mm.
-  V3d sphereCentre = V3d::Zero(); // {B}, mm.
-  V3d verificationSphereCentre = V3d::Zero(); // {B}, mm.
-  double contactVertical = 0.0; // mm.
-  double contactHorizontal = 0.0; // mm.
-  double quantile95 = 0.0; // mm.
-  double repeatability = 0.0; // mm.
-  double smallestSingularValue = 0.0;
-  int calibrationTouches = 0;
-  int verificationTouches = 0;
-  int setsOutsideBound = 0;
-  int setCount = 0;
-  double referenceRadius = 12.5;
-  std::optional<ProbeSettingsIo::GaugeCalibration> gauge;
-};
-
-// Live applied parameters and the last result available for review.
-struct ProbeSettings
-{
-  PrimaryCentres primary;
-  std::optional<CalibrationSummary> last;
-};
+struct ProbeCalibrationFit;
 
 // Owns calibration settings, the accepted sphere placement and probe path generation.
 class SceneCalibration : public QObject
@@ -62,10 +24,10 @@ class SceneCalibration : public QObject
   Q_PROPERTY(QString error READ error NOTIFY errorChanged FINAL)
   // Read or write error of the probe settings file; empty after a successful write.
   Q_PROPERTY(QString settingsError READ settingsError NOTIFY settingsErrorChanged FINAL)
-  // Rows {label, value} of the last successful calibration fit; empty without one.
+  // Properties shows only the applied calibration. The result window uses reviewRows.
   Q_PROPERTY(QVariantList lastCalibrationRows READ lastCalibrationRows NOTIFY lastCalibrationChanged FINAL)
+  Q_PROPERTY(QVariantList reviewRows READ reviewRows NOTIFY reviewChanged FINAL)
   Q_PROPERTY(bool canGenerate READ canGenerate NOTIFY availabilityChanged FINAL)
-  Q_PROPERTY(QString unavailableReason READ unavailableReason NOTIFY availabilityChanged FINAL)
   Q_PROPERTY(StatusMessage availabilityStatus READ availabilityStatus NOTIFY availabilityChanged FINAL)
   Q_PROPERTY(bool calculating READ calculating NOTIFY availabilityChanged FINAL)
 public:
@@ -77,7 +39,6 @@ public:
   StatusMessage gaugeStatus() const;
   StatusMessage measuredFixtureStatus() const;
   QString gaugeUseError(const std::optional<ProbeGaugeMount>& held) const;
-  QString savedPrimaryError(const QJsonObject& sampled) const;
   static QString stateError(const QJsonObject& state);
   void restorePlacement();
   Q_INVOKABLE QVariantMap previewSphereFile(const QUrl& url);
@@ -89,14 +50,15 @@ public:
   Q_INVOKABLE QString applyGaugePlacement() { return placementEditing() ? m_placement.apply() : tr("Open a placement editor."); }
   Q_INVOKABLE void cancelGaugePlacement() { m_placement.cancel(); }
   void shutdown();
-  bool applyScanObservations(quint32 target, const QJsonObject& document);
+  QString applyScanObservations(quint32 target, const QJsonObject& document);
   QVariantList lastCalibrationRows() const;
   // Holds the archived fit for review under its actual folder name. A rejection keeps the previous result
   // and reports settingsError.
-  QString recordCalibrationResult(const ProbeCalibrationFit& fit, const RecordWriteResult& archive, double referenceRadius);
-  // Makes the centres, contact distances and optional gauge radii of the last result primary, applies
-  // the ball centre (A, B, C kept) and, in the submode, moves the sphere. False without a last
-  // result or when the file cannot be written (settingsError).
+  QString recordCalibrationResult(const ProbeCalibrationFit& fit, const RecordWriteResult& archive, const ProbeSamplingSource& source);
+  QVariantList reviewRows() const;
+  bool reviewingCalibration() const { return m_review.has_value(); }
+  Q_INVOKABLE void discardCalibrationResult();
+  // Commit only the archived review candidate, retaining measuring ABC and the sphere's scan evidence.
   Q_INVOKABLE bool reassignPrimaryCentres();
   SceneObject* selectedObject() const
   {
@@ -116,6 +78,7 @@ public:
   Q_INVOKABLE void generate(double searchFeed);
   Q_INVOKABLE void generateScan(quint32 target, const QJsonObject& draft) { m_scan.generate(target, draft); }
   QJsonObject scanProbeInputs() const;
+  QString sampledToolError(const ProbeSamplingSource& source) const;
   // The generated calibration path, or null.
   const SceneTouchPath* path() const;
 
@@ -127,7 +90,8 @@ signals:
   void errorChanged();
   // Also emitted for a repeated failure with the same text, so every failed write is reported.
   void settingsErrorChanged();
-  // Emitted only by recordCalibrationResult, that is after a successful fit the reader accepts.
+  void reviewChanged();
+  void planarNotice(const StatusMessage& notice);
   void lastCalibrationChanged();
   void availabilityChanged();
 
@@ -143,7 +107,9 @@ private:
   void selectionChanged();
   const SceneSphere* sphere() const;
   void onObjectRemoved(quint32 id);
-  QString acceptSpherePlacement(SceneSphere sphere, const QJsonObject& placement, const std::optional<PrimaryCentres>& primary = {});
+  QString acceptSpherePlacement(SceneSphere sphere, const QJsonObject& placement, QJsonObject measuringChanges = {});
+  QString clearanceError() const { return m_sphereError; }
+  static QVariantList calibrationRows(const QJsonObject& measuring);
   // A changed sphere, measuring TCP or robot model makes the calibration path invalid.
   void invalidatePath();
   void invalidateGeneration() { m_inputsChanged = true; }
@@ -156,7 +122,6 @@ private:
   void finishCombined(ProbeTouchMotionResult result);
   void onObjectAdded(SceneObject* object);
   void setError(const QString& error);
-  // Saves X, Y, Z of a changed measuring TCP as the manual primary ball centre.
   void onMeasuringTcpChanged();
   void setSettingsError(const QString& error);
 
@@ -172,9 +137,14 @@ private:
   QString m_error;
   QString m_sphereError; // Sphere restoration or drawing error for calibration.
   QJsonObject m_sphereDraft; // Observations and file provenance of the staged drawing.
-  ProbeSettings m_settings; // Empty when the file is missing or invalid.
+  struct CalibrationReview {
+    QJsonObject measuringChanges;
+    ProbeSamplingSource source;
+  };
+  std::optional<CalibrationReview> m_review;
   QString m_settingsError;
   bool m_inputsChanged = false;
+  bool m_shuttingDown = false;
   quint64 m_submittedAction = 0;
   quint32 m_submittedPath = 0;
   QTimer m_calculationTimer;

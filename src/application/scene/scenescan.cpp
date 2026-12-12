@@ -14,20 +14,59 @@
 #include <QJsonDocument>
 #include <algorithm>
 #include <cmath>
+#include <tuple>
 #include <utility>
 
 SceneScan::SceneScan(SceneCalibration* calibration, SceneModel* scene)
   : m_calibration(calibration), m_scene(scene)
 {
-  connect(&m_scanCad, &QFileSystemWatcher::fileChanged, this, &SceneScan::availabilityChanged);
-  connect(calibration, &SceneCalibration::availabilityChanged, this, &SceneScan::checkCandidate);
-  connect(calibration, &SceneCalibration::settingsErrorChanged, this, &SceneScan::checkCandidate);
-  connect(scene, &SceneModel::objectsChanged, this, &SceneScan::checkCandidate);
+  connect(&m_scanCad, &QFileSystemWatcher::fileChanged, this, &SceneScan::cadChanged);
+  connect(scene, &SceneModel::objectsChanged, this, &SceneScan::updateCadWatches);
+  connect(calibration, &SceneCalibration::availabilityChanged, this, &SceneScan::recalculateNext, Qt::QueuedConnection);
 }
 
-void SceneScan::invalidatePaths()
+void SceneScan::queuePlanar(quint32 target, Origin origin)
 {
-  m_scene->removeObjects(m_scene->refinePathIds());
+  const auto* mount = m_calibration->placement().mount(target);
+  if (!mount || (mount->external() && !mount->imported.source) || m_scene->planarDefinition(target).isEmpty()) return;
+  if (!m_queue.contains(target) && !m_scene->section("measuring").value("appliedCalibration").isObject())
+    emit m_calibration->planarNotice({tr("Automatic Planar calculation requires applied probe compensation."), Status::Error});
+  if (m_pending && m_pending->target == target && m_origin == Origin::UpdatedTcp) origin = Origin::UpdatedTcp;
+  if (m_queue.value(target) != Origin::UpdatedTcp) m_queue.insert(target, origin);
+}
+
+void SceneScan::placementChanged(quint32 target)
+{
+  updateCadWatches();
+  queuePlanar(target, Origin::Restore);
+  emit availabilityChanged();
+}
+
+void SceneScan::invalidatePaths(bool updatedTcp)
+{
+  for (const auto* object : m_scene->objectList())
+    if (object->workpiece()) queuePlanar(object->objectId(), updatedTcp ? Origin::UpdatedTcp : Origin::Restore);
+  for (const auto id : m_scene->refinePathIds())
+    if (!m_scene->ownsInput(id)) m_scene->removeObjects({id});
+}
+
+void SceneScan::recalculateNext()
+{
+  if (m_queue.isEmpty() || !m_calibration->probeSetupStatus().text.isEmpty()
+      || !m_scene->section("measuring").value("appliedCalibration").isObject()) return;
+  while (!m_queue.isEmpty()) {
+    const auto target = m_queue.firstKey();
+    const auto origin = m_queue.take(target);
+    RefineScanSource source;
+    source.target = target;
+    source.definition = m_scene->planarDefinition(target);
+    if (source.definition.isEmpty()) continue;
+    // An executing path is retained until its owning attempt releases it.
+    m_scene->removeObjects(m_scene->refinePathIds(target));
+    const auto error = startPlanar(std::move(source), origin);
+    if (error.isEmpty()) return;
+    emit m_calibration->planarNotice({error, Status::Error});
+  }
 }
 
 void SceneScan::generate(quint32 targetId, const QJsonObject& draft)
@@ -45,16 +84,17 @@ void SceneScan::generate(quint32 targetId, const QJsonObject& draft)
     return;
   }
   if (const auto reason = m_calibration->scanInputStatus(true); !reason.text.isEmpty()) { m_calibration->setError(reason.text); return; }
-  if (!m_scene->tableTop()) { m_calibration->setError(tr("Cannot check table clearance. Check the installation table.")); return; }
   RefineScanSource source;
   source.target = targetId;
   source.predecessor = m_scene->refinePathIds(targetId).value(0);
   if (spherePreset) {
+    if (!m_scene->tableTop()) { m_calibration->setError(tr("Cannot check table clearance. Check the installation table.")); return; }
     source.spherePlacement = m_calibration->spherePlacement();
     if (const auto reason = m_calibration->spherePlacementError(source.spherePlacement, targetId); !reason.isEmpty()) { m_calibration->setError(reason); return; }
     auto plan = createProbeTouchPlan(target->sphere()->touchParameters(m_calibration->ballRadiusMm()), searchFeed);
     if (!plan.plan) { m_calibration->setError(plan.error); return; }
     plan.plan->tableTop = m_scene->tableTop();
+    m_origin = Origin::Editor;
     m_pending = std::move(source);
     if (!m_calibration->startMotion(std::move(*plan.plan), m_calibration->robotSetup())) m_pending.reset();
     return;
@@ -66,54 +106,73 @@ void SceneScan::generate(quint32 targetId, const QJsonObject& draft)
   if (!error.isEmpty()) { m_calibration->setError(error); return; }
   definition.insert("group", group);
   definition.insert("searchFeedMmS", searchFeed);
-  auto contacts = viewport->refineContacts(definition, targetId, true);
-  if (const auto* reason = std::get_if<QString>(&contacts)) { m_calibration->setError(*reason); return; }
-  const auto* mount = target->workpiece();
   source.definition = std::move(definition);
+  m_calibration->setError(startPlanar(std::move(source), Origin::Editor));
+}
+
+QString SceneScan::startPlanar(RefineScanSource source, Origin origin)
+{
+  const auto target = source.target;
+  if (!m_scene->viewport() || !m_scene->tableTop()) return tr("Cannot check CAD or table clearance.");
+  if (const auto error = m_calibration->clearanceError(); !error.isEmpty()) return error;
+  const auto* mount = m_calibration->placement().mount(target);
+  const int group = source.definition.value("group").toInt();
+  const double searchFeed = source.definition.value("searchFeedMmS").toDouble();
+  if (origin != Origin::Editor) {
+    if (const auto error = m_calibration->placement().recordError(target); !error.isEmpty()) return error;
+  }
+  auto contacts = m_scene->viewport()->refineContacts(source.definition, target, true);
+  if (const auto* error = std::get_if<QString>(&contacts)) return *error;
   RefineScan scan{std::get<0>(std::move(contacts)), *mount, m_calibration->ballRadiusMm(), {}, m_scene->tableTop()};
   if (const auto* fixture = m_calibration->sphere())
     scan.sphere = fixture->touchParameters(scan.ballRadius);
+  m_origin = origin;
   m_pending = std::move(source);
   try {
     m_calibration->trackCalculation(std::async(std::launch::async, &RefineScan::solve, std::move(scan),
                                                m_calibration->robotSetup(), group, searchFeed));
   } catch (const std::system_error& error) {
     m_pending.reset();
-    m_calibration->setError(tr("Cannot start Generate: %1").arg(QString::fromLocal8Bit(error.what())));
+    return tr("Cannot start Generate: %1").arg(QString::fromLocal8Bit(error.what()));
   }
+  return {};
 }
 
 void SceneScan::finishGeneration(ProbeTouchMotionResult result, bool current)
 {
   const auto source = *std::exchange(m_pending, std::nullopt);
-  if (!current || !m_calibration->playback().robotAvailable()) {
-    m_calibration->setError(tr("Scan inputs changed. Generate again."));
+  const auto origin = m_origin;
+  if (origin != Origin::Editor && !m_calibration->playback().robotAvailable()) {
+    queuePlanar(source.target, origin);
     return;
   }
-  if (!result.motion) { m_calibration->setError(result.error); return; }
-  if (const auto reason = pathError(source, result.motion->plan()); !reason.isEmpty()) { m_calibration->setError(reason); return; }
-  const auto [id, error] = m_scene->publishRefineScan(source, std::move(*result.motion));
-  m_calibration->setError(error);
-  if (id && m_calibration->selectGenerated(id)) emit generated(id);
+  QString error;
+  quint32 id = 0;
+  if (!current || !m_calibration->playback().robotAvailable())
+    error = tr("Scan inputs changed. Generate again.");
+  else if (!result.motion) error = result.error;
+  else {
+    error = pathError(source, result.motion->plan());
+    if (error.isEmpty()) std::tie(id, error) = m_scene->publishRefineScan(source, std::move(*result.motion), origin != Origin::Editor);
+  }
+  if (id) m_queue.remove(source.target);
+  if (origin == Origin::Editor) {
+    m_calibration->setError(error);
+    if (id && m_calibration->selectGenerated(id)) emit generated(id);
+  } else if (!error.isEmpty()) emit m_calibration->planarNotice({error, Status::Error});
+  else if (id && origin == Origin::UpdatedTcp)
+    emit m_calibration->planarNotice({tr("%1 recalculated using the updated probe TCP.").arg(m_scene->findObject(id)->name())});
 }
 
 StatusMessage SceneScan::routeStatus(const SceneTouchPath& path) const
 {
   const auto& plan = path.motion->plan();
-  if (!plan.gauge) return {tr("Physical Sphere Scan is unavailable."), Status::Guidance};
-  if (plan.gauge->source != QStringLiteral("measured"))
-    return {tr("Physical Scan requires a measured mounting."), Status::Guidance};
-  if (plan.passes.size() != 3 || plan.passes.front().group != 2 || plan.searchFeed() != 1.0)
-    return {tr("Physical Scan requires three G2 planar passes at 1 mm/s."), Status::Guidance};
-  if (plan.gauge->external()) {
-    const auto* mount = m_calibration->placement().mount(path.source.target);
-    if (!mount || !(*mount == *plan.gauge) || mount->modelName() != "BlankHoles"
-        || path.source.definition.value("modelSha256").toString() != QStringLiteral("8398f6931d4cebb33a198763bb7d3647766f5a6335bbca87c7d5d96c704e578f")
-        || mount->imported.fileSha256 != QStringLiteral("c8967f0f12a97198a1078c01914e80f5b4d897515207e6fb579252abd2e35c2f"))
-      return {tr("Physical external Scan requires the commissioned BlankHoles model."), Status::Guidance};
-  } else if (path.source.target != m_calibration->placement().objectId() || plan.gauge->workpieceId != SceneWorkpiece::GaugeKey
-             || path.source.definition.value("modelSha256").toString() != QStringLiteral("79641b3d7e872f541faec374c214a54008db0667a305e145c513baa32e227271"))
-    return {tr("Physical fixture Scan requires the commissioned EG22."), Status::Guidance};
+  if (!path.source.sphereScan()) {
+    if (!plan.gauge || plan.gauge->source != QStringLiteral("measured"))
+      return {tr("Physical Planar Scan requires a measured mounting."), Status::Guidance};
+    if (plan.passes.size() != 3 || plan.passes.front().group != 2)
+      return {tr("Physical Planar Scan requires three G2 passes."), Status::Guidance};
+  }
   return m_calibration->scanInputStatus();
 }
 
@@ -121,7 +180,6 @@ std::variant<QJsonObject, QString> ProbeSamplingSource::compensationInputs() con
 {
   const auto& plan = motion->plan();
   const auto primary = probeInputs.value("primary").toObject();
-  if (const QString error = probeInputs.value("settings_error").toString(); !error.isEmpty()) return error;
   const auto ball = ProbeSettingsIo::vectorValue(primary.value("ballCentreF"));
   if (!ball || !ProbeSettingsIo::vectorValue(primary.value("sphereCentreB")))
     return SceneScan::tr("Both saved calibration centres require three finite coordinates.");
@@ -153,6 +211,12 @@ std::variant<QJsonObject, QString> ProbeSamplingSource::compensationInputs() con
 QString SceneScan::pathError(const RefineScanSource& source, const ProbeTouchPlan& plan) const
 {
   if (source.sphereScan()) return m_calibration->spherePlacementError(source.spherePlacement, source.target);
+  if (const auto error = m_calibration->clearanceError(); !error.isEmpty()) return error;
+  const auto* sphere = m_calibration->sphere();
+  if (bool(sphere) != plan.sphere.has_value() || (sphere && (sphere->center != plan.sphere->sphereCentre
+      || sphere->radius != plan.sphere->sphereRadius || sphere->strutRadius != plan.sphere->strutRadius
+      || sphere->strutRecess != plan.sphere->strutRecess)))
+    return tr("The SPH25 clearance geometry changed. Generate again.");
   if (const auto error = m_calibration->placement().recordError(source.target); !error.isEmpty()) return error;
   return m_scene->refineScanError(source, plan);
 }
@@ -161,13 +225,14 @@ QString SceneScan::sourceError(const ProbeSamplingSource& probe) const
 {
   const auto* object = m_scene->findObject(probe.pathId);
   const auto* path = object ? object->touchPath() : nullptr;
-  if (!path || path->motion != probe.motion || probe.probeInputs != m_calibration->scanProbeInputs())
-    return tr("The scan path or measuring setup changed. Run RSI Sampling again.");
-  if (!path->source.sphereScan() && m_scanCad.files().isEmpty()) return tr("The sampled CAD file was removed or replaced. Run RSI Sampling again.");
-  if (probe.inputs.contains("step_file_sha256")) {
-    const auto* mount = m_calibration->placement().mount(path->source.target);
-    if (!mount || probe.inputs.value("step_file_sha256") != mount->imported.fileSha256
-        || probe.inputs.value("workpiece_model") != mount->modelName())
+  if (!path || path->motion != probe.motion) return tr("The scan path changed. Run RSI Sampling again.");
+  if (const auto error = m_calibration->sampledToolError(probe); !error.isEmpty()) return error;
+  if (const auto target = object->planarTarget()) {
+    const auto* mount = m_calibration->placement().mount(target);
+    if (!mount || !m_scanCad.files().contains(mount->modelPath))
+      return tr("The sampled CAD file was removed or replaced. Run RSI Sampling again.");
+    if (mount->external() && (probe.inputs.value("step_file_sha256") != mount->imported.fileSha256
+        || probe.inputs.value("workpiece_model") != mount->modelName()))
       return tr("The sampled STEP instance changed. Run RSI Sampling again.");
   }
   return pathError(path->source, path->motion->plan());
@@ -175,34 +240,43 @@ QString SceneScan::sourceError(const ProbeSamplingSource& probe) const
 
 std::variant<ProbeSamplingSource, QString> SceneScan::samplingSource(const SceneObject& object) const
 {
-  if (!object.planarTarget()) return tr("Select the generated Planar Scan Path.");
-  if (object.touchPath()->source.definition != m_scene->planarDefinition(object.planarTarget()))
-    return tr("The accepted Planar definition changed. Generate again.");
+  if (!object.isRefineScan()) return tr("Select a generated Scan Path.");
   const auto& path = *object.touchPath();
+  const auto planar = object.planarTarget();
+  if (planar && path.source.definition != m_scene->planarDefinition(planar))
+    return tr("The accepted Planar definition changed. Generate again.");
   if (const auto error = pathError(path.source, path.motion->plan()); !error.isEmpty()) return error;
-  const auto contacts = m_scene->viewport()->refineContacts(path.source.definition, path.source.target, true);
-  if (const auto* error = std::get_if<QString>(&contacts)) return *error;
-  const auto& planes = std::get<0>(contacts);
-  const auto& passes = path.motion->plan().passes;
-  if (passes.size() != qsizetype(planes.size())) return tr("The three saved Scan passes changed. Generate again.");
-  for (size_t i = 0; i < planes.size(); ++i) {
-    const auto& plane = planes[i];
-    const auto& pass = passes[i];
-    if (pass.sourceFace != plane.faceIndex || pass.role != plane.role || pass.touches.size() != plane.points.size())
-      return tr("The %1 face or included grid changed. Generate again.").arg(plane.role);
-    for (qsizetype j = 0; j < plane.points.size(); ++j) {
-      const auto& point = plane.points[j];
-      if (pass.touches[j].cell != point.index || pass.touches[j].localMaterialPoint != point.position)
-        return tr("The %1 contact at (%2,%3) changed. Generate again.").arg(plane.role).arg(point.index.x()).arg(point.index.y());
+  if (planar) {
+    const auto contacts = m_scene->viewport()->refineContacts(path.source.definition, planar, true);
+    if (const auto* error = std::get_if<QString>(&contacts)) return *error;
+    const auto& planes = std::get<0>(contacts);
+    const auto& passes = path.motion->plan().passes;
+    if (passes.size() != qsizetype(planes.size())) return tr("The three saved Scan passes changed. Generate again.");
+    for (size_t i = 0; i < planes.size(); ++i) {
+      const auto& plane = planes[i];
+      const auto& pass = passes[i];
+      if (pass.sourceFace != plane.faceIndex || pass.role != plane.role || pass.touches.size() != plane.points.size())
+        return tr("The %1 face or included grid changed. Generate again.").arg(plane.role);
+      for (qsizetype j = 0; j < plane.points.size(); ++j) {
+        const auto& point = plane.points[j];
+        if (pass.touches[j].cell != point.index || pass.touches[j].localMaterialPoint != point.position)
+          return tr("The %1 contact at (%2,%3) changed. Generate again.").arg(plane.role).arg(point.index.x()).arg(point.index.y());
+      }
     }
   }
   ProbeSamplingSource probe{SessionKind::Scan, path.motion, object.objectId(), m_calibration->scanProbeInputs(), {}};
   auto compensation = probe.compensationInputs();
   if (const auto* error = std::get_if<QString>(&compensation)) return *error;
   probe.inputs = std::get<QJsonObject>(std::move(compensation));
-  const auto* mount = m_calibration->placement().mount(path.source.target);
+  if (!planar) {
+    probe.inputs.insert("target", "SPH25");
+    probe.inputs.insert("target_scene_id", qint64(path.source.target));
+    probe.inputs.insert("sphere_placement", path.source.spherePlacement);
+    return probe;
+  }
+  const auto* mount = m_calibration->placement().mount(planar);
   if (mount->external() && probe.inputs.value("compensation_basis") != "EG22")
-    return tr("Physical BlankHoles Scan requires the applied EG22 G2 radius.");
+    return tr("Physical workpiece Scan requires the applied EG22 G2 radius.");
   probe.inputs.insert("planar", path.source.definition);
   probe.inputs.insert("workpiece_model", mount->modelName());
   probe.inputs.insert("model_sha256", path.source.definition.value("modelSha256").toString());
@@ -213,7 +287,41 @@ std::variant<ProbeSamplingSource, QString> SceneScan::samplingSource(const Scene
 bool SceneScan::watchSource(const RefineScanSource& source)
 {
   const auto* mount = m_calibration->placement().mount(source.target);
-  return mount && m_scanCad.addPath(mount->modelPath);
+  return mount && (m_scanCad.files().contains(mount->modelPath) || m_scanCad.addPath(mount->modelPath));
+}
+
+void SceneScan::cadChanged(const QString& path)
+{
+  updateCadWatches(); // A file replacement can drop the native watch.
+  const auto objects = m_scene->objectList();
+  for (const auto* object : objects) {
+    const auto* mount = object->workpiece();
+    if (!mount || mount->modelPath != path) continue;
+    const auto id = object->objectId();
+    const auto error = m_scene->workpieceRevisionError(id, mount->modelSha256);
+    if (error.isEmpty()) {
+      if (m_scene->refinePathIds(id).isEmpty()) queuePlanar(id, Origin::Restore);
+    } else {
+      m_queue.remove(id);
+      for (const auto row : m_scene->refinePathIds(id))
+        if (!m_scene->ownsInput(row)) m_scene->removeObjects({row});
+      emit m_calibration->planarNotice({error, Status::Error});
+    }
+  }
+  emit availabilityChanged();
+}
+
+void SceneScan::updateCadWatches()
+{
+  for (const auto target : m_queue.keys())
+    if (m_scene->planarDefinition(target).isEmpty()) m_queue.remove(target);
+  auto unused = m_scanCad.files();
+  for (const auto* object : m_scene->objectList()) {
+    const auto* mount = object->workpiece();
+    if (!mount || (mount->external() && !mount->imported.source) || m_scene->planarDefinition(object->objectId()).isEmpty()) continue;
+    if (!unused.removeOne(mount->modelPath)) m_scanCad.addPath(mount->modelPath);
+  }
+  if (!unused.isEmpty()) m_scanCad.removePaths(unused);
 }
 
 void SceneScan::finishMeasurements(const ProbeSamplingSource& source)
@@ -256,8 +364,9 @@ QJsonObject SceneScan::finishSphereMeasurements(const ProbeSamplingSource& sourc
                   {"displacement_b_mm", QJsonArray{delta.x(), delta.y(), delta.z()}}, {"quantile95_mm", sphere.quantile95}};
         auto document = result;
         document.insert("job_id", job.jobId);
-        document.insert("inputs", job.inputs);
-        m_candidate = Candidate{m_recorder->sessionAttempt(), source, std::move(document), std::nullopt};
+        document.insert("inputs", source.inputs);
+        const auto target = static_cast<quint32>(job.inputs.value("target_scene_id").toInteger());
+        m_candidate = Candidate{m_recorder->sessionAttempt(), source, target, std::move(document), std::nullopt};
         residuals = std::move(sphere.residuals);
       }
     }
@@ -355,7 +464,7 @@ QJsonObject SceneScan::finishPlanarMeasurements(const ProbeSamplingSource& sourc
                            {"inputs", inputs}, {"expected_counts", counts}, {"observations", measured},
                            {"compensationRadiusMm", observations.compensationRadiusMm},
                            {"physicalBallRadiusMm", observations.physicalBallRadiusMm}};
-      m_candidate = Candidate{m_recorder->sessionAttempt(), source, std::move(document), *fit.workpieceInBase};
+      m_candidate = Candidate{m_recorder->sessionAttempt(), source, path.source.target, std::move(document), *fit.workpieceInBase};
     } else m_run->fail(fit.diagnostic);
   }
   QJsonObject summaries;
@@ -401,19 +510,9 @@ void SceneScan::stopReviewNotifications()
   if (m_run) disconnect(m_run, &ProbeRun::released, this, &SceneScan::onRunReleased);
 }
 
-void SceneScan::releaseSampling()
-{
-  if (!m_candidate && !m_scanCad.files().isEmpty()) m_scanCad.removePaths(m_scanCad.files());
-}
-
 void SceneScan::onRunReleased()
 {
   if (resultArchived()) emit resultChanged();
-}
-
-void SceneScan::checkCandidate()
-{
-  if (m_candidate && m_candidate->stale.isEmpty()) m_candidate->stale = sourceError(m_candidate->probe);
 }
 
 QVariantList SceneScan::fittedCentre() const
@@ -423,7 +522,7 @@ QVariantList SceneScan::fittedCentre() const
 
 QVariantList SceneScan::displacement() const
 {
-  if (!m_candidate || m_run->scan() || !m_candidate->document.contains("session_folder")) return {};
+  if (!resultArchived() || m_run->active()) return {};
   if (!m_candidate->fittedFrame) return m_candidate->document.value("displacement_b_mm").toArray().toVariantList();
   const M4d relative = inverseRigidTransform(m_candidate->probe.motion->plan().gauge->workpieceInBase)
       * m_candidate->fittedFrame.value();
@@ -433,8 +532,7 @@ QVariantList SceneScan::displacement() const
 
 void SceneScan::onArchiveWritten(const RecordWriteResult& result)
 {
-  if (!m_candidate || !(m_candidate->attempt == result.attempt) || archiveFailed()
-      || m_candidate->document.contains("session_folder")) return;
+  if (!m_candidate || !(m_candidate->attempt == result.attempt) || archiveFailed() || resultArchived()) return;
   m_candidate->archiveFailed = !result.error.isEmpty();
   if (result.error.isEmpty()) m_candidate->document.insert("session_folder", result.folder);
   else emit diagnostic(result.error);
@@ -452,14 +550,17 @@ void SceneScan::retryArchive()
 
 bool SceneScan::reassign()
 {
-  if (!m_candidate || m_run->scan() || !m_candidate->document.contains("session_folder")) return false;
-  checkCandidate();
-  if (!m_candidate->stale.isEmpty()) { emit diagnostic(m_candidate->stale); return false; }
-  const auto* path = m_scene->findObject(m_candidate->probe.pathId)->touchPath();
-  const bool committed = m_calibration->applyScanObservations(path->source.target, m_candidate->document);
-  emit diagnostic(m_calibration->error());
-  if (committed) discard();
-  return committed;
+  if (!resultArchived() || m_run->active()) {
+    emit diagnostic(tr("Reassign requires a released Scan with a successfully archived result."));
+    return false;
+  }
+  const auto& candidate = *m_candidate;
+  QString error = m_calibration->sampledToolError(candidate.probe);
+  if (error.isEmpty()) error = m_calibration->applyScanObservations(candidate.target, candidate.document);
+  emit diagnostic(error);
+  if (!error.isEmpty()) return false;
+  discard();
+  return true;
 }
 
 void SceneScan::discard()
@@ -467,6 +568,5 @@ void SceneScan::discard()
   if (!m_candidate) return;
   m_recorder->discardProbeArchive(m_candidate->attempt);
   m_candidate.reset();
-  if (!m_run->scan()) releaseSampling();
   emit resultChanged();
 }

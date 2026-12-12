@@ -265,7 +265,7 @@ QxPropertiesPanel {
     const definition = App.Scene.planarDefinition(root.workpiece.objectId)
     if (definition.planes) {
       groupBox.currentIndex = definition.group - 1
-      searchFeed.text = String(definition.searchFeedMmS)
+      scanFields.feedText = String(definition.searchFeedMmS)
       root.restoreFaces(definition)
     } else root.activatePlane(root.activePlane)
   }
@@ -280,33 +280,19 @@ QxPropertiesPanel {
     color: Colors.foreground.medium
   }
 
-  component Field: QxTextInput {
-    Layout.fillWidth: true
-    Layout.minimumWidth: 0
-    Layout.preferredHeight: Metrics.h24
-    font: Fonts.caption
-    leftPadding: Metrics.sp6
-    rightPadding: Metrics.sp6
-    topPadding: Metrics.sp4
-    bottomPadding: Metrics.sp4
-  }
-
-  component NamedRow: QxHField {
+  component PickRow: QxHField {
+    id: pick
     Layout.fillWidth: true
     fixedLabelWidth: true
     labelWidth: Metrics.sp40 + Metrics.w2
     labelFont: Fonts.caption
-  }
-
-  component PickRow: NamedRow {
-    id: pick
     required property string value
     required property string pickName
     property bool pickEnabled: false
     property bool picking: false
     signal pickRequested()
 
-    Field {
+    ScanPathPanel.Field {
       readOnly: true
       text: pick.value
       Accessible.name: pick.labelText
@@ -319,8 +305,6 @@ QxPropertiesPanel {
       checked: pick.picking
       onClicked: pick.pickRequested()
       Accessible.name: pick.pickName
-      ToolTip.text: pick.pickName
-      ToolTip.visible: hovered || visualFocus
     }
   }
 
@@ -329,8 +313,6 @@ QxPropertiesPanel {
     radius: 0
     imageSize: Metrics.sz36 - 2 * Metrics.w1
     Accessible.name: text
-    ToolTip.text: text
-    ToolTip.visible: hovered || visualFocus
   }
 
   component Divider: Rectangle {
@@ -422,25 +404,27 @@ QxPropertiesPanel {
       width: scroll.availableWidth
       spacing: Metrics.sp10
 
-      NamedRow {
-        labelText: qsTr("Target")
-        Field { readOnly: true; text: root.objectLabel(root.workpiece) }
-      }
-      NamedRow {
-        labelText: qsTr("Group")
+      ScanPathPanel.Fields {
+        id: scanFields
+        Layout.leftMargin: Metrics.sp8
+        Layout.rightMargin: Metrics.sp8
+        targetName: root.objectLabel(root.workpiece)
+        feedText: "1"
         QxComboBox {
           id: groupBox
+          Layout.row: 1
+          Layout.column: 1
           Layout.fillWidth: true
+          Layout.minimumWidth: 0
+          Layout.preferredHeight: Metrics.h24
+          font: Fonts.caption
+          leftPadding: Metrics.sp6
+          topPadding: Metrics.sp4
+          bottomPadding: Metrics.sp4
+          Accessible.name: qsTr("Group")
           model: ["G1", "G2"]
           currentIndex: 1
         }
-      }
-      Caption { text: qsTr("Search feed, mm/s") }
-      Field {
-        id: searchFeed
-        text: "1"
-        validator: DoubleValidator { locale: "C"; bottom: 0 }
-        Accessible.name: qsTr("Search feed, mm/s")
       }
 
       QxCollapsibleSection {
@@ -521,7 +505,7 @@ QxPropertiesPanel {
               required property int index
               required property var modelData
               iconName: margin.modelData.icon
-              Field {
+              ScanPathPanel.Field {
                 text: root.activePlane.margins[margin.index]
                 validator: DoubleValidator { locale: "C"; bottom: 0; notation: DoubleValidator.StandardNotation }
                 Accessible.name: qsTr("%1 margin in mm").arg(margin.modelData.side)
@@ -603,11 +587,11 @@ QxPropertiesPanel {
     QxButton {
       text: qsTr("Generate")
       enabled: !!root.workpiece && !App.Calibration.calculating && uDirection.acceptsInput() && vDirection.acceptsInput()
-               && searchFeed.acceptableInput && Number(searchFeed.text) > 0
+               && scanFields.feedAcceptable && scanFields.feedValue > 0
       onClicked: {
         forceActiveFocus()
         App.Calibration.generateScan(root.workpiece.objectId, {planes: root.draftPlanes(), group: groupBox.currentIndex + 1,
-                                                              searchFeedMmS: Number(searchFeed.text)})
+                                                              searchFeedMmS: scanFields.feedValue})
       }
     }
     QxButton {

@@ -72,6 +72,8 @@ QJsonObject chamferInputs(const ChamferRsiStream& stream, const SceneMachiningDa
   using ProbeSettingsIo::vectorArray;
   const auto& motion = *data.motion;
   const auto& path = motion.parameters();
+  const auto& external = *path.external;
+  const auto& edge = external.edge;
   const auto& robot = motion.robot();
   const auto& timing = robot.timing;
   const auto& times = motion.centralMotion().phaseTimes();
@@ -81,8 +83,11 @@ QJsonObject chamferInputs(const ChamferRsiStream& stream, const SceneMachiningDa
                               {"min_deg", joint.qMin}, {"max_deg", joint.qMax},
                               {"rated_speed_deg_s", joint.ratedPayloadSpeedDegreesPerSecond}});
   const auto& ik = robot.model.ik;
+  using Kind = RoboCrap3D::NativeChamferEdge::Kind;
+  const QString kind = edge.kind == Kind::Arc ? QStringLiteral("arc")
+      : edge.kind == Kind::Spline ? QStringLiteral("spline") : QStringLiteral("straight");
   QJsonObject inputs{
-      {"source_kind", "straight"}, {"tool_xyzabc", vectorArray(stream.toolCoordinates)},
+      {"source_kind", kind}, {"tool_xyzabc", vectorArray(stream.toolCoordinates)},
       {"er_in_flange", frameRows(path.erInFlange)}, {"tcp_in_er", frameRows(path.tcpInEr)},
       {"tcp_in_flange", frameRows(robot.flangeToTcp)},
       {"mount_assumption", "Spindle mounting flange coincides with robot flange"},
@@ -100,21 +105,26 @@ QJsonObject chamferInputs(const ChamferRsiStream& stream, const SceneMachiningDa
       {"staging_joints_deg", recordArray(motion.points()[motion.boundary(ChamferBoundary::StagingIn)].joints.data(), 6)},
       {"phase_end_times_s", recordArray(times.data() + 1, 3)}, {"cycle_s", RsiCyclePeriod},
       {"settle_zero_cycles", static_cast<qint64>(stream.increments.size() - stream.motionCycles)}};
-  const auto& straight = *path.straight;
   const auto& binding = *data.cadEdge;
   QJsonArray ends, sides;
-  for (const auto& end : straight.edge.ends)
+  for (const auto& end : edge.ends)
     ends.append(QJsonObject{{"vertex", end.vertex}, {"point_mm", vectorArray(end.point)}});
-  for (const auto& side : straight.edge.sides)
+  for (const auto& side : edge.sides)
     sides.append(QJsonObject{{"face", side.face}, {"normal", vectorArray(side.normal)}, {"inward", vectorArray(side.inward)}});
   inputs.insert("cad_edge", QJsonObject{{"workpiece_id", binding.workpieceId}, {"scene_id", qint64(binding.target)},
       {"path", binding.path}, {"file_sha256", QString::fromLatin1(binding.fileSha256.toHex())},
       {"model_sha256", binding.revision}, {"edge_index", binding.index}, {"ends", ends}, {"sides", sides},
-      {"tolerance_mm", straight.edge.toleranceMm}, {"model_in_base", frameRows(binding.modelInBase)}});
+      {"tolerance_mm", edge.toleranceMm}, {"model_in_base", frameRows(binding.modelInBase)}});
+  if (edge.kind != Kind::Straight) {
+    const auto middle = edge.curve->section(0.5);
+    QJsonObject profile{{"mid_frame", frameRows(middle.frame)}, {"sharp_length_mm", edge.lengthMm}};
+    if (edge.kind == Kind::Arc) profile.insert("sweep_rad", middle.turn);
+    inputs.insert(kind, profile);
+  }
   inputs.insert("placement_record", data.placementRecord);
-  inputs.insert("reverse_travel", straight.reverseTravel);
-  inputs.insert("lead_in_span_mm", straight.leadInMm);
-  inputs.insert("lead_out_span_mm", straight.leadOutMm);
+  inputs.insert("reverse_travel", external.reverseTravel);
+  inputs.insert("lead_in_span_mm", external.leadInMm);
+  inputs.insert("lead_out_span_mm", external.leadOutMm);
   inputs.insert("tcp_radius_mm", path.tcpRadiusMm());
   inputs.insert("surface_offset_mm", path.nominalSeparationMm());
   return inputs;
@@ -225,7 +235,6 @@ SceneMachiningPreparation::SceneMachiningPreparation(WorkspaceController* worksp
   // SceneCalibration emits this when its path is inserted, replaced or removed.
   connect(calibration, &SceneCalibration::availabilityChanged, this,
           &SceneMachiningPreparation::onSourceChanged);
-  connect(calibration, &SceneCalibration::settingsErrorChanged, this, &SceneMachiningPreparation::onSourceChanged);
   connect(&m_playback, &ScenePlayback::failed, this, &SceneMachiningPreparation::setError);
   connect(workspace->scene(), &SceneModel::objectsChanged, this, &SceneMachiningPreparation::onSourceChanged);
   connect(&m_scan, &SceneScan::resultChanged, this, &SceneMachiningPreparation::scanResultChanged);
@@ -265,7 +274,8 @@ SceneObject* SceneMachiningPreparation::previewPath() const
 StatusMessage SceneMachiningPreparation::dryRunStatus() const
 {
   if (preparing()) return {tr("Finish RSI Sampling before Dry Run."), Status::Guidance};
-  if (m_shuttingDown || m_run.active() || m_scan.reviewing()) return {tr("Finish the current run or review first."), Status::Guidance};
+  if (m_shuttingDown || m_run.active() || m_scan.reviewing() || m_calibration->reviewingCalibration())
+    return {tr("Finish the current run or review first."), Status::Guidance};
   if (m_playback.playing() || m_calibration->calculating() || m_machining->calculating())
     return {tr("Trajectory calculation or playback in progress.")};
   if (!m_playback.robotAvailable()) return {tr("Robot preview is not ready."), Status::Guidance};
@@ -279,7 +289,11 @@ void SceneMachiningPreparation::dryRun()
 {
   if (const auto status = dryRunStatus(); !status.text.isEmpty()) { setError(status.text); return; }
   auto* path = previewPath();
-  if (path->machiningPath()) {
+  if (path->planarTarget()) {
+    const auto& scan = *path->touchPath();
+    const auto error = m_workspace->scene()->refineScanError(scan.source, scan.motion->plan());
+    if (!error.isEmpty()) { setError(error); return; }
+  } else if (path->machiningPath()) {
     m_machining->updateCompatibility(path);
     if (const auto* chamfer = m_machining->machiningPath(path->objectId()); chamfer && !chamfer->compatible()) {
       setError(chamfer->incompatibility()); return;
@@ -314,7 +328,8 @@ StatusMessage SceneMachiningPreparation::commandStatus() const
 {
   if (m_shuttingDown || !m_recorder) return {tr("Preparation unavailable.")};
   if (preparing()) return {tr("RSI Sampling…")};
-  if (m_scan.reviewing() || m_candidate) return {tr("Finish the current result review or archive first."), Status::Guidance};
+  if (m_scan.reviewing() || m_candidate || m_calibration->reviewingCalibration())
+    return {tr("Finish the current result review or archive first."), Status::Guidance};
   if (m_run.active()) return {tr("The current robot attempt owns the job.")};
   if (m_playback.active()) return {tr("Stop Dry Run before RSI Sampling."), Status::Guidance};
   if (m_machining->calculating() || m_calibration->calculating()) return {tr("Calculating trajectory…")};
@@ -329,8 +344,8 @@ StatusMessage SceneMachiningPreparation::samplingStatus() const
   const auto* path = selectedPath();
   if (path->kind() == SceneObject::MachiningPath) {
     const auto* geometry = m_machining->machiningPath(path->objectId());
-    if (!geometry->data().cadEdge || !geometry->motion().parameters().straight)
-      return {tr("Only External straight CAD-edge paths support live Sampling."), Status::Guidance};
+    if (!geometry->data().cadEdge || !geometry->motion().parameters().external)
+      return {tr("Only External CAD-edge paths support live Sampling."), Status::Guidance};
     return {geometry->incompatibility(), Status::Error};
   }
   return path->isRefineScan() ? m_scan.routeStatus(*path->touchPath()) : m_calibration->measuredFixtureStatus();
@@ -405,7 +420,7 @@ QString SceneMachiningPreparation::calibrationSourceError(const ProbeSamplingSou
 {
   const auto* path = m_calibration->path();
   if (!path || path->motion != source.motion) return tr("The sampled Calibration Path changed.");
-  if (source.probeInputs != m_calibration->scanProbeInputs()) return tr("The sampled measuring setup changed.");
+  if (const auto error = m_calibration->sampledToolError(source); !error.isEmpty()) return error;
   if (const auto error = m_calibration->spherePlacementError(source.inputs.value("sphere_placement").toObject()); !error.isEmpty()) return error;
   return m_calibration->gaugeUseError(source.motion->plan().gauge);
 }
@@ -476,7 +491,7 @@ void SceneMachiningPreparation::prepare()
   }
   m_chamferId = chamfer ? id : 0;
   m_source = std::move(probe);
-  if (path->isRefineScan() && !m_scan.watchSource(path->touchPath()->source)) {
+  if (path->planarTarget() && !m_scan.watchSource(path->touchPath()->source)) {
     invalidatePrepared(tr("Cannot monitor the sampled workpiece CAD.")); return;
   }
   try {
@@ -642,7 +657,6 @@ QString SceneMachiningPreparation::clearPrepared(const QString& reason)
   if (const auto stage = SessionRecorder::cleanSamplingStage(); !stage.isEmpty()) errors.append(stage);
   const QString error = errors.join(QLatin1Char(' '));
   if (!error.isEmpty()) qInfo().noquote() << "[ERROR] RSI Sampling:" << error;
-  m_scan.releaseSampling();
   m_installing.reset();
   m_chamferId = 0;
   const bool wasPrepared = m_recorder && m_recorder->armedJob();
@@ -749,7 +763,7 @@ void SceneMachiningPreparation::finishProbeMeasurements(const ProbeTouchMotion& 
   }
   m_recorder->addFile({"residual_sets.csv", residualSetsCsv(*result.fit)});
   m_recorder->setResult(resultObject(*result.fit));
-  m_candidate = CalibrationCandidate{m_recorder->sessionAttempt(), std::move(*result.fit), inputs, {}};
+  m_candidate = CalibrationCandidate{m_recorder->sessionAttempt(), std::move(*result.fit), *m_source, {}};
 }
 
 void SceneMachiningPreparation::onCalibrationArchiveWritten(const RecordWriteResult& result)
@@ -770,7 +784,7 @@ void SceneMachiningPreparation::onCalibrationArchiveWritten(const RecordWriteRes
     return;
   }
   const auto candidate = std::exchange(m_candidate, std::nullopt);
-  const QString error = m_calibration->recordCalibrationResult(candidate->fit, result, candidate->inputs.value("sphere_radius_mm").toDouble());
+  const QString error = m_calibration->recordCalibrationResult(candidate->fit, result, candidate->source);
   if (error.isEmpty()) emit calibrationRunFinished({});
   emit availabilityChanged();
 }
@@ -794,6 +808,12 @@ void SceneMachiningPreparation::discardCalibrationArchive()
 
 void SceneMachiningPreparation::onRunReleased()
 {
-  m_workspace->scene()->protectPath(nullptr);
+  auto* scene = m_workspace->scene();
+  const auto id = boundPathId();
+  scene->protectPath(nullptr);
   setError(clearPrepared(m_run.error()));
+  if (const auto* held = scene->findObject(id); held && held->planarTarget()) {
+    const auto& path = *held->touchPath();
+    if (!scene->refineScanError(path.source, path.motion->plan()).isEmpty()) scene->removeObjects({id});
+  }
 }

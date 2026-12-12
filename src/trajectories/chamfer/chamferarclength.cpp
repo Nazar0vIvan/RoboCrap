@@ -137,14 +137,25 @@ public:
 
   ArcTableResult run()
   {
-    auto first = point(0.0);
-    if (!first) return std::move(m_result);
+    const auto& external = m_path.parameters().external;
+    const auto* breaks = external && m_phase == ChamferPhase::Machining ? &external->edge.curve->breaks : nullptr;
+    const int knots = breaks ? static_cast<int>(breaks->size()) : 0;
+    const int intervals = knots ? knots + 1 : InitialIntervals;
     m_result.knots.append({0.0, 0.0});
-    for (int index = 1; index <= InitialIntervals; ++index) {
-      const auto last = point(static_cast<double>(index) / InitialIntervals);
+    std::optional<ArcPoint> first;
+    for (int i = 0; i < intervals; ++i) {
+      double stop = double(i + 1) / intervals;
+      if (knots) {
+        m_nativeSpan = external->reverseTravel ? knots - i : i;
+        if (i < knots) stop = external->reverseTravel ? 1.0 - (*breaks)[knots - 1 - i] : (*breaks)[i];
+      }
+      if (!first || knots) first = point(m_result.knots.last().progress);
+      if (!first) return std::move(m_result);
+      const auto last = point(stop);
       if (!last || !appendInterval(*first, *last, 0)) return std::move(m_result);
       first = last;
     }
+
     if (m_result.knots.last().distance <= GeomConst::Eps)
       m_result.error = QStringLiteral("TCP curve length is degenerate.");
     return std::move(m_result);
@@ -163,7 +174,7 @@ private:
   std::optional<ArcPoint> point(double progress)
   {
     if (!chargeEvaluations(1)) return std::nullopt;
-    const auto differential = m_path.phaseArcDifferential(m_phase, progress);
+    const auto differential = m_path.phaseArcDifferential(m_phase, progress, m_nativeSpan);
     if (!differential) {
       m_result.error = QStringLiteral("Invalid analytical TCP differential during arc-length calculation.");
       return std::nullopt;
@@ -302,6 +313,7 @@ private:
 
   const ChamferPath& m_path;
   const ChamferPhase m_phase;
+  int m_nativeSpan = -1; // Both endpoints and all quadrature nodes use this same smooth polynomial.
   ArcTableResult m_result;
 };
 

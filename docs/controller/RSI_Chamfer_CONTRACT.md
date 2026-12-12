@@ -1,6 +1,6 @@
 # RSI_Chamfer nominal run: controller/PC contract
 
-The application archives confirmed External straight-edge jobs; hole paths are preview-only. The repository reader accepts job versions 2 and 3.
+The application archives confirmed External Straight, Arc and Spline jobs; hole paths are preview-only. The repository reader accepts job versions 2 and 3.
 The KRL sequence is HOME, PTP PsIn, LIN LeadStart, lead-in / machining / lead-out
 under RSI, LIN PsOut and HOME. Only completed RSI permits return. Force correction is disabled.
 
@@ -77,12 +77,11 @@ At LeadStart, Start high with Operation 3, TouchIndex 0 and Result 0 requests sp
 An eligible External sample installs a typed Chamfer table in Prepared. The receive callback answers the newest valid request and echoes its IPOC; it must not write console output in the 4 ms receive/reply path.
 
 Internal or disconnected requests are refused before retiring an idle job; an admitted replacement retires it first.
-For the historical standalone Test LIN table, the first accepted Start = 1 request sends increments[0].
-Subsequent requests send successive increments. While empty, Start = 1 sends Stop 1 and Result 0.
+While empty, Start = 1 sends Stop 1 and Result 0.
 Before clearing/installing, the device discards requests already buffered in its socket without
 replying or advancing either stream; outgoing accepted-peer rows remain in the outgoing capture.
-It resets the learned UDP source port, learning it again from a
-subsequent valid request. Configured addresses and the bound socket remain available.
+It resets the learned UDP source port and learns it from a valid request with Running access.
+Configured addresses and the bound socket remain available.
 A prepared Chamfer table without motion permission answers Start-high with zero correction, Stop 1 and Result 0.
 
 Offsets are written with six fixed decimal places. Initialize reconstruction from the
@@ -115,13 +114,19 @@ robot/tool revision, the bound CAD file and accepted placement. The first pendin
 
 `plan.csv` starts with the time-zero TCP and joints. Each motion row gives the analytical target,
 joints checked against the pose reconstructed from rounded corrections, and the increment.
-The final 50 settling cycles are counted in `session.json`. Historical executed sessions additionally contain
+The final 50 settling cycles are counted in `session.json`. For AUT EXT, acquisition belongs to
+the job ID and execution UUID, with both RSI and PLC drains required. Once capture and release
+are complete, a pending archive write does not gate another eligible Sampling or Start. The
+original attempt's folder or error goes to the Status Bar; there is no Machining Retry.
+Historical executed sessions additionally contain
 `rsi.csv`, `rsi_timing.csv` and available PLC rows. Their recording interval spans the first and last stored
 RSI requests. A capture ending before the Result 1 echo has outcome `failed`. See the [record format](../code_context/RECORDS_FORMAT.md).
 
-Example request and reply (values illustrative):
+Example request and reply (illustrative, not evidence of a complete exchange). Program 3
+requires a single Operation 3, TouchIndex 0, binary Touch and Delay. Touch is telemetry,
+not a contact trigger for the Chamfer stream.
 
-    <Rob TYPE="KUKA"> ... <Start>1</Start><Result>0</Result><IPOC>123456</IPOC></Rob>
+    <Rob TYPE="KUKA"><Start>1</Start><Result>0</Result><TouchIndex>0</TouchIndex><Touch>0</Touch><Operation>3</Operation><Delay D="0"/><IPOC>123456</IPOC></Rob>
     <Sen Type="ImFree"><RKorr X="0.020000" Y="-0.000312" Z="0.001000" A="0.000000"
       B="0.000000" C="0.012000" /><Stop>0</Stop><Result>0</Result><IPOC>123456</IPOC></Sen>
 
@@ -134,7 +139,7 @@ interface 192.168.2.200) using the
 configured share credentials. Unmount error `-2` permits a fresh mount attempt; other
 cleanup errors abort. The helper returns TRUE only when the final mount reports
 `#DATA_OK`; only then does `READ_JOB()` open `/RoboCrapJobs/shared_data.txt`.
-The application writes version 3 for supported External straight edges using eight CRLF rows, `;` separators, six-decimal
+The application writes version 3 for all supported External edge types using eight CRLF rows, `;` separators, six-decimal
 floats and decimal integer S/T. XYZ is mm; ABC is principal Z-Y-X in degrees.
 
 1. `3`: format version.

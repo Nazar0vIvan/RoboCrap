@@ -12,10 +12,10 @@ configuration in `controller/rsi_config/` and the shared KRL helpers in `control
 - `REMOUNT_SHARE.src`, `READ_POS.src` and `READ_FRAME.src`: the helpers of
   `RSI_Chamfer`.
 
-PC side: Sampling requires the generated combined path and current measured SPH25 and EG22 placements.
+PC side: Combined Generate and Sampling require current scan-qualified Precise placements of both SPH25 and EG22, the measuring TCP and the selected Search Feed. Neither Rough placement nor a calibration-derived sphere centre alone qualifies. There is no separate requirement for an applied calibration record. Sampling uses the generated combined path.
 The worker runs `sampleProbeCalibrationRsi` on the submitted motion. With RSI connected, the PC writes
 `C:/RoboCrapJobs/shared_data.txt`, installs the numbered profiles without permission, checks the matching
-acknowledgement and digest, then publishes the sampled archive and arms the record. There is no offline fallback.
+operation/job acknowledgement, current fixture and tool inputs and live file digest, then publishes the sampled archive and arms the record. This local confirmation is not a KRL read or motion permission.
 
 ## AUT EXT start
 
@@ -90,7 +90,7 @@ one Search profile per sampled touch. For the M5 reference route, 1–48 are Cal
 
 ## shared_data.txt
 
-The controller reads `/RoboCrapJobs/shared_data.txt` after `REMOUNT_SHARE()`, from the PC share `C:/RoboCrapJobs/`. The sampled record stores the SHA-256 of the serialized file in `inputs.shared_data_sha256`. Live export uses the same byte array. A failed export leaves the sample folder available and the recorder unarmed. Version 4, CRLF rows, `;`
+The controller reads `/RoboCrapJobs/shared_data.txt` after `REMOUNT_SHARE()`, from the PC share `C:/RoboCrapJobs/`. The sampled record stores the SHA-256 of the serialized file in `inputs.shared_data_sha256`. Live export uses the same byte array. A failed export publishes no new sampled folder and leaves the recorder unarmed. Earlier completed archives survive. The PC also checks the working bytes on Resume; continuation of the loaded step loop is not a fresh program entry. Version 4, CRLF rows, `;`
 separators, six-decimal floats and decimal integer S/T:
 
 1. `4;1` identifies job format 4 and operation 1 (Calibration).
@@ -125,7 +125,7 @@ also requires a successful close. A read failure returns after the initial HOME 
 `RSI_CREATE`; the next remount closes any file left open.
 
 The PC removes the file with the other released controller exports at startup, accepted job replacement
-(External Chamfer, planar Scan or Calibration), source invalidation and orderly shutdown. Recovery retains ownership
+(External Chamfer, Planar or Sphere Scan or Calibration), source invalidation and orderly shutdown. Recovery retains ownership
 until release. A removal failure is reported and blocks replacement. With the file absent KRL stops after HOME.
 
 ## KRL flow and failures
@@ -165,7 +165,9 @@ no pending command, step IDLE, APPL_RUN off and state neither Running nor Interr
 Outside AUT EXT, PRO_ACT must also be off. Release clears the job; startup does not reconstruct the interrupted attempt. Repeat Start requires fresh Sampling.
 
 `touches.csv` keeps the first reported joint angles per detected touch, including on failure.
-A computed fit supplies `residual_sets.csv`. A successful session also stores the fitted values
+A computed fit supplies `residual_sets.csv`. Only a matching successful archive write opens review.
+Reassign commits the fitted probe and sphere values together, retaining the unchanged sphere's Scan evidence.
+A successful session also stores the fitted values
 in `session.json`. `python -I python/calibration/calibration_fit.py records/<folder>` repeats
 the fit from the plan and touch angles. See the [record format](../code_context/RECORDS_FORMAT.md).
 

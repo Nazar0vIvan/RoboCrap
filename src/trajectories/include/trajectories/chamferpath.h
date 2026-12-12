@@ -29,20 +29,13 @@ inline QString chamferPhaseLabel(ChamferPhase phase)
   return {};
 }
 
-struct StraightChamferSection
-{
-  V3d midpoint = V3d::Zero(); // Offset from the sharp corner, native mm.
-  V3d axis = V3d::Zero(), outward = V3d::Zero(); // Native unit directions.
-};
-
-struct StraightChamferParameters
+struct ExternalChamferParameters
 {
   RoboCrap3D::NativeChamferEdge edge;
   M4d modelInBase = M4d::Identity();
   bool reverseTravel = false;
   double leadInMm = 5.0;
   double leadOutMm = 5.0;
-  std::optional<StraightChamferSection> section(double setback) const;
 };
 
 struct ChamferPathParameters
@@ -56,7 +49,7 @@ struct ChamferPathParameters
   ChamferLeadParameters leadIn;
   ChamferLeadParameters leadOut;
   double stagingDistance = 10.0;
-  std::optional<StraightChamferParameters> straight;
+  std::optional<ExternalChamferParameters> external;
   M4d erInFlange = M4d::Identity();
   M4d tcpInEr = M4d::Identity();
   static constexpr double NominalRadiusMm = 3.0;
@@ -82,7 +75,7 @@ struct ChamferArcDifferential
 
 struct ChamferPathResult;
 
-// Owns the numerical hole or external straight-edge path.
+// Owns the numerical hole or external CAD-edge path.
 class ChamferPath
 {
 public:
@@ -91,17 +84,17 @@ public:
   const V3d& outwardAxis() const { return m_outwardAxis; }
   V3d stagingPoint() const;
   // Copies the selected free lead endpoint orientation to P_s.
-  // A hole shares one staging position. A straight edge offsets each free end outward.
+  // A hole shares one staging position. An external edge offsets each free end outward.
   std::optional<M4d> stagingPose(ChamferPhase lead) const;
   // Ellipse parameter in radians, not arc length or cylinder azimuth.
   // Zero starts at the major-axis endpoint; increasing values follow the
   // chosen outward axis.
   std::optional<ChamferPathSample> evaluate(double angleRad) const;
-  // Hole progress parameterizes its ellipse or spatial lead. Straight progress is a fraction of phase length.
+  // Hole progress parameterizes its ellipse or spatial lead. External cut progress is a directed native parameter fraction, not distance.
   std::optional<ChamferPathSample> evaluatePhase(ChamferPhase phase, double progress) const;
   // Analytical TCP-origin derivatives only; no quaternion or joint calculations.
   std::optional<ChamferArcDifferential> phaseArcDifferential(ChamferPhase phase,
-                                                           double progress) const;
+                                                           double progress, int nativeSpan = -1) const;
   // Finite nonnegative TCP curvature bounds (1/mm), in ChamferPhases order.
   std::optional<std::array<double, 3>> phaseCurvatureBounds() const;
 
@@ -116,11 +109,12 @@ private:
   std::optional<PositionDerivatives> machiningDerivatives(double angleRad) const;
   std::optional<ChamferPathSample> machiningSample(double angleRad, bool includeOrientation) const;
   QString initializeLeadFrames();
-  QString initializeStraight();
-  std::optional<std::pair<double, double>> straightSpan(ChamferPhase phase) const; // Start station and length, mm.
+  QString initializeExternal();
+  std::optional<ChamferPathSample> externalSample(double cutFraction, double extensionMm) const;
 
-  V3d m_travel = V3d::Zero();
-  double m_edgeLength = 0.0;
+  M4d m_tcpInSection = M4d::Identity();
+  V3d m_inwardInSection = V3d::Zero();
+  double m_cutCurvature = 0.0; // Whole-cut upper bound, 1/mm.
 
   ChamferPathParameters m_parameters;
   V3d m_outwardAxis = V3d::UnitZ();

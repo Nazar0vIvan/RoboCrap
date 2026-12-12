@@ -13,7 +13,7 @@ class QNetworkDatagram;
 class QTimer;
 class QUdpSocket;
 
-enum class SessionKind { TestLin = 0, Calibration = 1, Scan = 2, Chamfer = 3 };
+enum class SessionKind { Calibration = 1, Scan = 2, Chamfer = 3 };
 
 enum class MachiningRunPhase { Approach, WaitingOn, Cutting, WaitingOff, SendingResult, WaitingEcho, Stopping, Retreat };
 const char* machiningRunPhaseName(MachiningRunPhase phase);
@@ -92,7 +92,7 @@ public:
     bool validSignals = false;
     bool start = false;
     qint64 result = 0;
-    qsizetype touchIndex = 0; // Stream index; 0 when the context leaves TouchIndex unconnected.
+    qsizetype touchIndex = 0; // One-based Search number or zero for Chamfer.
     bool touch = false; // Touch 1: the probe input $IN[8] of RSI_Probe_Calibration is on.
     std::optional<V6d> joints; // AIPos A1-A6, deg; empty when missing or not numeric.
     bool delayed = false;
@@ -122,7 +122,7 @@ public slots:
     return m_attempt.jobId.isEmpty() && m_streams.isEmpty() && m_profiles.isEmpty();
   }
   // Discard buffered requests and reset run/peer state; install the table in Idle.
-  // Numbered probes use profiles[TouchIndex - 1]. Chamfer and Test LIN use streams[0].
+  // Numbered probes use profiles[TouchIndex - 1]. Chamfer uses streams[0].
   void setCorrections(const QVector<QVector<V6d>>& streams, const ProbeAttempt& job,
                       const QVector<ProbeSearchProfile>& profiles = {});
   void armMachiningCapture(const ProbeAttempt& attempt);
@@ -174,7 +174,7 @@ private:
   void onCaptureTimer();
 
   QUdpSocket* m_sock = nullptr;
-  std::optional<SocketEndpoints> m_endpoints; // Without a peer port; never cleared after the first valid set.
+  QHostAddress m_peerAddress;
   quint16 m_pp = 0; // Learned from the first accepted controller packet.
 
   QVector<QVector<V6d>> m_streams;
@@ -187,8 +187,8 @@ private:
   qsizetype m_index = 0;
   // TouchIndex reported in the current search; 0 after a Start = 0 packet or a new table.
   qsizetype m_reportedTouch = 0;
-  enum class ScanAccess { LegacyTest, Prepared, Running, Paused, Revoked };
-  ScanAccess m_scanAccess = ScanAccess::LegacyTest;
+  enum class ScanAccess { Prepared, Running, Paused, Revoked };
+  ScanAccess m_scanAccess = ScanAccess::Prepared;
   bool m_scanStartHigh = false;
   qsizetype m_scanSearch = 0; // Last admitted rising Start, retained across Start-low packets.
   RunState m_state = RunState::Idle;

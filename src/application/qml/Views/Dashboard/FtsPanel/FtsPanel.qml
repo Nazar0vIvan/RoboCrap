@@ -20,13 +20,14 @@ QxGroupBox {
   ColumnLayout {
     spacing: Metrics.sp12
 
-    // Constant text on one elided line, hidden by opacity, so connecting never resizes the window.
     Text {
+      readonly property string recordingError: root.fts?.data.recordingError ?? ""
       Layout.fillWidth: true
+      Layout.minimumWidth: 0
       Layout.preferredWidth: 0
-      opacity: root.connected ? 0 : 1
-      text: qsTr("Connect FTS in Settings.")
-      color: Colors.foreground.medium
+      opacity: recordingError || !root.connected ? 1 : 0
+      text: recordingError || qsTr("Connect FTS in Settings.")
+      color: recordingError ? Colors.maxColor : Colors.foreground.medium
       font: Fonts.caption
       elide: Text.ElideRight
     }

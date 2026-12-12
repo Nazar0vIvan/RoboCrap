@@ -1,7 +1,6 @@
 // ftsdevice.cpp
 
 #include "devices/fts/ftsdevice.h"
-#include "common/socketconfigutils.h"
 
 #include <QDateTime>
 #include <QDebug>
@@ -96,6 +95,7 @@ void FtsDevice::startDevice()
 	QObject::connect(m_savePoll, &QTimer::timeout, this, &FtsDevice::onLogSaveFinished);
 
   emit stateReady({
+    {"recordingError", QString{}},
     {"fx", 0.0},
     {"fy", 0.0},
     {"fz", 0.0},
@@ -124,27 +124,17 @@ void FtsDevice::stopDevice()
 // Reached only through AbstractDevice::invoke, which refuses calls while the device is stopped.
 void FtsDevice::connectDevice(const QVariantMap& config)
 {
-	std::optional<SocketEndpoints> parsed;
-	if (!config.isEmpty()) {
-		parsed = parseSocketEndpoints(config);
-		if (!parsed || !parsed->peerPort) {
-			qInfo().noquote() << "[ERROR]" << objectName() + ":" << "Invalid socket configuration";
-			return;
-		}
-	}
-	if (!parsed && !m_endpoints) {
-		qInfo().noquote() << "[ERROR]" << objectName() + ":" << "Socket configuration is incomplete";
+	const auto parsed = parseSocketEndpoints(config);
+	if (!parsed || !parsed->peerPort) {
+		qInfo().noquote() << "[ERROR]" << objectName() + ":" << "Invalid socket configuration";
 		return;
 	}
 
 	// Before the endpoints are replaced, so Stop still reaches the old peer.
 	if (m_sock->state() != QAbstractSocket::UnconnectedState) disconnectDevice();
-	if (parsed) m_endpoints = parsed;
-	const SocketEndpoints& endpoints = *m_endpoints;
+	m_endpoints = *parsed;
 
-	emit stateReady({{"connectionConfig", connectionConfigMap(endpoints)}});
-
-	if (!m_sock->bind(endpoints.localAddress, endpoints.localPort,
+	if (!m_sock->bind(m_endpoints.localAddress, m_endpoints.localPort,
 									 QUdpSocket::ShareAddress | QUdpSocket::ReuseAddressHint)) {
 		qInfo().noquote() << "[ERROR]" << objectName() + ":" << QString("Bind failed: %1").arg(m_sock->errorString());
 		return;
@@ -153,31 +143,18 @@ void FtsDevice::connectDevice(const QVariantMap& config)
 
 	qInfo().noquote() << "[OK]" << objectName() + ":"
 			<< QString("Socket connected: local [%1]:%2, peer [%3]:%4")
-					 .arg(endpoints.localAddress.toString())
-					 .arg(endpoints.localPort)
-					 .arg(endpoints.peerAddress.toString())
-					 .arg(*endpoints.peerPort);
+					 .arg(m_endpoints.localAddress.toString())
+					 .arg(m_endpoints.localPort)
+					 .arg(m_endpoints.peerAddress.toString())
+					 .arg(*m_endpoints.peerPort);
 }
 
 // Callers run while the device is started (stopDevice, connectDevice, invoke), so m_sock exists.
 void FtsDevice::disconnectDevice()
 {
-	if (isSocketReady()) stopStreaming();
-
+	if (isSocketReady() && sendRequest(kStopCmd)) emit streamReset();
 	m_sock->close();
-	m_rxTimeout->stop();
-
-	m_batch.clear();
-	m_needBase = true;
-	m_hasPub = false;
-	m_streaming = false;
-	m_streamRequested = false;
-	m_startPending = false;
-	m_stopRequested = false;
-
-	stopLogRecording();
-
-	publishControlState();
+	finishStream();
 	qInfo().noquote() << "[OK]" << objectName() + ":" << "Socket disconnected";
 }
 
@@ -202,6 +179,7 @@ void FtsDevice::startStreaming()
 	m_startPending = true;
 	m_stopRequested = false;
 	m_rxTimeout->start();
+	emit stateReady({{"recordingError", QString{}}});
 	publishControlState();
 
 	emit streamReset();
@@ -209,7 +187,13 @@ void FtsDevice::startStreaming()
 
 void FtsDevice::stopStreaming()
 {
-	if (!sendRequest(kStopCmd)) return;
+	const bool sent = sendRequest(kStopCmd);
+	// A queued Stop can run after the receive deadline but before the timer callback.
+	if (m_logEnabled && (!isSocketReady() || m_rxTimeout->remainingTime() <= 0)) {
+		finishStream();
+		return;
+	}
+	if (!sent) return;
 	if (m_logEnabled) processBatch();
 	m_streamRequested = false;
 	m_startPending = false;
@@ -242,8 +226,8 @@ void FtsDevice::onReadyRead()
 	while (m_sock && m_sock->hasPendingDatagrams()) {
 		const QNetworkDatagram datagram = m_sock->receiveDatagram(m_sock->pendingDatagramSize());
 		// Datagrams arrive only while bound, so the endpoints exist.
-		if (datagram.senderAddress() != m_endpoints->peerAddress
-				|| datagram.senderPort() != *m_endpoints->peerPort) continue;
+		if (datagram.senderAddress() != m_endpoints.peerAddress
+				|| datagram.senderPort() != *m_endpoints.peerPort) continue;
 
 		const auto parsed = parseResponse(datagram.data());
 		if (!parsed) continue;
@@ -277,18 +261,30 @@ void FtsDevice::onReadyRead()
 
 void FtsDevice::onRxTimeout()
 {
-	if (m_logEnabled) processBatch();
 	if (m_startPending)
 		qInfo().noquote() << "[ERROR]" << objectName() + ":"
 				<< "No FTS data received after Start; check the sensor connection";
+	finishStream();
+}
+
+void FtsDevice::finishStream()
+{
+	if (m_logEnabled) {
+		m_logEnabled = false;
+		m_log.clear();
+		const auto error = isSocketReady()
+				? tr("FTS receive timeout. Recording discarded.")
+				: tr("FTS disconnected. Recording discarded.");
+		qInfo().noquote() << "[ERROR]" << objectName() + ":" << error;
+		emit stateReady({{"recordingError", error}});
+	}
+	m_rxTimeout->stop();
 	m_batch.clear();
 	m_needBase = true;
 	m_hasPub = false;
 	m_streaming = false;
 	m_streamRequested = false;
 	m_startPending = false;
-
-	stopLogRecording();
 
 	publishControlState();
 }
@@ -369,7 +365,7 @@ bool FtsDevice::sendRequest(quint16 cmd)
 	qToBigEndian<quint16>(cmd, raw + 2);
 	qToBigEndian<quint32>(kContinuousSamples, raw + 4);
 
-	if (m_sock->writeDatagram(data, m_endpoints->peerAddress, *m_endpoints->peerPort) != data.size()) {
+	if (m_sock->writeDatagram(data, m_endpoints.peerAddress, *m_endpoints.peerPort) != data.size()) {
 		qInfo().noquote() << "[ERROR]" << objectName() + ":" << QString("Failed to send FTS command: %1").arg(m_sock->errorString());
 		return false;
 	}

@@ -59,16 +59,17 @@ signals:
 
 private:
   std::optional<ChamferPathParameters> sourceParameters() const;
-  QString admitStraightEdge();
+  QString admitExternalEdge();
   void synchronizeDraftAxis();
-  void synchronizeStraightPreview();
+  void synchronizeExternalPreview();
+  QString coverageError(const ChamferPath& path) const;
   bool ownsPlayback() const;
   void applyRobotModel();
   void robotSetupChanged();
   void refreshCompatibility();
   void updateSourceWatches();
   QString placementError(quint32 target) const;
-  QString straightSourceError(const RoboCrap3D::DrawingEdge& edge, const QJsonObject& placement) const;
+  QString externalSourceError(const RoboCrap3D::DrawingEdge& edge, const QJsonObject& placement) const;
   QString calculationError() const;
   void onObjectAdded(SceneObject* object);
   void onObjectRemoved(quint32 id);
@@ -88,7 +89,7 @@ private:
   quint32 m_inputId = 0;
   quint32 m_pathId = 0;
   std::shared_ptr<const RoboCrap3D::DrawingEdge> m_edge, m_calculationEdge;
-  std::optional<RoboCrap3D::StraightEdgeSource> m_admitted;
+  std::optional<RoboCrap3D::ChamferEdgeSource> m_admitted;
   QString m_draftSourceError;
   QJsonObject m_calculationPlacement;
   QString m_error;

@@ -60,7 +60,6 @@ signals:
   void spindleColletChanged();
   void activeToolChanged();
   void measuringTcpChanged();
-  void measuringBallCentreChanged();
 
 private:
   SceneModel& m_scene;

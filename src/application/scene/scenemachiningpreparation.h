@@ -34,7 +34,6 @@ class SceneMachiningPreparation final : public QObject
   Q_PROPERTY(bool scanArchiveFailed READ scanArchiveFailed NOTIFY scanResultChanged FINAL)
   Q_PROPERTY(QString calibrationArchiveError READ calibrationArchiveError NOTIFY calibrationArchiveErrorChanged FINAL)
   Q_PROPERTY(bool canResumeCalibration READ canResumeCalibration NOTIFY availabilityChanged FINAL)
-  Q_PROPERTY(QString calibrationInterruption READ calibrationInterruption NOTIFY availabilityChanged FINAL)
   Q_PROPERTY(StatusMessage interruptionStatus READ interruptionStatus NOTIFY availabilityChanged FINAL)
   Q_PROPERTY(bool calibrationRunning READ calibrationRunning NOTIFY calibrationRunChanged FINAL)
   Q_PROPERTY(int calibrationDetected READ calibrationDetected NOTIFY calibrationRunChanged FINAL)
@@ -87,7 +86,6 @@ public:
   Q_INVOKABLE void resumeCalibration();
   // Status-bar line while this run's program is interrupted or resuming; empty otherwise.
   StatusMessage interruptionStatus() const;
-  QString calibrationInterruption() const { return interruptionStatus().text; }
 
 signals:
   void machiningArchiveChanged();
@@ -103,7 +101,7 @@ signals:
   void scanResultChanged();
   void calibrationRunChanged();
   void calibrationArchiveErrorChanged();
-  // A capture failed, or its archived fit is now the saved last calibration.
+  // A capture failed, or its archived fit is ready for review.
   void calibrationRunFinished(const QString& error);
 
 private:
@@ -111,7 +109,7 @@ private:
   {
     ProbeAttempt attempt;
     ProbeCalibrationFit fit;
-    QJsonObject inputs; // Includes the sampled motion's full-precision sphere_radius_mm.
+    ProbeSamplingSource source;
     QString archiveError;
   };
   void onCalibrationArchiveWritten(const RecordWriteResult& result);

@@ -7,7 +7,6 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
-#include <utility>
 
 const QStringList EndGaugeObservations::FaceNames{
     QStringLiteral("wide"), QStringLiteral("end"), QStringLiteral("top")};
@@ -20,17 +19,17 @@ const QStringList& EndGaugeObservations::scanFaceNames(bool external)
 
 namespace {
 
-std::optional<M4d> datumFrame(const M3d& normals, const V3d& offsets)
+std::optional<M4d> datumFrame(const M3d& normals, const V3d& offsets, const std::optional<V3d>& signs)
 {
   const Eigen::JacobiSVD<M3d, Eigen::ComputeFullU | Eigen::ComputeFullV> solve(normals);
   if (solve.info() != Eigen::Success || solve.singularValues().z() <= 0.0
       || solve.singularValues().z() < 0.1 * solve.singularValues().x()) return {};
   const V3d origin = solve.solve(offsets);
-  const V3d z = normals.row(2).transpose();
-  const auto x = prjUnitOnPlane(-normals.row(0).transpose(), z);
+  const V3d z = (signs ? signs->z() : 1.0) * normals.row(2).transpose();
+  const auto x = prjUnitOnPlane((signs ? signs->x() : 1.0) * normals.row(0).transpose(), z);
   if (!x || !origin.allFinite()) return {};
   const V3d y = z.cross(*x);
-  if (!isBasis(*x, y, z) || y.dot(normals.row(1)) <= 0.0) return {};
+  if (!isBasis(*x, y, z) || (signs && signs->y() * y.dot(normals.row(1)) <= 0.0)) return {};
   return makeTransform(basis2rot({*x, y, z}), origin);
 }
 
@@ -39,6 +38,20 @@ std::optional<M4d> datumFrame(const M3d& normals, const V3d& offsets)
 ThreePlaneFit ThreePlaneObservations::fit(const NativeXyzDatums& cad) const
 {
   if (!cad.error.isEmpty()) return {{}, cad.error};
+  const V3d signs = cad.normals.diagonal().array().sign().matrix();
+  auto result = fitCorner(cad.toleranceMm, signs);
+  if (!result.workpieceInBase) return result;
+  if (const auto native = datumFrame(cad.normals, cad.offsets, signs)) {
+    *result.workpieceInBase *= inverseRigidTransform(*native);
+  } else {
+    result.workpieceInBase.reset();
+    result.diagnostic = QStringLiteral("Invalid native datum frame.");
+  }
+  return result;
+}
+
+ThreePlaneFit ThreePlaneObservations::fitCorner(double toleranceMm, const std::optional<V3d>& signs) const
+{
   if (!positiveFinite(compensationRadiusMm) || !positiveFinite(physicalBallRadiusMm))
     return {{}, QStringLiteral("Compensation and physical ball radii must be finite and positive.")};
   ThreePlaneFit result;
@@ -60,7 +73,7 @@ ThreePlaneFit ThreePlaneObservations::fit(const NativeXyzDatums& cad) const
       scatter = std::max(scatter, std::abs(residual));
     }
   }
-  const double band = physicalBallRadiusMm + scatter + cad.toleranceMm;
+  const double band = physicalBallRadiusMm + scatter + toleranceMm;
   QStringList evidence;
   for (int face = 0; face < 3; ++face) {
     int sign = 0;
@@ -95,26 +108,27 @@ ThreePlaneFit ThreePlaneObservations::fit(const NativeXyzDatums& cad) const
       return result;
     }
   }
-  const auto native = datumFrame(cad.normals, cad.offsets);
-  const auto measured = datumFrame(normals, offsets);
-  if (!native || !measured) {
-    result.diagnostic = QStringLiteral("The compensated corner or signed datum frame is ill-conditioned or inconsistent.");
-    return result;
-  }
-  result.workpieceInBase = *measured * inverseRigidTransform(*native);
-  result.diagnostic = QStringLiteral("Side band %1 mm. %2").arg(band).arg(evidence.join(", "));
+  result.workpieceInBase = datumFrame(normals, offsets, signs);
+  result.diagnostic = result.workpieceInBase
+      ? QStringLiteral("Side band %1 mm. %2").arg(band).arg(evidence.join(", "))
+      : QStringLiteral("The compensated corner or signed datum frame is ill-conditioned or inconsistent.");
   return result;
 }
 
 ThreePlaneFit EndGaugeObservations::fitGauge(const NativeXyzDatums& cad) const
 {
-  auto result = fit(cad);
+  return checkGauge(fit(cad));
+}
+
+ThreePlaneFit EndGaugeObservations::checkGauge(ThreePlaneFit result) const
+{
   if (!result.workpieceInBase) return result;
   const auto& placement = *result.workpieceInBase;
-  const V3d lower{0.0, -22.0, -35.0};
-  const V3d upper{9.0, 0.0, 0.0};
+  const V3d dimensions{9.0, 22.0, 35.0};
   constexpr double roundingMm = 0.0001;
-  const M3d baseToWorkpiece = placement.topLeftCorner<3, 3>().transpose();
+  M3d inward = placement.topLeftCorner<3, 3>().transpose();
+  for (int axis = 0; axis < 3; ++axis)
+    if (inward.row(axis).dot(result.outwardNormals.row(axis)) > 0.0) inward.row(axis) *= -1.0;
   const V3d origin = placement.topRightCorner<3, 1>();
   QStringList patches;
   for (int face = 0; face < 3; ++face) {
@@ -123,7 +137,7 @@ ThreePlaneFit EndGaugeObservations::fitGauge(const NativeXyzDatums& cad) const
     V3d maximum = -minimum;
     for (const auto& point : ballCentres[face]) {
       const V3d relative = point - origin;
-      const V3d contact = baseToWorkpiece * (relative - normal * normal.dot(relative));
+      const V3d contact = inward * (relative - normal * normal.dot(relative));
       if (!contact.allFinite()) {
         result.workpieceInBase.reset();
         result.diagnostic = QStringLiteral("%1 contact projection is not finite.").arg(FaceNames[face]);
@@ -134,8 +148,8 @@ ThreePlaneFit EndGaugeObservations::fitGauge(const NativeXyzDatums& cad) const
     }
     const int u = (face + 1) % 3;
     const int v = (face + 2) % 3;
-    const double overEdge = std::max({0.0, lower[u] - minimum[u], maximum[u] - upper[u],
-                                      lower[v] - minimum[v], maximum[v] - upper[v]});
+    const double overEdge = std::max({0.0, -minimum[u], maximum[u] - dimensions[u],
+                                      -minimum[v], maximum[v] - dimensions[v]});
     patches.append(QStringLiteral("%1 spread %2 x %3 mm, outside edge %4 mm")
                        .arg(FaceNames[face]).arg(maximum[u] - minimum[u]).arg(maximum[v] - minimum[v]).arg(overEdge));
     if (overEdge > roundingMm) {

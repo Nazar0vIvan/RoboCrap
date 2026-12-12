@@ -89,8 +89,6 @@ private:
   QString m_jobId;
   QPair<QString, QUuid> m_drain;
 
-  std::optional<SocketEndpoints> m_endpoints; // With a peer port; never cleared after the first valid set.
-
   QByteArray m_rx;
   QQueue<QVariantMap> m_queue;
   QHash<quint8, QVariantMap> m_pend;

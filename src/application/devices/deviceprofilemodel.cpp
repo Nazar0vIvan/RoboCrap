@@ -1,11 +1,11 @@
 #include "deviceprofilemodel.h"
 
+#include "devices/abstractdevice.h"
+#include "scene/probesettingsio.h"
+
+#include <QCoreApplication>
 #include <QDebug>
-#include <QFile>
-#include <QJsonArray>
-#include <QJsonDocument>
-#include <QJsonObject>
-#include <QJsonParseError>
+#include <utility>
 
 DeviceProfileModel::DeviceProfileModel(QObject* parent) : QAbstractTableModel(parent)
 {
@@ -24,50 +24,18 @@ int DeviceProfileModel::columnCount(const QModelIndex& parent) const
 
 QVariant DeviceProfileModel::data(const QModelIndex& index, int role) const
 {
-  if (!index.isValid()
-      || index.row() < 0
-      || index.row() >= m_devices.size()) {
-    return {};
-  }
+  if (!index.isValid() || index.row() >= m_devices.size()) return {};
+  const auto& profile = m_devices.at(index.row());
+  if (role == DriverRole) return profile.value("driver");
+  if (role != Qt::DisplayRole || index.column() >= StatusColumn) return {};
 
-  const Device& device = m_devices.at(index.row());
-
-  if (role == DriverRole) return device.driver;
-
-  if (role != Qt::DisplayRole) return {};
-
-  switch (index.column()) {
-    case DeviceColumn:
-      return device.name.isEmpty() ? tr("N/D") : device.name;
-    case LocalAddressColumn:
-      return device.localAddress.isEmpty()
-                 ? tr("N/D")
-                 : device.localAddress;
-    case LocalPortColumn:
-      return device.localPort >= 0
-                 ? QVariant(device.localPort)
-                 : QVariant(tr("N/D"));
-    case PeerAddressColumn:
-      return device.peerAddress.isEmpty()
-                 ? tr("N/D")
-                 : device.peerAddress;
-    case PeerPortColumn:
-      return device.peerPort >= 0
-                 ? QVariant(device.peerPort)
-                 : QVariant(tr("N/D"));
-    case ProtocolColumn:
-      return device.protocol.isEmpty()
-                 ? tr("N/D")
-                 : device.protocol;
-    case OpenModeColumn:
-      return device.openMode.isEmpty()
-                 ? tr("N/D")
-                 : device.openMode;
-    case StatusColumn:
-      return {}; // Live status belongs to DeviceRunner, not the profile defaults.
-    default:
-      return {};
-  }
+  static const char* const keys[] = {"name", "localAddress", "localPort", "peerAddress",
+                                     "peerPort", "protocol", "openMode"};
+  if (index.column() == PeerPortColumn && !profile.contains("peerPort")) return tr("Learned");
+  const auto value = profile.value(keys[index.column()]);
+  if (value.toString().isEmpty() || (value.typeId() == QMetaType::Int && value.toInt() < 0))
+    return tr("N/D");
+  return value;
 }
 
 QVariant DeviceProfileModel::headerData(int section, Qt::Orientation orientation, int role) const
@@ -85,6 +53,7 @@ QVariant DeviceProfileModel::headerData(int section, Qt::Orientation orientation
     case ProtocolColumn: return tr("Protocol");
     case OpenModeColumn: return tr("Open Mode");
     case StatusColumn: return tr("Status");
+    case ActionColumn: return tr("Action");
     default: return {};
   }
 }
@@ -96,80 +65,42 @@ QHash<int, QByteArray> DeviceProfileModel::roleNames() const
   return roles;
 }
 
-QStringList DeviceProfileModel::names() const
-{
-  QStringList result;
-  result.reserve(m_devices.size());
-
-  for (const Device& device : m_devices)
-    result.append(device.name);
-
-  return result;
-}
-
 QVariantMap DeviceProfileModel::device(int row) const
 {
-  if (row < 0 || row >= m_devices.size())
+  if (row < 0 || row >= m_devices.size()) return {};
+  const auto& profile = m_devices.at(row);
+  const auto endpoints = parseSocketEndpoints(profile);
+  // Profiles require dotted-decimal IPv4, not abbreviated or hexadecimal addresses.
+  if (!endpoints || endpoints->localAddress.protocol() != QAbstractSocket::IPv4Protocol
+      || endpoints->peerAddress.protocol() != QAbstractSocket::IPv4Protocol
+      || endpoints->localAddress.toString() != profile.value("localAddress").toString()
+      || endpoints->peerAddress.toString() != profile.value("peerAddress").toString()) {
+    qWarning() << "Invalid db.json endpoints for" << profile.value("name");
     return {};
-
-  const Device& device = m_devices.at(row);
-
-  return {
-    { "name", device.name },
-    { "driver", device.driver },
-    { "localAddress", device.localAddress },
-    { "localPort", device.localPort },
-    { "peerAddress", device.peerAddress },
-    { "peerPort", device.peerPort },
-    { "protocol", device.protocol },
-    { "openMode", device.openMode }
-  };
+  }
+  return profile;
 }
 
 void DeviceProfileModel::load()
 {
-  QFile file(":/config/db.json");
-
-  if (!file.open(QIODevice::ReadOnly)) {
-    qWarning() << "DeviceProfileModel: cannot open db.json";
+  const auto path = QCoreApplication::applicationDirPath() + QStringLiteral("/db.json");
+  const auto [root, error] = ProbeSettingsIo::readObjectFile(path);
+  if (!error.isEmpty()) {
+    qWarning().noquote() << path << error;
     return;
   }
 
-  QJsonParseError error;
-  const QJsonDocument document = QJsonDocument::fromJson(file.readAll(), &error);
-
-  if (error.error != QJsonParseError::NoError) {
-    qWarning()
-    << "DeviceProfileModel: invalid db.json:"
-    << error.errorString();
-    return;
-  }
-
-  if (!document.isObject()) {
-    qWarning()
-    << "DeviceProfileModel: db.json root must be an object";
-    return;
-  }
-
-  const QJsonArray devices = document.object().value("devices").toArray();
-
+  const auto devices = root.value("devices").toArray();
   m_devices.reserve(devices.size());
-
-  for (const QJsonValue& value : devices) {
+  for (const auto& value : devices) {
     if (!value.isObject()) continue;
-
-    const QJsonObject obj = value.toObject();
-
-    Device device;
-    device.name = obj.value("name").toString();
-    device.driver = obj.value("driver").toString();
-    device.localAddress =  obj.value("localAddress").toString();
-    device.localPort = obj.value("localPort").toInt(-1);
-    device.peerAddress = obj.value("peerAddress").toString();
-    device.peerPort = obj.value("peerPort").toInt(-1);
-    device.protocol = obj.value("protocol").toString();
-    device.openMode = obj.value("openMode").toString();
-
-    m_devices.append(std::move(device));
+    const auto obj = value.toObject();
+    QVariantMap profile;
+    for (const auto key : {"name", "driver", "localAddress", "peerAddress", "protocol", "openMode"})
+      profile.insert(key, obj.value(key).toString());
+    profile.insert("localPort", obj.value("localPort").toInt(-1));
+    if (profile.value("driver").toString() != "rsi")
+      profile.insert("peerPort", obj.value("peerPort").toInt(-1));
+    m_devices.append(std::move(profile));
   }
 }

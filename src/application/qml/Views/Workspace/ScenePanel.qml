@@ -71,6 +71,23 @@ QxPanel {
   rightPadding: Metrics.w1
   bottomPadding: Metrics.sp4
 
+  component RowIconButton: ToolButton {
+    id: button
+    property bool dimmed: false
+    Layout.preferredWidth: Metrics.sz24
+    Layout.fillHeight: true
+    padding: Metrics.sp4
+    icon.width: Metrics.sz16
+    icon.height: Metrics.sz16
+    icon.color: button.down || button.dimmed ? Colors.foreground.disabled : Colors.foreground.high
+    opacity: button.hovered && !button.down ? 0.75 : 1.0
+    background: Rectangle {
+      color: "transparent"
+      border.width: button.visualFocus ? Metrics.w1 : 0
+      border.color: Colors.primary.base
+    }
+  }
+
   ScrollView {
     id: scroll
 
@@ -287,38 +304,17 @@ QxPanel {
                     font: Fonts.caption
                   }
 
-                  ToolButton {
+                  RowIconButton {
                     visible: objectRow.modelData.planarTarget !== 0
-                    Layout.preferredWidth: Metrics.sz24
-                    Layout.fillHeight: true
-                    padding: Metrics.sp4
-                    icon.source: "qrc:/icons/refine_frame.svg"
-                    icon.width: Metrics.sz16
-                    icon.height: Metrics.sz16
+                    icon.source: "qrc:/icons/edit.svg"
                     Accessible.name: qsTr("Edit %1").arg(objectRow.modelData.name)
                     onClicked: root.editPlanarRequested(objectRow.modelData.planarTarget)
                   }
-                  ToolButton {
-                    id: visibilityButton
+                  RowIconButton {
                     objectName: "sceneVisibilityButton"
-
-                    Layout.preferredWidth: Metrics.sz24
-                    Layout.fillHeight: true
-                    padding: Metrics.sp4
                     icon.source: "qrc:/icons/eye.svg"
-                    icon.width: Metrics.sz16
-                    icon.height: Metrics.sz16
-                    icon.color: visibilityButton.down || !objectRow.modelData.visible
-                                ? Colors.foreground.disabled : Colors.foreground.high
-                    opacity: visibilityButton.hovered && !visibilityButton.down ? 0.75 : 1.0
+                    dimmed: !objectRow.modelData.visible
                     Accessible.name: (objectRow.modelData.visible ? qsTr("Hide %1") : qsTr("Show %1")).arg(objectRow.modelData.name)
-
-                    background: Rectangle {
-                      color: "transparent"
-                      border.width: visibilityButton.visualFocus ? Metrics.w1 : 0
-                      border.color: Colors.primary.base
-                    }
-
                     onClicked: root.visibilityRequested(objectRow.modelData, !objectRow.modelData.visible)
                   }
                 }

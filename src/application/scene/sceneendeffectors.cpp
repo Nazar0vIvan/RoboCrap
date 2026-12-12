@@ -69,10 +69,8 @@ void SceneEndEffectors::loadMeasuringTcp()
   const auto measuring = m_scene.section("measuring");
   const auto pose = readPose(measuring.value("ballCentreF")) + readPose(measuring.value("orientationAbcDeg"));
   if (m_measuringTcp == pose) return;
-  const bool centreChanged = m_measuringTcp.mid(0, 3) != pose.mid(0, 3);
   m_measuringTcp = pose;
   m_measuringTcpFrame = poseTransform(pose);
-  if (centreChanged) emit measuringBallCentreChanged();
   emit measuringTcpChanged();
 }
 
@@ -85,7 +83,6 @@ QString SceneEndEffectors::applyMeasuringTcp(const QList<double>& pose)
   const auto centre = poseArray(pose.mid(0, 3));
   if (measuring.value("ballCentreF") != centre) {
     measuring.insert("ballCentreF", centre);
-    measuring.insert("tcpSource", "manual");
     measuring.insert("appliedCalibration", QJsonValue::Null);
   }
   measuring.insert("orientationAbcDeg", poseArray(pose.mid(3)));

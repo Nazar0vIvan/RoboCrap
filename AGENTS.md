@@ -123,6 +123,7 @@
 
 ## Mandatory interface stability
 
+- Do not use tooltips or equivalent popup hints triggered by hover or focus anywhere in the application.
 - Introducing UI elements or state-dependent sizing that makes the interface jump is unacceptable.
   Showing, hiding or updating messages, progress indicators or controls must not resize the scene
   viewport, panels or windows, or displace existing controls during ordinary state changes.
@@ -136,7 +137,7 @@
 
 ## Scope and workflow
 
-- Workpiece-bound machining requires a current measured Precise placement. Internal holes support Generate and Dry Run only. For eligible External straight CAD edges, RSI Sampling writes the v3 job with independent PsIn/PsOut, confirms one prepared stream, then commits the sampled archive. Preserve v2 reader compatibility. Physical Start belongs to stage 9 M6 in AUT EXT. Tool calibration and force correction remain outside stages 7 and 8.
+- Workpiece-bound machining requires a current measured Precise placement. Internal holes support Generate and Dry Run only. For eligible External straight, circular-arc and planar spline CAD edges, RSI Sampling writes the v3 job with independent PsIn/PsOut, confirms one prepared stream, then commits the sampled archive. Preserve v2 reader compatibility. Physical Start belongs to stage 9 M6 in AUT EXT. Tool calibration and force correction remain outside stages 7 and 8.
 - Before behavior/API changes, read affected files/callers. For changed QML components/uses,
   inspect definitions and custom base types: properties, signals, default content and sizing.
 - Stay within the task; preserve unrelated edits/formatting. Reuse suitable project/Qt helpers;

@@ -26,19 +26,15 @@
 
 namespace RoboCrap3D {
 
-NativeXyzDatums nativeXyzConvention()
+double nativeXyzToleranceMm()
 {
-  NativeXyzDatums datums;
-  datums.normals = M3d::Identity();
-  datums.normals(0, 0) = -1;
-  datums.toleranceMm = Precision::Confusion();
-  return datums;
+  return Precision::Confusion();
 }
 
 NativeXyzDatums CadLoadResult::nativeXyzDatums() const
 {
-  const auto nominal = nativeXyzConvention();
-  auto result = nominal;
+  NativeXyzDatums result;
+  result.toleranceMm = nativeXyzToleranceMm();
   result.error = error;
   if (!error.isEmpty()) return result;
   try {
@@ -54,7 +50,6 @@ NativeXyzDatums CadLoadResult::nativeXyzDatums() const
       result.error = QStringLiteral("The model contains faces outside the datum solid.");
       return result;
     }
-    std::array<bool, 3> found{};
     for (int index = 1; index <= faces.Extent(); ++index) {
       const auto face = TopoDS::Face(faces(index));
       const BRepAdaptor_Surface surface(face);
@@ -66,25 +61,22 @@ NativeXyzDatums CadLoadResult::nativeXyzDatums() const
       const V3d normal{direction.X(), direction.Y(), direction.Z()};
       const auto& point = plane.Location();
       const double offset = normal.dot(V3d{point.X(), point.Y(), point.Z()});
-      if (std::abs(offset) > result.toleranceMm) continue;
-      for (int axis = 0; axis < 3; ++axis) {
-        const V3d expected = nominal.normals.row(axis).transpose();
-        if ((normal + expected).norm() <= Precision::Angular()) {
-          result.error = QStringLiteral("Native %1=0 datum has the wrong outward side.").arg(QStringLiteral("XYZ")[axis]);
-          return result;
-        }
-        if ((normal - expected).norm() > Precision::Angular()) continue;
-        if (found[axis] && std::abs(offset - result.offsets[axis]) > result.toleranceMm) {
-          result.error = QStringLiteral("Conflicting native datum planes.");
-          return result;
-        }
-        found[axis] = true;
-        result.normals.row(axis) = normal.transpose();
-        result.offsets[axis] = offset;
+      if (!normal.allFinite() || !std::isfinite(offset) || std::abs(offset) > result.toleranceMm) continue;
+      const V3d alignment = normal.cwiseAbs();
+      Eigen::Index axis;
+      alignment.maxCoeff(&axis);
+      if ((alignment - V3d::Unit(axis)).norm() > Precision::Angular()) continue;
+      const double previous = result.normals(axis, axis);
+      if (previous != 0.0 && (previous * normal[axis] < 0.0
+                              || std::abs(offset - result.offsets[axis]) > result.toleranceMm)) {
+        result.error = QStringLiteral("Conflicting native %1=0 datum planes.").arg(QStringLiteral("XYZ")[axis]);
+        return result;
       }
+      result.normals.row(axis) = normal.transpose();
+      result.offsets[axis] = offset;
     }
     for (int axis = 0; axis < 3; ++axis)
-      if (!found[axis]) {
+      if (result.normals(axis, axis) == 0.0) {
         result.error = QStringLiteral("Missing signed native %1=0 datum.").arg(QStringLiteral("XYZ")[axis]);
         return result;
       }

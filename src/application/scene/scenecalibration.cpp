@@ -1,15 +1,16 @@
 #include "scenecalibration.h"
 
+#include "probesettingsio.h"
+
 #include "geometry/spherefit.h"
 #include "geometry/utils.h"
 #include "viewport/assetpaths.h"
 
 #include <QDebug>
-#include <QDir>
 #include <QFileInfo>
 #include <QJsonArray>
-#include <QJsonDocument>
 #include <QJsonObject>
+#include <QStringList>
 #include <QUuid>
 
 #include <chrono>
@@ -40,9 +41,16 @@ std::optional<int> countValue(const QJsonObject& object, const QString& key)
   return static_cast<int>(value);
 }
 
-QString vectorText(const V3d& value)
+QString fourDecimals(const QJsonValue& number)
 {
-  return QStringLiteral("[%1; %2; %3]").arg(value.x(), 0, 'f', 4).arg(value.y(), 0, 'f', 4).arg(value.z(), 0, 'f', 4);
+  return QString::number(number.toDouble(), 'f', 4);
+}
+
+QString vectorText(const QJsonValue& vector)
+{
+  QStringList coordinates;
+  for (const auto& coordinate : vector.toArray()) coordinates.append(fourDecimals(coordinate));
+  return QStringLiteral("[%1]").arg(coordinates.join("; "));
 }
 
 QVariantMap resultRow(const QString& label, const QString& value)
@@ -58,80 +66,20 @@ int setsOutsideBound(const ProbeCalibrationFit& fit)
   return count;
 }
 
-// Sphere-only summaries predate the reference radius and the EG22 block.
-std::optional<CalibrationSummary> calibrationSummary(const QJsonObject& object)
+bool validCalibration(const QJsonObject& applied)
 {
-  const QString id = object.value(QStringLiteral("id")).toString();
-  const auto ball = vectorValue(object.value(QStringLiteral("ballCentreF")));
-  const auto sphere = vectorValue(object.value(QStringLiteral("sphereCentreB")));
-  const auto verification = vectorValue(object.value(QStringLiteral("verificationSphereCentreB")));
-  const auto vertical = positiveNumber(object, QStringLiteral("contactVertical"));
-  const auto horizontal = positiveNumber(object, QStringLiteral("contactHorizontal"));
-  const auto quantile = positiveNumber(object, QStringLiteral("quantile95"));
-  const auto repeatability = positiveNumber(object, QStringLiteral("repeatability"));
-  const auto singularValue = positiveNumber(object, QStringLiteral("smallestSingularValue"));
-  const auto calibrationTouches = countValue(object, QStringLiteral("calibrationTouches"));
-  const auto verificationTouches = countValue(object, QStringLiteral("verificationTouches"));
-  const auto outside = countValue(object, QStringLiteral("setsOutsideBound"));
-  const auto sets = countValue(object, QStringLiteral("setCount"));
-  const double radius = object.value("referenceSphereRadiusMm").toDouble(12.5);
-  const auto gauge = GaugeCalibration::read(object.value("gauge"), id);
-  if ((object.contains("referenceSphereRadiusMm") && !positiveNumber(object, "referenceSphereRadiusMm"))
-      || (object.contains("gauge") && (!gauge || !object.contains("referenceSphereRadiusMm")))
-      || !vertical || !horizontal || *vertical <= radius || *horizontal <= radius
-      || (outside && sets && *outside > *sets) || id.isEmpty() || !ball || !sphere || !verification || !quantile || !repeatability
-      || !singularValue || !calibrationTouches || !verificationTouches || !outside || !sets)
-    return std::nullopt;
-  return CalibrationSummary{id, *ball, *sphere, *verification, *vertical, *horizontal, *quantile, *repeatability,
-                            *singularValue, *calibrationTouches, *verificationTouches, *outside, *sets, radius, gauge};
-}
-
-QJsonObject summaryObject(const CalibrationSummary& summary)
-{
-  QJsonObject result{{"referenceSphereRadiusMm", summary.referenceRadius}, {QStringLiteral("id"), summary.id},
-          {QStringLiteral("ballCentreF"), vectorArray(summary.ballCentre)},
-          {QStringLiteral("sphereCentreB"), vectorArray(summary.sphereCentre)},
-          {QStringLiteral("verificationSphereCentreB"), vectorArray(summary.verificationSphereCentre)},
-          {QStringLiteral("contactVertical"), summary.contactVertical},
-          {QStringLiteral("contactHorizontal"), summary.contactHorizontal},
-          {QStringLiteral("quantile95"), summary.quantile95},
-          {QStringLiteral("repeatability"), summary.repeatability},
-          {QStringLiteral("smallestSingularValue"), summary.smallestSingularValue},
-          {QStringLiteral("calibrationTouches"), summary.calibrationTouches},
-          {QStringLiteral("verificationTouches"), summary.verificationTouches},
-          {QStringLiteral("setsOutsideBound"), summary.setsOutsideBound},
-          {QStringLiteral("setCount"), summary.setCount}};
-  if (summary.gauge) result.insert("gauge", summary.gauge->object());
-  return result;
-}
-
-// Only the saved values; an absent key keeps its built-in default.
-QJsonObject primaryObject(const PrimaryCentres& primary)
-{
-  QJsonObject result;
-  if (!primary.source.isEmpty()) result.insert(QStringLiteral("source"), primary.source);
-  if (primary.ballCentre) result.insert(QStringLiteral("ballCentreF"), vectorArray(*primary.ballCentre));
-  if (primary.sphereCentre) result.insert(QStringLiteral("sphereCentreB"), vectorArray(*primary.sphereCentre));
-  if (primary.contactVertical) result.insert(QStringLiteral("contactVertical"), *primary.contactVertical);
-  if (primary.contactHorizontal) result.insert(QStringLiteral("contactHorizontal"), *primary.contactHorizontal);
-  if (primary.contactVertical || primary.contactHorizontal) result.insert("referenceSphereRadiusMm", primary.referenceRadius);
-  if (primary.gauge) result.insert("gauge", primary.gauge->object());
-  return result;
-}
-
-ProbeSettings probeSettings(const QJsonObject& measuring)
-{
-  const auto applied = measuring.value("appliedCalibration").toObject();
-  const auto source = applied.value("source").toString(measuring.value("tcpSource").toString());
-  PrimaryCentres primary{source, vectorValue(measuring.value("ballCentreF")), vectorValue(applied.value("sphereCentreB")),
-                         positiveNumber(applied, "contactVertical"), positiveNumber(applied, "contactHorizontal"),
-                         applied.value("referenceSphereRadiusMm").toDouble(), GaugeCalibration::read(applied.value("gauge"), source)};
-  auto summary = applied.value("statistics").toObject();
-  if (summary.isEmpty()) return {primary, {}};
-  const auto fields = primaryObject(primary);
-  for (auto it = fields.begin(); it != fields.end(); ++it) summary.insert(it.key(), it.value());
-  summary.insert("id", source);
-  return {primary, calibrationSummary(summary)};
+  const auto id = applied.value("source").toString();
+  const double radius = applied.value("referenceSphereRadiusMm").toDouble();
+  if (id.trimmed().isEmpty() || id == "manual" || !vectorValue(applied.value("sphereCentreB"))
+      || std::holds_alternative<QString>(scanCompensation(applied, radius, 1))) return false;
+  if (!applied.contains("statistics")) return true;
+  const auto stats = applied.value("statistics").toObject();
+  const auto outside = countValue(stats, "setsOutsideBound");
+  const auto sets = countValue(stats, "setCount");
+  return outside && sets && *outside <= *sets && countValue(stats, "calibrationTouches")
+      && countValue(stats, "verificationTouches") && vectorValue(stats.value("verificationSphereCentreB"))
+      && positiveNumber(stats, "quantile95") && positiveNumber(stats, "repeatability")
+      && positiveNumber(stats, "smallestSingularValue");
 }
 
 // Parse either the original E6POS objects or version 2 BASE triples, also used for replay.
@@ -172,20 +120,11 @@ SphereFileResult fitSphereObservations(const QJsonObject& root)
 QString SceneCalibration::stateError(const QJsonObject& state)
 {
   const auto measuring = state.value("measuring").toObject();
-  const auto settings = probeSettings(measuring);
-  const auto& primary = settings.primary;
   const auto applied = measuring.value("appliedCalibration");
   const auto angles = measuring.value("orientationAbcDeg");
-  if ((measuring.contains("tcpSource") && measuring.value("tcpSource").toString().trimmed().isEmpty()) || !primary.ballCentre || (!angles.isNull() && !vectorValue(angles))) return tr("Invalid measuring TCP.");
-  if (!applied.isNull()) {
-    const auto calibration = applied.toObject();
-    if (calibration.value("source").toString().trimmed().isEmpty() || primary.source == "manual" || !primary.sphereCentre
-        || !positiveNumber(calibration, "referenceSphereRadiusMm") || !primary.contactVertical || !primary.contactHorizontal
-        || *primary.contactVertical <= primary.referenceRadius || *primary.contactHorizontal <= primary.referenceRadius
-        || (calibration.contains("gauge") && !primary.gauge)
-        || (calibration.contains("statistics") && (!settings.last || settings.last->setsOutsideBound > settings.last->setCount)))
-      return tr("Invalid measuring.appliedCalibration or its statistics.");
-  }
+  if (!vectorValue(measuring.value("ballCentreF")) || (!angles.isNull() && !vectorValue(angles))) return tr("Invalid measuring TCP.");
+  if (!applied.isNull() && !validCalibration(applied.toObject()))
+    return tr("Invalid measuring.appliedCalibration or its statistics.");
   const auto sphere = state.value("sphere").toObject();
   if (sphere.value("id") != SceneSphere::PlacementKey) return tr("Invalid sphere identity.");
   const bool placed = sphere.contains("roughInput");
@@ -221,19 +160,18 @@ SceneCalibration::SceneCalibration(WorkspaceController* workspace, SceneEndEffec
   connect(workspace, &WorkspaceController::measuringWorkspaceChanged, this, &SceneCalibration::changeWorkspace);
   connect(workspace, &WorkspaceController::selectionChanged, this, &SceneCalibration::selectionChanged);
   connect(workspace, &WorkspaceController::toolSelectedChanged, this, &SceneCalibration::selectionChanged);
-  m_settings = probeSettings(m_scene->section("measuring"));
   connect(&m_placement, &SceneEndGaugePlacement::workpieceLocated, this, &SceneCalibration::workpieceLocated);
   connect(&m_placement, &SceneEndGaugePlacement::workpiecePreviewChanged, this, &SceneCalibration::workpiecePreviewChanged);
   connect(&m_placement, &SceneEndGaugePlacement::restoreFailed, this, &SceneCalibration::setError);
   connect(&m_placement, &SceneEndGaugePlacement::invalidated, this, &SceneCalibration::invalidatePath);
+  connect(&m_placement, &SceneEndGaugePlacement::placementChanged, &m_scan, &SceneScan::placementChanged);
   connect(m_scene, &SceneModel::cadLoadFinished, this, &SceneCalibration::onPlacementCadLoaded);
   connect(&m_scan, &SceneScan::availabilityChanged, this, &SceneCalibration::availabilityChanged);
   connect(&m_scan, &SceneScan::generated, this, &SceneCalibration::scanGenerated);
   connect(m_scene, &SceneModel::objectRemoved, this, &SceneCalibration::onObjectRemoved);
   connect(m_scene, &SceneModel::objectAdded, this, &SceneCalibration::onObjectAdded);
-  connect(effectors, &SceneEndEffectors::measuringTcpChanged, this, &SceneCalibration::invalidateProbeMotions);
+  connect(effectors, &SceneEndEffectors::measuringTcpChanged, this, &SceneCalibration::onMeasuringTcpChanged);
   connect(effectors, &SceneEndEffectors::activeToolChanged, this, &SceneCalibration::selectionChanged);
-  connect(effectors, &SceneEndEffectors::measuringBallCentreChanged, this, &SceneCalibration::onMeasuringTcpChanged);
   connect(playback, &ScenePlayback::robotModelChanged, this, &SceneCalibration::invalidateProbeMotions);
   connect(playback, &ScenePlayback::robotAvailabilityChanged, this, &SceneCalibration::availabilityChanged);
   connect(playback, &ScenePlayback::stateChanged, this, &SceneCalibration::availabilityChanged);
@@ -272,36 +210,28 @@ QString SceneCalibration::spherePlacementError(const QJsonObject& placement, std
   return {};
 }
 
-QString SceneCalibration::savedPrimaryError(const QJsonObject& sampled) const
+QString SceneCalibration::sampledToolError(const ProbeSamplingSource& source) const
 {
-  if (primaryObject(m_settings.primary) != sampled)
-    return tr("The applied primary differs from the sampled probe settings.");
+  const auto& tcp = m_effectors->measuringTcpFrame();
+  if (!tcp || *tcp != source.motion->robot().flangeToTcp || source.probeInputs != scanProbeInputs())
+    return tr("The measuring TCP or applied probe settings differ from the sampled setup.");
   return {};
 }
 
-bool SceneCalibration::applyScanObservations(quint32 target, const QJsonObject& document)
+QString SceneCalibration::applyScanObservations(quint32 target, const QJsonObject& document)
 {
-  QString error;
-  if (target == m_sphereId && sphere()) {
-    const auto inputs = document.value("inputs").toObject();
-    auto placement = spherePlacement();
-    const auto centre = vectorValue(document.value("sphere_centre_b_mm"));
-    const QJsonObject scan{{"job_id", document.value("job_id")}, {"session_folder", document.value("session_folder")}};
-    if (!centre || scan.value("job_id").toString().isEmpty() || scan.value("session_folder").toString().isEmpty())
-      error = tr("Sphere Reassign requires an archived fitted centre.");
-    else if (inputs.value("sphere_placement") != placement || inputs.value("measuring_setup") != scanProbeInputs())
-      error = tr("The sampled SPH25 placement or probe setup changed.");
-    else {
-      placement.insert("centre", QJsonObject{{"source", "scan"}, {"centerB", vectorArray(*centre)}});
-      placement.insert("scanEvidence", scan);
-      SceneSphere candidate = *sphere();
-      candidate.center = *centre;
-      error = acceptSpherePlacement(candidate, placement);
-    }
-  } else error = m_placement.commit(target, document, *this);
-  setError(error);
-  emit availabilityChanged();
-  return error.isEmpty();
+  if (!document.contains("sphere_centre_b_mm")) return m_placement.commit(target, document);
+  auto placement = document.value("inputs").toObject().value("sphere_placement").toObject();
+  const auto centre = vectorValue(document.value("sphere_centre_b_mm"));
+  const QJsonObject scan{{"job_id", document.value("job_id")}, {"session_folder", document.value("session_folder")}};
+  if (!centre || scan.value("job_id").toString().isEmpty() || scan.value("session_folder").toString().isEmpty())
+    return tr("Sphere Reassign requires an archived fitted centre.");
+  if (const auto error = spherePlacementError(placement, target); !error.isEmpty()) return error;
+  placement.insert("centre", QJsonObject{{"source", "scan"}, {"centerB", vectorArray(*centre)}});
+  placement.insert("scanEvidence", scan);
+  SceneSphere candidate = *sphere();
+  candidate.center = *centre;
+  return acceptSpherePlacement(candidate, placement);
 }
 
 StatusMessage SceneCalibration::gaugeStatus() const
@@ -346,7 +276,11 @@ StatusMessage SceneCalibration::scanInputStatus(bool forGeneration) const
 
 QJsonObject SceneCalibration::scanProbeInputs() const
 {
-  return {{"primary", primaryObject(m_settings.primary)}, {"settings_error", m_settingsError},
+  const auto measuring = m_scene->section("measuring");
+  auto primary = measuring.value("appliedCalibration").toObject();
+  primary.remove("statistics");
+  primary.insert("ballCentreF", measuring.value("ballCentreF"));
+  return {{"primary", primary}, {"settings_error", QString{}},
           {"probe", m_effectors->measuringName()}, {"ball_radius_mm", ballRadiusMm()},
           {"stylus_length_mm", m_effectors->stylusLength()}};
 }
@@ -422,7 +356,7 @@ void SceneCalibration::cancelSpherePlacement()
 }
 
 QString SceneCalibration::acceptSpherePlacement(SceneSphere candidate, const QJsonObject& placement,
-                                               const std::optional<PrimaryCentres>& primary)
+                                               QJsonObject measuringChanges)
 {
   const bool placementChanged = placement != spherePlacement();
   const auto* previous = sphere();
@@ -431,17 +365,10 @@ QString SceneCalibration::acceptSpherePlacement(SceneSphere candidate, const QJs
   const auto stageError = m_scene->stagePlacement(m_sphereId, candidate, false);
   QJsonObject changes;
   if (placementChanged) changes.insert("sphere", placement);
-  if (primary) {
-    auto measuring = m_scene->section("measuring");
-    auto applied = primaryObject(*primary);
-    measuring.insert("ballCentreF", applied.take("ballCentreF"));
-    measuring.insert("tcpSource", primary->source);
-    auto statistics = summaryObject(*m_settings.last);
-    for (const auto& key : applied.keys()) statistics.remove(key);
-    statistics.remove("ballCentreF");
-    statistics.remove("id");
-    applied.insert("statistics", statistics);
-    measuring.insert("appliedCalibration", applied);
+  const auto previousMeasuring = m_scene->section("measuring");
+  if (!measuringChanges.isEmpty()) {
+    auto measuring = previousMeasuring;
+    for (auto it = measuringChanges.begin(); it != measuringChanges.end(); ++it) measuring.insert(it.key(), it.value());
     changes.insert("measuring", measuring);
   }
   const auto error = stageError.isEmpty() ? m_scene->commitSections(changes) : stageError;
@@ -457,13 +384,16 @@ QString SceneCalibration::acceptSpherePlacement(SceneSphere candidate, const QJs
   m_sphereId = accepted->objectId();
   m_sphereDraft = {};
   m_sphereError.clear();
-  if (primary) {
-    m_settings.primary = *primary;
-    m_effectors->loadMeasuringTcp();
-    setSettingsError({});
+  if (!measuringChanges.isEmpty() && previousMeasuring.value("ballCentreF") != measuringChanges.value("ballCentreF")) {
+    m_effectors->loadMeasuringTcp(); // The TCP notification invalidates all probe motion.
+  } else {
+    if (!measuringChanges.isEmpty()) emit lastCalibrationChanged();
+    if (moved) invalidateProbeMotions();
+    else if (placementChanged) {
+      m_scene->removeObjects(m_scene->refinePathIds(m_sphereId));
+      invalidatePath();
+    }
   }
-  // Every current planar scan used this fixture for clearance, or was planned with it absent.
-  if (moved || placementChanged || primary) invalidateProbeMotions();
   setError({});
   emit availabilityChanged();
   return {};
@@ -505,7 +435,8 @@ ChamferRobotSetup SceneCalibration::robotSetup() const
 
 StatusMessage SceneCalibration::probeSetupStatus() const
 {
-  if (m_scan.holdsRunOrReview()) return {tr("Finish the probe run and result review first."), Status::Guidance};
+  if (m_shuttingDown) return {tr("Application is closing.")};
+  if (m_scan.holdsRunOrReview() || m_review) return {tr("Finish the probe run and result review first."), Status::Guidance};
   if (calculating()) return {tr("Calculating trajectory…")};
   if (m_playback->active()) return {tr("Stop Dry Run before generating a trajectory."), Status::Guidance};
   if (!m_playback->robotModel() || !m_playback->robotAvailable()) return {tr("Robot preview is not ready."), Status::Error};
@@ -520,19 +451,17 @@ StatusMessage SceneCalibration::availabilityStatus() const
     return {tr("Clear the selection or select the combined Calibration Path."), Status::Guidance};
   if (const auto reason = probeSetupStatus(); !reason.text.isEmpty()) return reason;
   if (const auto reason = gaugeStatus(); !reason.text.isEmpty()) return reason;
-  if (!m_sphereError.isEmpty()) return {m_sphereError, Status::Error};
-  if (!m_scene->findObject(m_placement.objectId())) return {tr("Load the EG22 end gauge first."), Status::Guidance};
-  if (!sphere()) return {tr("The calibration sphere is missing: check the sphere file."), Status::Error};
   return measuredFixtureStatus();
 }
 
 StatusMessage SceneCalibration::measuredFixtureStatus() const
 {
+  if (!m_sphereError.isEmpty()) return {m_sphereError, Status::Error};
+  if (!sphere() || !spherePlacement().value("scanEvidence").isObject())
+    return {tr("Combined Calibration requires a Precise SPH25 placement from Sphere Scan."), Status::Guidance};
   const auto* gauge = m_placement.mount(m_placement.objectId());
-  if (!gauge || gauge->source != QStringLiteral("measured")
-      || gauge->workpieceId != ProbeGaugeMount::GaugeKey
-      || spherePlacement().value("roughInput").toObject().value("observations").toObject().value("source") != "measured")
-    return {tr("Calibration requires measured SPH25 and EG22 placements."), Status::Guidance};
+  if (!gauge || !gauge->refined)
+    return {tr("Combined Calibration requires a Precise EG22 placement from Planar Scan."), Status::Guidance};
   return {};
 }
 
@@ -541,7 +470,6 @@ void SceneCalibration::generate(double searchFeed)
   const QString reason = unavailableReason();
   if (!reason.isEmpty()) { setError(reason); return; }
   if (!positiveFinite(searchFeed)) { setError(tr("Search feed must be finite and greater than zero.")); return; }
-  if (const auto error = spherePlacementError(spherePlacement()); !error.isEmpty()) { setError(error); return; }
   const double ballRadius = ballRadiusMm();
   auto plan = createProbeTouchPlan(sphere()->touchParameters(ballRadius));
   if (!plan.plan) { setError(plan.error); return; }
@@ -567,6 +495,7 @@ bool SceneCalibration::startMotion(ProbeTouchPlan plan, ChamferRobotSetup robot)
     return false;
   }
   trackCalculation(std::move(calculation));
+  setError({});
   return true;
 }
 
@@ -577,7 +506,6 @@ void SceneCalibration::trackCalculation(std::future<ProbeTouchMotionResult> calc
   m_inputsChanged = false;
   m_calculation = std::move(calculation);
   m_calculationTimer.start();
-  setError({});
   emit availabilityChanged();
 }
 
@@ -614,8 +542,8 @@ void SceneCalibration::finishCombined(ProbeTouchMotionResult result)
     qInfo().noquote() << "Probe path preparation failed:" << result.error;
   if (!result.motion) {
     setError(result.error);
-  } else if (const auto sphereError = spherePlacementError(spherePlacement()); !sphereError.isEmpty()) {
-    setError(sphereError);
+  } else if (const auto status = measuredFixtureStatus(); !status.text.isEmpty()) {
+    setError(status.text);
   } else if (const auto gaugeError = gaugeUseError(result.motion->plan().gauge); !gaugeError.isEmpty()) {
     setError(gaugeError);
   } else if (auto* inserted = m_scene->addCalibrationObject(
@@ -647,80 +575,118 @@ void SceneCalibration::setError(const QString& error)
 
 void SceneCalibration::onMeasuringTcpChanged()
 {
-  m_settings.primary = probeSettings(m_scene->section("measuring")).primary;
+  emit lastCalibrationChanged();
+  invalidateGeneration();
+  m_scan.invalidatePaths(true);
+  invalidatePath();
 }
 
 // Four decimals like the Properties panel.
-QVariantList SceneCalibration::lastCalibrationRows() const
+QVariantList SceneCalibration::calibrationRows(const QJsonObject& measuring)
 {
-  if (!m_settings.last) return {};
-  const CalibrationSummary& last = *m_settings.last;
+  const auto applied = measuring.value("appliedCalibration").toObject();
+  const auto stats = applied.value("statistics").toObject();
+  if (stats.isEmpty()) return {};
   QVariantList rows{
-    resultRow(tr("Ball centre in {F}, mm"), vectorText(last.ballCentre)),
-    resultRow(tr("Sphere centre in {B}, mm"), vectorText(last.sphereCentre)),
-    resultRow(tr("Contact distance, stylus down, mm"), QString::number(last.contactVertical, 'f', 4)),
-    resultRow(tr("Contact distance, stylus horizontal, mm"), QString::number(last.contactHorizontal, 'f', 4))};
+    resultRow(tr("Ball centre in {F}, mm"), vectorText(measuring.value("ballCentreF"))),
+    resultRow(tr("Sphere centre in {B}, mm"), vectorText(applied.value("sphereCentreB"))),
+    resultRow(tr("Contact distance, stylus down, mm"), fourDecimals(applied.value("contactVertical"))),
+    resultRow(tr("Contact distance, stylus horizontal, mm"), fourDecimals(applied.value("contactHorizontal")))};
   QString touchLabel = tr("Touches (calibration / verification)");
-  QString touches = QStringLiteral("%1 / %2").arg(last.calibrationTouches).arg(last.verificationTouches);
-  if (last.gauge) {
-    const auto& gauge = *last.gauge;
-    rows.append(resultRow(tr("Effective radius G1, mm"), QString::number(gauge.radiusG1, 'f', 4)));
-    rows.append(resultRow(tr("Effective radius G2, mm"), QString::number(gauge.radiusG2, 'f', 4)));
-    rows.append(resultRow(tr("Gauge reference"), tr("EG22, %1 mm %2").arg(QString::number(gauge.reference.length, 'g', 15), gauge.reference.source)));
+  QString touches = QStringLiteral("%1 / %2").arg(stats.value("calibrationTouches").toInt())
+                                            .arg(stats.value("verificationTouches").toInt());
+  if (const auto gauge = applied.value("gauge").toObject(); !gauge.isEmpty()) {
+    rows.append(resultRow(tr("Effective radius G1, mm"), fourDecimals(gauge.value("radiusG1Mm"))));
+    rows.append(resultRow(tr("Effective radius G2, mm"), fourDecimals(gauge.value("radiusG2Mm"))));
+    const auto length = QString::number(gauge.value("referenceLengthMm").toDouble(), 'g', 15);
+    rows.append(resultRow(tr("Gauge reference"), tr("EG22, %1 mm %2").arg(length, gauge.value("reference").toString())));
     touchLabel = tr("Touches (calibration / verification / gauge)");
-    touches += QStringLiteral(" / %1").arg(gauge.touches);
+    touches += QStringLiteral(" / %1").arg(gauge.value("touches").toInteger());
   }
-  rows.append(resultRow(tr("Quantile χ95, mm"), QString::number(last.quantile95, 'f', 4)));
-  rows.append(resultRow(tr("Repeatability s_rep, mm"), QString::number(last.repeatability, 'f', 4)));
-  rows.append(resultRow(tr("Sphere centre from verification, mm"), vectorText(last.verificationSphereCentre)));
-  rows.append(resultRow(tr("Smallest singular value"), QString::number(last.smallestSingularValue, 'f', 4)));
+  rows.append(resultRow(tr("Quantile χ95, mm"), fourDecimals(stats.value("quantile95"))));
+  rows.append(resultRow(tr("Repeatability s_rep, mm"), fourDecimals(stats.value("repeatability"))));
+  rows.append(resultRow(tr("Sphere centre from verification, mm"), vectorText(stats.value("verificationSphereCentreB"))));
+  rows.append(resultRow(tr("Smallest singular value"), fourDecimals(stats.value("smallestSingularValue"))));
   rows.append(resultRow(touchLabel, touches));
-  rows.append(resultRow(tr("Model check: sets outside 3·s_rep/√m"), tr("%1 of %2").arg(last.setsOutsideBound).arg(last.setCount)));
+  const auto outside = tr("%1 of %2").arg(stats.value("setsOutsideBound").toInt()).arg(stats.value("setCount").toInt());
+  rows.append(resultRow(tr("Model check: sets outside 3·s_rep/√m"), outside));
   return rows;
 }
 
+QVariantList SceneCalibration::lastCalibrationRows() const
+{
+  return calibrationRows(m_scene->section("measuring"));
+}
+
+QVariantList SceneCalibration::reviewRows() const
+{
+  return m_review ? calibrationRows(m_review->measuringChanges) : QVariantList{};
+}
+
+void SceneCalibration::discardCalibrationResult()
+{
+  if (!m_review) return;
+  m_review.reset();
+  setSettingsError({});
+  emit reviewChanged();
+  emit availabilityChanged();
+}
+
 QString SceneCalibration::recordCalibrationResult(const ProbeCalibrationFit& fit, const RecordWriteResult& archive,
-                                                 double referenceRadius)
+                                                 const ProbeSamplingSource& source)
 {
   const auto id = QFileInfo(archive.folder).fileName();
+  const double referenceRadius = source.motion->plan().sphere->sphereRadius;
   GaugeCalibration gauge{fit.gauge.reference, archive.attempt.jobId};
   for (const auto& group : fit.gauge.groups) {
     if (group.group == 1) gauge.radiusG1 = group.gaugeEffectiveRadius;
     if (group.group == 2) gauge.radiusG2 = group.gaugeEffectiveRadius;
     gauge.touches += group.faceACount + group.faceBCount;
   }
-  const CalibrationSummary summary{id, fit.ballCentre, fit.sphereCentre, fit.verificationSphereCentre,
-                                   fit.contactVertical, fit.contactHorizontal, fit.quantile95, fit.repeatability,
-                                   fit.smallestSingularValue, fit.calibrationTouches, fit.verificationTouches,
-                                   setsOutsideBound(fit), static_cast<int>(fit.residualSets.size()), referenceRadius, gauge};
-  // The reader's own check: a result that would make the next start reject the file is not kept.
-  const auto document = summaryObject(summary);
-  const QString error = fit.gauge.groups.size() == 2 && calibrationSummary(document) ? QString{}
-      : tr("Invalid calibration fit, EG22 radii or archive provenance.");
-  setSettingsError(error.isEmpty() ? QString{} : tr("Calibration archived in %1. Result not saved: %2").arg(id, error));
-  if (!m_settingsError.isEmpty()) return m_settingsError;
-  m_settings.last = summary;
-  emit lastCalibrationChanged();
+  const QJsonObject stats{{"verificationSphereCentreB", vectorArray(fit.verificationSphereCentre)},
+                          {"quantile95", fit.quantile95}, {"repeatability", fit.repeatability},
+                          {"smallestSingularValue", fit.smallestSingularValue},
+                          {"calibrationTouches", fit.calibrationTouches}, {"verificationTouches", fit.verificationTouches},
+                          {"setsOutsideBound", setsOutsideBound(fit)}, {"setCount", fit.residualSets.size()}};
+  const QJsonObject applied{{"source", id}, {"sphereCentreB", vectorArray(fit.sphereCentre)},
+                            {"contactVertical", fit.contactVertical}, {"contactHorizontal", fit.contactHorizontal},
+                            {"referenceSphereRadiusMm", referenceRadius}, {"gauge", gauge.object()}, {"statistics", stats}};
+  if (fit.gauge.groups.size() != 2 || !fit.ballCentre.allFinite() || !validCalibration(applied)) {
+    setSettingsError(tr("Calibration archived in %1. Result not saved: invalid fit, EG22 radii or archive provenance.").arg(id));
+    return m_settingsError;
+  }
+  const QJsonObject measuringChanges{{"ballCentreF", vectorArray(fit.ballCentre)}, {"appliedCalibration", applied}};
+  m_review = CalibrationReview{measuringChanges, source};
+  setSettingsError({});
+  emit reviewChanged();
+  emit availabilityChanged();
   return m_settingsError;
 }
 
 bool SceneCalibration::reassignPrimaryCentres()
 {
-  if (m_scene->ownsInput(m_sphereId)) { setError(tr("The current robot attempt owns SPH25.")); return false; }
+  if (m_scene->ownsInput(m_sphereId)) { setSettingsError(tr("The current robot attempt owns SPH25.")); return false; }
   const auto* current = sphere();
-  if (!m_settings.last || !current) {
+  if (!m_review || !current) {
     setSettingsError(tr("A saved calibration result and placed sphere are required."));
     return false;
   }
-  const auto& last = *m_settings.last;
+  const auto& sampled = m_review->source;
   auto placement = spherePlacement();
-  placement.insert("centre", QJsonObject{{"source", "calibration"}, {"calibrationId", last.id}, {"centerB", vectorArray(last.sphereCentre)}});
+  QString reason = sampledToolError(sampled);
+  if (reason.isEmpty() && placement != sampled.inputs.value("sphere_placement").toObject())
+    reason = tr("The sampled SPH25 placement changed.");
+  if (reason.isEmpty()) reason = gaugeUseError(sampled.motion->plan().gauge);
+  if (!reason.isEmpty()) { setSettingsError(reason); return false; }
+  const auto& measuring = m_review->measuringChanges;
+  const auto applied = measuring.value("appliedCalibration").toObject();
+  const auto centre = applied.value("sphereCentreB");
+  placement.insert("centre", QJsonObject{{"source", "calibration"}, {"calibrationId", applied.value("source")}, {"centerB", centre}});
   SceneSphere candidate = *current;
-  candidate.center = last.sphereCentre;
-  const PrimaryCentres primary{last.id, last.ballCentre, last.sphereCentre, last.contactVertical,
-                               last.contactHorizontal, last.referenceRadius, last.gauge};
-  const auto error = acceptSpherePlacement(candidate, placement, primary);
+  candidate.center = *vectorValue(centre);
+  const auto error = acceptSpherePlacement(candidate, placement, measuring);
   if (!error.isEmpty()) setSettingsError(error);
+  else discardCalibrationResult();
   return error.isEmpty();
 }
 
@@ -734,6 +700,7 @@ void SceneCalibration::setSettingsError(const QString& error)
 
 void SceneCalibration::shutdown()
 {
+  m_shuttingDown = true;
   m_calculationTimer.stop();
   if (m_calculation.valid()) m_calculation.wait();
   m_calculation = {};

@@ -17,7 +17,7 @@ Window {
   required property bool scan
 
   signal reassignRequested()
-  signal scanDismissed()
+  signal dismissed()
 
   function present() {
     show()
@@ -25,7 +25,7 @@ Window {
     requestActivate()
   }
 
-  onClosing: { if (root.scan) root.scanDismissed() }
+  onClosing: root.dismissed()
   title: scan ? qsTr("Scan complete") : qsTr("Calibration complete")
   modality: Qt.ApplicationModal
   flags: Qt.Dialog
@@ -133,19 +133,16 @@ Window {
       wrapMode: Text.WordWrap
       elide: Text.ElideRight
       verticalAlignment: Text.AlignTop
-      HoverHandler { id: errorHover }
-      ToolTip.visible: errorLabel.truncated && errorHover.hovered
-      ToolTip.text: root.error
     }
 
     Label {
       visible: root.scan
       Layout.fillWidth: true
-      text: root.sphere ? qsTr("Reassign the SPH25 centre to the fitted centre?")
-                        : qsTr("Reassign the workpiece frame based on the scan results?")
+      text: root.sphere ? qsTr("Apply this centre and recalculate affected Planar paths?")
+                        : qsTr("Apply this frame and recalculate its Planar path, if saved?")
       color: Colors.foreground.high
       font: Fonts.body
-      elide: Text.ElideRight
+      wrapMode: Text.WordWrap
     }
 
     RowLayout {

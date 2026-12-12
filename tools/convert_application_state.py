@@ -191,7 +191,7 @@ def measuring(probe, dirs):
         require(xyz == dirs.measuring_xyz, "supplied measuring XYZ disagrees with primary")
     result = {"ballCentreF": numbers(xyz, 3), "orientationAbcDeg": None, "appliedCalibration": None}
     if "source" in primary and primary["source"] != "":
-        result["tcpSource"] = string(primary["source"])
+        string(primary["source"])
     if dirs.measuring_abc is not None:
         result["orientationAbcDeg"] = numbers(dirs.measuring_abc, 3)
     if "sphereCentreB" in primary:

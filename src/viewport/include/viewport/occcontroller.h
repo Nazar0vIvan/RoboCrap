@@ -148,10 +148,11 @@ struct DrawingChamferPreview {
   DrawingAxis travel, tool;
 };
 
-struct StraightEdgeSource {
+struct ChamferEdgeSource {
   CadSource solid;
   NativeChamferEdge edge;
   QString trimError(double setback) const;
+  QString stagingError(const DrawingCylinder& band, const V3d& travel) const;
 };
 
 using EdgePick = std::variant<DrawingEdge, QString>;
@@ -230,7 +231,7 @@ public:
   Q_INVOKABLE void setSelectedObjects(const QList<quint32>& ids);
   EdgePick pickedEdge(quint32 target);
   QString chamferBindingError(const DrawingEdge& binding) const;
-  std::variant<StraightEdgeSource, QString> chamferEdge(const DrawingEdge& binding) const;
+  std::variant<ChamferEdgeSource, QString> chamferEdge(const DrawingEdge& binding) const;
   void setChamferPreview(DrawingChamferPreview preview);
   void setSelectedEdge(std::shared_ptr<const DrawingEdge> edge);
   void setToolSelected(bool selected);

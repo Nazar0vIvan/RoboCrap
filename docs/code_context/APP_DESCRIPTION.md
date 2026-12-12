@@ -2,7 +2,7 @@
 
 RoboCrap is a Windows desktop application for preparing and visually checking robotic edge
 machining with a KUKA KR 10 R1420 on a KR C4 controller (KSS 8.3, RobotSensorInterface (RSI) 3.3).
-Machining prepares both geometries for Dry Run. Only a supported External straight CAD-edge path can be sampled for execution.
+Machining prepares fitted holes and supported External CAD edges for Dry Run. Only External Straight, Arc and Spline paths can be sampled for execution.
 Hardware and design notes are in [ARCHITECTURE.md](ARCHITECTURE.md), and
 the controller/PC protocol is in
 [RSI_Chamfer_CONTRACT.md](../controller/RSI_Chamfer_CONTRACT.md).
@@ -33,7 +33,7 @@ the entry and exit staging poses. For a hole, both origins lie at the same point
    accepted sphere and strut. For an unplaced fixture, Locate offers the provisioned first-use measurements.
    Explicit calibration-result *Reassign* updates the sphere centre and accepted probe parameters together. **Placement / Locate EG22** shows the point count and RMS for each of the three measured faces.
    Apply places the built-in EG22 solid and axes from real measurements. Select **EG22** to inspect the observation source, origin and axes in robot base coordinates.
-   With measured SPH25 and EG22 placements, clear the selection or select the combined Calibration Path. Then *Generate Path* opens **Calibration Path** for the fixed target **SPH25 + EG22**.
+   With scan-qualified Precise placements of both SPH25 and EG22, clear the selection or select the combined Calibration Path. Then *Generate Path* opens **Calibration Path** for the fixed target **SPH25 + EG22**.
    Set **Search feed** (default 1.0 mm/s) and choose **Generate** to compute one motion from HOME back to HOME. It includes 48
    calibration touches in six passes, 44 verification touches in two passes and 32 end-gauge touches. Each pass
    keeps one probe orientation: G1 stylus down, G2 stylus along +X (as at HOME), G3 stylus down
@@ -44,16 +44,18 @@ the entry and exit staging poses. For a hole, both origins lie at the same point
    PTP turn of the probe and a descent. *Dry Run* animates the generated path.
 
    Select the generated Calibration Path for *Dry Run* or *RSI Sampling*. Combined sampling archives one
-   124-touch job for the reference fixtures in `shared_data.txt` with first row `4;1`. The sampled plan lists the actual command number for each search. *Start Calibration* requires a live job prepared from measured placements,
+   124-touch job for the reference fixtures in `shared_data.txt` with first row `4;1`. The sampled plan lists the actual command number for each search. *Start Calibration* requires a live job prepared from both Precise placements,
    its installed RSI table and a ready PLC. Repeat Start requires fresh Sampling. With nothing selected,
-   Properties displays the last calibration result. See the [Calibration contract](../controller/RSI_Probe_Calibration_CONTRACT.md).
+   Properties displays the last applied calibration with matching statistics, not the fit awaiting
+   review. A new Locate resets that fixture to Rough. Combined Reassign retains the unchanged
+   sphere's prior Scan evidence. See the [Calibration contract](../controller/RSI_Probe_Calibration_CONTRACT.md).
 
    **Path / Sphere Scan** opens the SPH25 preset with fixed G1 + G2 groups. Set the search feed (default 1.0 mm/s)
-   and choose **Generate**. The selected sphere path supports *Dry Run* with EG22 absent. Executable Sampling, Start and Resume are unavailable.
+   and choose **Generate**. The selected sphere path supports *Dry Run* with EG22 absent. Sampling uses the placed SPH25, measuring TCP and both applied group contact distances; Start and Resume use the same prepared job.
 
    Open **Create Scan / Planar** to edit the EG22 grid. Generate a G1 or G2 path and select it for
    *Dry Run*. With a connected RSI device, an eligible planar path also supports *RSI Sampling*. The PC exports the numbered job (header `4;2`), confirms its installed profiles and live file, then commits the sampled archive.
-   For EG22, *Start Scan* requires a measured mounting, the verified CAD digest, the current job and three G2 passes at 1 mm/s, matching installed RSI job, verified file bytes
+   For EG22, *Start Scan* requires a measured mounting, the actual CAD digest, the current job and three G2 passes at an attainable selected Search Feed, matching installed RSI job, verified file bytes
    and fresh PLC feedback for Automatic External, idle and HOME. *Resume* follows the interrupted run from either
    measuring workspace. The status bar shows its progress and the result window presents the archived fit.
    See the [Scan contract](../controller/RSI_Probe_Scan_CONTRACT.md).
@@ -68,8 +70,8 @@ the entry and exit staging poses. For a hole, both origins lie at the same point
    and one STEP solid with native X=0, Y=0 and Z=0 datum faces. Inspect the counts, RMS values and
    ball radius, then Apply to save the workpiece. Locate reopens this physical blank regardless of selection. Delete it before locating another blank. Repositioning on the same import retains its grid; accepting a different revision clears the face assignments. A missing STEP leaves its measured placement and input definition intact.
 
-   **Create Scan / Planar** or the edit icon beside an existing Scan Path opens the same grid, group and search feed. Generate replaces the definition and path only on success. Select the path for *Dry Run* or *RSI Sampling*. Both built-in fixtures may be absent.
-   Only verified BlankHoles qualifies for external physical Scan. Start and Resume require the same measured mounting, current job and probe setup, applied EG22 G2 radius and three G2 passes at 1 mm/s. See the [Scan contract](../controller/RSI_Probe_Scan_CONTRACT.md). Reassign associates archived measurements with their original
+   **Create Scan / Planar** or the edit icon beside a Planar Scan Path opens the owner's grid, group and search feed. Assign the three zero faces manually using the solid's outward sides. Generate replaces the definition and path only after successful calculation and storage. Startup recalculates applicable saved definitions, not sampled jobs. Deleting the path deletes its definition, not the placement. Select the path for *Dry Run* or *RSI Sampling*. Both built-in fixtures may be absent.
+   For an eligible external STEP, Sampling, Start and Resume bind its measured instance, actual bytes and native revision, probe setup, applied EG22 G2 radius and three G2 passes at the selected Search Feed. See the [Scan contract](../controller/RSI_Probe_Scan_CONTRACT.md). Reassign associates archived measurements with their original
    instance. Locate Workpiece reopens its retained rough observations.
 
 3. **Generate the animation trajectory (Machining mode).**
@@ -77,7 +79,7 @@ the entry and exit staging poses. For a hole, both origins lie at the same point
    set the size (mm), angle from the hole axis (degrees), outward direction and axial staging distance (mm).
    Each lead has an axial clearance (mm) and an angular span (degrees of the ellipse parameter).
 
-   For an external chamfer, pick a convex straight edge between two perpendicular planar faces on the mounted
+   For an external chamfer, pick a convex straight edge between perpendicular planes, an open circular arc with a coaxial cylindrical wall, or an open planar spline with a perpendicular wall, on the mounted
    workpiece with a measured Precise placement and open *Generate Path*. In *External chamfer*, set one setback (mm) for both faces of the
    fixed 45° bevel, each lead span (mm) and the outward staging clearance (mm). The two switches reverse
    travel and flip the tool axis independently. Exactly zero setback follows the original edge without constructing strips or a bevel. The tool orientation, leads and placement checks still apply. For positive setback, Generate checks both face strips and the bevel along the full edge.
@@ -85,9 +87,9 @@ the entry and exit staging poses. For a hole, both origins lie at the same point
    Both editors set machining speed (mm/s), ramp distance (% of each lead), LIN transfer speed (mm/s)
    and acceleration (mm/s²), and HOME PTP simulation speed (%). *Generate* saves the checked motion as a
    machining path. From HOME the robot preview travels by PTP to PsIn, then by LIN to the lead-in start.
-   It follows the lead-in, one circuit of the hole or the length of the straight edge, and the lead-out.
-   It returns by LIN to PsOut, then by PTP to HOME. Each straight staging pose is offset outward from its
-   own free lead end. The central motion accelerates and decelerates over the chosen part of each lead. Generation
+   It follows the lead-in, one circuit of the hole or the offset path along the selected CAD trim, and the lead-out.
+   It returns by LIN to PsOut, then by PTP to HOME. Each External staging pose is offset outward from its
+   own free lead end. On an Arc or Spline the two leads follow the tangents to the TCP path, and the spindle turns with the section. Generate checks both staging transfers for clearance of the nominal cutting band against the workpiece. The central motion accelerates and decelerates over the chosen part of each lead. Generation
    fails, without retiming, if inverse kinematics (joint angles for a TCP pose) has no solution,
    or if joint limits, rated joint speeds or the Cartesian acceleration bound (10000 mm/s², the
    controller's `$ACC_MA.CP`) are violated.
@@ -98,7 +100,7 @@ the entry and exit staging poses. For a hole, both origins lie at the same point
    computing new points. Pause/resume keeps the current position; *Stop* returns the preview to
    HOME. Generation is blocked during playback.
 
-5. **Prepare an External straight-edge path (RSI Sampling).**
+5. **Prepare an External Straight, Arc or Spline path (RSI Sampling).**
    Select its generated path with Dry Run stopped. With connected, idle PLC and RSI feedback, Sampling checks
    the central motion at 4 ms and includes 50 settling cycles. The v3 file retains independent PsIn and PsOut.
    The status bar reports success only after table confirmation, source and digest checks and archive commit.
@@ -109,5 +111,6 @@ the entry and exit staging poses. For a hole, both origins lie at the same point
 
 ## Device panels
 
-Device panels (PLC, force/torque sensor, network settings) show and control the connected
-devices. The desktop does not prepare the legacy pendant Test LIN stream.
+Edit `db.json` beside the executable with RoboCrap closed. On the next launch, the fixed, application-modal **Settings** window shows the read-only Connections table. Click outside the row button to highlight the row. Drag to select text and use Ctrl+C to copy. Use **Connect** or **Disconnect** on the device's own row without changing the highlight. VFD has no driver. RSI learns the controller port at runtime.
+
+The FTS panel monitors forces and torques. Start the stream to use Bias or Record. Stop finishes a recording for Save. Disconnect or receive timeout during recording discards that recording and displays the reason, without deleting saved files.

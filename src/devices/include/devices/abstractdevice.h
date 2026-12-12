@@ -20,6 +20,8 @@ struct SocketEndpoints
   std::optional<quint16> peerPort; // Absent when the peer port is learned (RSI).
 };
 
+std::optional<SocketEndpoints> parseSocketEndpoints(const QVariantMap& config);
+
 class AbstractDevice : public QObject
 {
   Q_OBJECT

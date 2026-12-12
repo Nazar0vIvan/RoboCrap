@@ -126,7 +126,7 @@ QVariantList SceneObject::edgeProperties(const RoboCrap3D::DrawingEdge& edge) co
 
 QVariantList SceneObject::properties() const
 {
-  if (const auto* motion = machiningPath(); motion && motion->parameters().straight) {
+  if (const auto* motion = machiningPath(); motion && motion->parameters().external) {
     const auto& path = motion->parameters();
     return {propertyRow(tr("Cutter radius, mm"), formatReal(ChamferPathParameters::NominalRadiusMm)),
             propertyRow(tr("Surface offset, mm"), formatReal(path.nominalSeparationMm()))};
@@ -137,7 +137,7 @@ QVariantList SceneObject::properties() const
             propertyRow(tr("Probe orientation"), path->source.sphereScan() ? QStringLiteral("G1 + G2")
                                                                           : QStringLiteral("G%1").arg(plan.passes.front().group))};
     if (path->source.sphereScan()) rows.append(propertyRow(tr("Target"), QStringLiteral("SPH25")));
-    else rows.append(propertyRow(tr("Search feed, mm/s"), formatReal(plan.searchFeed())));
+    else rows.append(propertyRow(tr("Search feed"), tr("%1 mm/s").arg(formatReal(plan.searchFeed()))));
     return rows;
   }
   if (const auto* value = plane()) {

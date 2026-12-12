@@ -16,7 +16,27 @@ QString socketEnumName(const QMetaEnum& enumeration, int value)
   return key ? QString::fromLatin1(key) : QStringLiteral("Unknown(%1)").arg(value);
 }
 
+std::optional<quint16> parseSocketPort(const QVariant& value)
+{
+  bool ok = false;
+  const uint port = value.toUInt(&ok);
+  if (!ok || port == 0 || port > 65535) return std::nullopt;
+  return static_cast<quint16>(port);
+}
+
 } // namespace
+
+std::optional<SocketEndpoints> parseSocketEndpoints(const QVariantMap& config)
+{
+  const QHostAddress localAddress(config.value("localAddress").toString());
+  const QHostAddress peerAddress(config.value("peerAddress").toString());
+  const auto localPort = parseSocketPort(config.value("localPort"));
+  if (localAddress.isNull() || peerAddress.isNull() || !localPort) return std::nullopt;
+  if (!config.contains("peerPort")) return SocketEndpoints{localAddress, *localPort, peerAddress, std::nullopt};
+  const auto peerPort = parseSocketPort(config.value("peerPort"));
+  if (!peerPort) return std::nullopt;
+  return SocketEndpoints{localAddress, *localPort, peerAddress, peerPort};
+}
 
 AbstractDevice::AbstractDevice(const QString& name, QObject* parent)
   : QObject(parent) {

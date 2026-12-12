@@ -1,6 +1,5 @@
 qt_add_library(RoboCrapDevices STATIC
   abstractdevice.cpp
-  common/socketconfigutils.h
   fts/ftsdevice.cpp
   include/devices/abstractdevice.h
   include/devices/fts/ftsdevice.h
@@ -15,7 +14,6 @@ qt_add_library(RoboCrapDevices STATIC
 )
 target_include_directories(RoboCrapDevices
   PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include
-  PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
 )
 # Geometry supplies V6d for the public RSI correction stream.
 target_link_libraries(RoboCrapDevices PUBLIC RoboCrapGeometry Qt6::Network)

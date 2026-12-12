@@ -330,10 +330,12 @@ QString SceneModel::workpieceRevisionError(quint32 target, const QString& expect
   return m_viewport->workpieceRevisionError(target, expected, tr("The workpiece model has changed. Reassign the three faces."));
 }
 
-std::pair<quint32, QString> SceneModel::publishRefineScan(const RefineScanSource& source, ProbeTouchMotion motion)
+std::pair<quint32, QString> SceneModel::publishRefineScan(const RefineScanSource& source, ProbeTouchMotion motion, bool fromSaved)
 {
   const auto* target = findObject(source.target);
   if (!target || ownsInput(source.target)) return {0, tr("The scan target is unavailable or owned by a robot attempt.")};
+  if (fromSaved && planarDefinition(source.target) != source.definition)
+    return {0, tr("The accepted Planar definition was deleted or replaced.")};
   const auto oldIds = refinePathIds(source.target);
   if (oldIds.value(0) != source.predecessor) return {0, tr("The submitted Scan Path was deleted or replaced.")};
   const auto* old = findObject(source.predecessor);
@@ -346,7 +348,7 @@ std::pair<quint32, QString> SceneModel::publishRefineScan(const RefineScanSource
   if (!drawing || !m_viewport) { delete path; return {0, tr("The Scan Path drawing is unavailable.")}; }
   const auto installed = m_viewport->insertObject(*drawing);
   if (!installed.accepted) { delete path; return {0, installed.error}; }
-  if (!source.sphereScan()) {
+  if (!source.sphereScan() && !fromSaved) {
     const auto sectionName = target->workpiece()->sectionName();
     auto owner = section(sectionName);
     owner.insert("planar", source.definition);

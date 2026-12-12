@@ -2,6 +2,7 @@
 #include "sceneendgaugeplacement.h"
 #include "workspacecontroller.h"
 
+#include "geometry/utils.h"
 #include <utility>
 #include <QDebug>
 #include <QFileInfo>
@@ -19,10 +20,10 @@ SceneMachiningSettings SceneMachiningSettings::fromMotion(const ChamferMotion& m
   result.chamferAngle = path.chamferAngleDegrees;
   result.stagingDistance = path.stagingDistance;
   result.flipAxis = path.flipAxis;
-  if (path.straight) {
-    result.reverseTravel = path.straight->reverseTravel;
-    result.leadInMm = path.straight->leadInMm;
-    result.leadOutMm = path.straight->leadOutMm;
+  if (path.external) {
+    result.reverseTravel = path.external->reverseTravel;
+    result.leadInMm = path.external->leadInMm;
+    result.leadOutMm = path.external->leadOutMm;
   }
   result.leadInClearance = path.leadIn.clearance;
   result.leadOutClearance = path.leadOut.clearance;
@@ -46,10 +47,10 @@ ChamferPathParameters SceneMachiningSettings::applyTo(ChamferPathParameters para
   parameters.chamferSize = chamferSize;
   parameters.stagingDistance = stagingDistance;
   parameters.flipAxis = flipAxis;
-  if (parameters.straight) {
-    parameters.straight->reverseTravel = reverseTravel;
-    parameters.straight->leadInMm = leadInMm;
-    parameters.straight->leadOutMm = leadOutMm;
+  if (parameters.external) {
+    parameters.external->reverseTravel = reverseTravel;
+    parameters.external->leadInMm = leadInMm;
+    parameters.external->leadOutMm = leadOutMm;
     return parameters;
   }
   parameters.chamferAngleDegrees = chamferAngle;
@@ -160,7 +161,7 @@ QString SceneMachining::placementError(quint32 target) const
   return m_placement->recordError(target);
 }
 
-QString SceneMachining::admitStraightEdge()
+QString SceneMachining::admitExternalEdge()
 {
   if (const auto error = placementError(m_edge->target); !error.isEmpty()) return error;
   const auto* mount = m_placement->mount(m_edge->target);
@@ -174,7 +175,7 @@ QString SceneMachining::admitStraightEdge()
   }
   auto result = viewport->chamferEdge(*binding);
   if (const auto* error = std::get_if<QString>(&result)) return *error;
-  m_admitted = std::get<RoboCrap3D::StraightEdgeSource>(std::move(result));
+  m_admitted = std::get<RoboCrap3D::ChamferEdgeSource>(std::move(result));
   m_edge = std::move(binding);
   return {};
 }
@@ -184,7 +185,7 @@ bool SceneMachining::openEditor()
   if (calculating()) return false;
   if (m_originalSettings) return true;
   if (!m_inputId && !m_edge) return false;
-  m_draftSourceError = m_edge ? admitStraightEdge() : QString{};
+  m_draftSourceError = m_edge ? admitExternalEdge() : QString{};
   if (!m_draftSourceError.isEmpty() && !machiningPath(m_inputId)) {
     setError(m_draftSourceError);
     return false;
@@ -211,9 +212,7 @@ std::optional<ChamferPathParameters> SceneMachining::sourceParameters() const
   if (m_edge) {
     if (!m_admitted) return std::nullopt;
     ChamferPathParameters parameters;
-    auto& straight = parameters.straight.emplace();
-    straight.edge = m_admitted->edge;
-    straight.modelInBase = m_edge->modelInBase;
+    parameters.external = ExternalChamferParameters{m_admitted->edge, m_edge->modelInBase};
     return parameters;
   }
   const auto* object = m_scene->findObject(m_inputId);
@@ -221,21 +220,13 @@ std::optional<ChamferPathParameters> SceneMachining::sourceParameters() const
   if (const auto* motion = object->machiningPath()) return motion->parameters();
   const auto* edge = object->edge();
   if (!edge) return std::nullopt;
-  const BoundedCylinder* cylinder = nullptr;
-  bool hasPlane = false;
-  for (quint32 id : edge->sources) {
-    const auto* source = m_scene->findObject(id);
-    if (!source) return std::nullopt;
-    if (source->plane()) hasPlane = true;
-    if (source->cylinder()) cylinder = source->cylinder();
-  }
-  if (!hasPlane || !cylinder) return std::nullopt;
+  const auto pair = m_scene->intersectionPair({edge->sources[0], edge->sources[1]});
+  if (!pair) return std::nullopt;
+  const auto* cylinder = (*pair)[1]->cylinder();
   ChamferPathParameters parameters;
   parameters.edge = edge->edge.ellipse();
-  const auto& origin = cylinder->origin();
-  const auto& axis = cylinder->axis();
-  parameters.cylinderOrigin = V3d{origin[0], origin[1], origin[2]};
-  parameters.cylinderAxis = V3d{axis[0], axis[1], axis[2]};
+  parameters.cylinderOrigin = toV3d(cylinder->origin());
+  parameters.cylinderAxis = toV3d(cylinder->axis());
   return parameters;
 }
 
@@ -258,7 +249,7 @@ void SceneMachining::synchronizeDraftAxis()
   const auto* object = m_scene->findObject(m_inputId);
   if (m_edge) {
     emit draftAxisChanged({});
-    if (m_admitted && m_draftSourceError.isEmpty()) synchronizeStraightPreview();
+    if (m_admitted && m_draftSourceError.isEmpty()) synchronizeExternalPreview();
     else if (m_admitted && m_scene->viewport()) m_scene->viewport()->setChamferPreview({});
     return;
   }
@@ -276,21 +267,37 @@ void SceneMachining::synchronizeDraftAxis()
   emit draftAxisChanged(axis);
 }
 
-void SceneMachining::synchronizeStraightPreview()
+void SceneMachining::synchronizeExternalPreview()
 {
-  const StraightChamferParameters straight{m_admitted->edge};
-  // Both direction indicators belong to the sharp edge, even before a valid size is entered.
-  const auto section = straight.section(0.0);
-  if (!section) { m_scene->viewport()->setChamferPreview({}); return; }
-  const auto& ends = straight.edge.ends;
-  const V3d delta = ends[1].point - ends[0].point;
+  const auto& edge = m_admitted->edge;
+  const M4d middle = edge.curve->frame(0.5);
   const auto rotation = m_edge->modelInBase.topLeftCorner<3, 3>();
-  const double length = std::clamp(0.3 * delta.norm(), 5.0, 40.0);
-  const V3d origin = rotation * (ends[0].point + 0.5 * delta + 0.2 * length * section->outward)
+  const double length = std::clamp(0.3 * edge.lengthMm, 5.0, 40.0);
+  const V3d origin = rotation * (middle.topRightCorner<3, 1>() + 0.2 * length * edge.outward())
       + m_edge->modelInBase.topRightCorner<3, 1>();
   m_scene->viewport()->setChamferPreview({m_edge,
-      {origin, rotation * delta.normalized() * (m_settings.reverseTravel ? -1.0 : 1.0), length},
-      {origin, rotation * section->axis * (m_settings.flipAxis ? -1.0 : 1.0), length}});
+      {origin, rotation * middle.col(0).head<3>() * (m_settings.reverseTravel ? -1.0 : 1.0), length},
+      {origin, rotation * edge.axis() * (m_settings.flipAxis ? -1.0 : 1.0), length}});
+}
+
+QString SceneMachining::coverageError(const ChamferPath& path) const
+{
+  const auto& parameters = path.parameters();
+  if (const auto error = m_admitted->trimError(parameters.chamferSize); !error.isEmpty()) return error;
+  const M4d toNative = inverseRigidTransform(parameters.external->modelInBase);
+  const M3d erInTcp = parameters.tcpInEr.topLeftCorner<3, 3>().transpose();
+  for (const auto side : {ChamferPhase::LeadIn, ChamferPhase::LeadOut}) {
+    const auto end = path.evaluatePhase(side, side == ChamferPhase::LeadIn ? 0.0 : 1.0);
+    if (!end) return tr("Cannot evaluate the free lead endpoint.");
+    const M4d tcp = toNative * end->tcp;
+    const V3d outward = toNative.topLeftCorner<3, 3>() * -end->radialNormal;
+    const V3d center = tcp.topRightCorner<3, 1>() + parameters.tcpRadiusMm() * outward;
+    const RoboCrap3D::DrawingCylinder band{center, tcp.topLeftCorner<3, 3>() * erInTcp.col(1),
+        ChamferPathParameters::NominalRadiusMm, std::sqrt(2.0) * parameters.chamferSize};
+    const auto error = m_admitted->stagingError(band, parameters.stagingDistance * outward);
+    if (!error.isEmpty()) return chamferPhaseLabel(side) + ": " + error;
+  }
+  return {};
 }
 
 void SceneMachining::generate()
@@ -303,7 +310,7 @@ void SceneMachining::generate()
   if (!source || !timing) { setError(tr("Six joint speed and acceleration limits are required.")); return; }
   m_calculationPlacement = {};
   if (m_edge) {
-    m_draftSourceError = straightSourceError(*m_edge, {});
+    m_draftSourceError = externalSourceError(*m_edge, {});
     if (!m_draftSourceError.isEmpty()) {
       setError(m_draftSourceError);
       emit availabilityChanged();
@@ -320,8 +327,8 @@ void SceneMachining::generate()
   if (!path.path) { setError(path.error); return; }
   ChamferRobotSetup robot;
   robot.model = *m_playback->robotModel();
-  if (source->straight) {
-    if (const auto error = m_admitted->trimError(path.path->parameters().chamferSize); !error.isEmpty()) { setError(error); return; }
+  if (source->external) {
+    if (const auto error = coverageError(*path.path); !error.isEmpty()) { setError(error); return; }
     robot.flangeToTcp = source->erInFlange * source->tcpInEr;
   } else {
     // Hole regression records use the flange-relative XYZABC reconstructed at Apply.
@@ -334,7 +341,7 @@ void SceneMachining::generate()
   m_calculationRevision = m_revision;
   m_calculationError.clear();
   setError({});
-  // The worker owns numerical copies only; its result returns through the future.
+  // The worker shares only the immutable curve, not the CAD solid or editor.
   try {
     m_calculation = std::async(std::launch::async, &ChamferMotion::create, *path.path, std::move(robot));
   } catch (const std::exception& failure) {
@@ -416,7 +423,7 @@ void SceneMachining::refreshCompatibility()
 {
   updateSourceWatches();
   if (m_calculation.valid() && m_calculationError.isEmpty()) m_calculationError = calculationError();
-  if (m_admitted) m_draftSourceError = straightSourceError(*m_edge, {});
+  if (m_admitted) m_draftSourceError = externalSourceError(*m_edge, {});
   if (auto* path = m_scene->findObject(m_pathId)) updateCompatibility(path);
   emit availabilityChanged();
 }
@@ -439,7 +446,7 @@ void SceneMachining::updateSourceWatches()
   if (!wanted.isEmpty()) m_sourceWatches.addPaths(wanted.values());
 }
 
-QString SceneMachining::straightSourceError(const RoboCrap3D::DrawingEdge& edge, const QJsonObject& placement) const
+QString SceneMachining::externalSourceError(const RoboCrap3D::DrawingEdge& edge, const QJsonObject& placement) const
 {
   if (const auto error = placementError(edge.target); !error.isEmpty()) return error;
   const auto* mount = m_placement->mount(edge.target);
@@ -464,7 +471,7 @@ QString SceneMachining::calculationError() const
     for (const auto id : source->edge()->sources)
       if (!m_scene->findObject(id)) return tr("An intersection source was removed.");
   }
-  if (m_calculationEdge) return straightSourceError(*m_calculationEdge, m_calculationPlacement);
+  if (m_calculationEdge) return externalSourceError(*m_calculationEdge, m_calculationPlacement);
   return {};
 }
 
@@ -472,9 +479,9 @@ QString SceneMachining::compatibilityError(const SceneMachiningData& data) const
 {
   if (data.robotSetupRevision != m_revision) return tr("Robot model or TCP changed. Regenerate this trajectory.");
   if (!m_playback->robotAvailable()) return tr("Robot preview is not ready.");
-  if (!data.cadEdge && data.placementRecord.isEmpty() && !data.motion->parameters().straight) return {};
+  if (!data.cadEdge && data.placementRecord.isEmpty() && !data.motion->parameters().external) return {};
   if (!data.cadEdge || data.placementRecord.isEmpty()) return tr("The saved path has no complete CAD binding and placement.");
-  return straightSourceError(*data.cadEdge, data.placementRecord);
+  return externalSourceError(*data.cadEdge, data.placementRecord);
 }
 
 void SceneMachining::updateCompatibility(SceneObject* object)

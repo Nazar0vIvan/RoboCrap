@@ -1,5 +1,4 @@
 #include "devices/plc/plcdevice.h"
-#include "common/socketconfigutils.h"
 #include "devices/recordclock.h"
 
 #include <winsock2.h>
@@ -79,33 +78,22 @@ void PlcDevice::stopDevice()
 // Reached only through AbstractDevice::invoke, which refuses calls while the device is stopped.
 void PlcDevice::connectDevice(const QVariantMap& config)
 {
-  if (!config.isEmpty()) {
-    const auto parsed = parseSocketEndpoints(config);
-    if (!parsed || !parsed->peerPort) {
-      qInfo().noquote() << "[ERROR]" << objectName() + ":" << "Invalid socket configuration";
-      return;
-    }
-    m_endpoints = parsed;
-  }
-
-  if (!m_endpoints) {
-    qInfo().noquote() << "[ERROR]" << objectName() + ":" << "Socket configuration is incomplete";
+  const auto endpoints = parseSocketEndpoints(config);
+  if (!endpoints || !endpoints->peerPort) {
+    qInfo().noquote() << "[ERROR]" << objectName() + ":" << "Invalid socket configuration";
     return;
   }
-  const SocketEndpoints& endpoints = *m_endpoints;
 
   if (m_sock->state() != QAbstractSocket::UnconnectedState) disconnectDevice();
 
-  emit stateReady({{"connectionConfig", connectionConfigMap(endpoints)}});
-
   // The PLC program expects this PC endpoint, including its source port.
-  if (!m_sock->bind(endpoints.localAddress, endpoints.localPort)) {
+  if (!m_sock->bind(endpoints->localAddress, endpoints->localPort)) {
     qInfo().noquote() << "[ERROR]" << objectName() + ":" << QString("Bind failed: %1").arg(m_sock->errorString());
     m_sock->abort();
     return;
   }
 
-  m_sock->connectToHost(endpoints.peerAddress, *endpoints.peerPort, QIODevice::ReadWrite);
+  m_sock->connectToHost(endpoints->peerAddress, *endpoints->peerPort, QIODevice::ReadWrite);
 }
 
 // Callers run while the device is started (stopDevice, connectDevice, invoke, sendNext), so m_sock exists.

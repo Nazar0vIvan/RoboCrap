@@ -69,8 +69,6 @@ QxPropertiesPanel {
       readOnly: true
       text: root.workpiece ? field.path.substring(field.path.lastIndexOf("/") + 1) : field.path
       Accessible.name: field.label
-      ToolTip.visible: hovered && field.path.length > 0
-      ToolTip.text: field.path
     }
     QxToolButton {
       imageSource: "qrc:/icons/folder_full.svg"
@@ -156,9 +154,6 @@ QxPropertiesPanel {
     color: Colors.maxColor
     font: Fonts.caption
     elide: Text.ElideRight
-    ToolTip.visible: hover.hovered && truncated
-    ToolTip.text: text
-    HoverHandler { id: hover }
   }
   RowLayout {
     Layout.fillWidth: true

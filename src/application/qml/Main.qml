@@ -193,6 +193,7 @@ ApplicationWindow {
     function onSettingsErrorChanged() {
       if (App.Calibration.settingsError.length > 0) settingsErrorDialog.open()
     }
+    function onPlanarNotice(notice) { archiveNotice.enqueue(notice) }
   }
 
   App.PlaneImporter {
@@ -251,10 +252,11 @@ ApplicationWindow {
     id: calibrationResultWindow
     transientParent: root
     scan: false
-    rows: App.Calibration.lastCalibrationRows
+    rows: App.Calibration.reviewRows
     fittedCentre: []
     displacement: []
     error: App.Calibration.settingsError || App.MachiningPreparation.calibrationRunError
+    onDismissed: App.Calibration.discardCalibrationResult()
     onReassignRequested: if (App.Calibration.reassignPrimaryCentres()) close()
   }
 
@@ -266,16 +268,14 @@ ApplicationWindow {
     fittedCentre: App.MachiningPreparation.scanFittedCentre
     displacement: App.MachiningPreparation.scanDisplacement
     error: App.MachiningPreparation.error
-    onScanDismissed: App.MachiningPreparation.discardScanResult()
+    onDismissed: App.MachiningPreparation.discardScanResult()
     onReassignRequested: if (App.MachiningPreparation.reassignScan()) close()
   }
 
   Connections {
     target: App.MachiningPreparation
     function onMachiningArchiveChanged() {
-      const result = App.MachiningPreparation.machiningArchive
-      archiveNotice.waiting.push({text: result.text, kind: result.kind})
-      if (!archiveDwell.running) archiveNotice.showNext()
+      archiveNotice.enqueue(App.MachiningPreparation.machiningArchive)
     }
     function onScanResultChanged() {
       if (App.MachiningPreparation.scanArchiveFailed) calibrationFailedDialog.open()
@@ -397,23 +397,26 @@ ApplicationWindow {
 
     title: qsTr("Settings")
     transientParent: root
+    modality: Qt.ApplicationModal
     flags: Qt.Tool
     color: Colors.background.dp00
-    width: Math.ceil(networkSettings.contentWidth)
-    height: Math.ceil(networkSettings.contentHeight)
-    minimumWidth: 640
-    minimumHeight: 360
+    width: minimumWidth
+    height: minimumHeight
+    minimumWidth: networkSettings.implicitWidth + 2 * Metrics.sp20
+    minimumHeight: networkSettings.implicitHeight + 2 * Metrics.sp20
+    maximumWidth: minimumWidth
+    maximumHeight: minimumHeight
 
     Network {
       id: networkSettings
 
       anchors.fill: parent
+      anchors.margins: Metrics.sp20
     }
   }
 
 
   component FooterMessage: Label {
-    id: line
     required property string message
     Layout.fillWidth: true
     Layout.minimumWidth: 0
@@ -423,9 +426,6 @@ ApplicationWindow {
     elide: Text.ElideRight
     font: Fonts.body
     Accessible.name: message
-    HoverHandler { id: hover }
-    ToolTip.visible: line.truncated && hover.hovered
-    ToolTip.text: message
   }
 
   footer: ToolBar {
@@ -558,6 +558,10 @@ ApplicationWindow {
         visible: message.length > 0
         color: notice.kind === App.Status.Error ? Colors.maxColor : Colors.foreground.medium
 
+        function enqueue(result) {
+          waiting.push({text: result.text, kind: result.kind})
+          if (!archiveDwell.running) showNext()
+        }
         function showNext() {
           if (!waiting.length) return
           notice = waiting.shift()
@@ -590,8 +594,6 @@ ApplicationWindow {
                          && !calibrationResultWindow.visible && !scanResultWindow.visible && App.Calibration.canGenerate
                          : !App.MachiningPreparation.preparing && !App.Playback.active && !App.Machining.calculating
                          && (App.Machining.inputId !== 0 || App.WorkspaceController.edgeSelected)
-    generationReason: root.locateModel ? qsTr("Close the placement editor before generating a path.")
-                      : App.Calibration.unavailableReason
     onSphereScanRequested: root.openScan(App.Calibration.sphereScanTarget)
     onToolSetupRequested: root.openToolSetup()
     onRefineFrameRequested: root.openPlanar(App.Scene.objects.find(object =>

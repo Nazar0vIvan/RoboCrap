@@ -4,8 +4,6 @@
 
 #include "scenemodel.h"
 
-class SceneCalibration;
-
 class SceneEndGaugePlacement final : public QObject
 {
   Q_OBJECT
@@ -26,10 +24,11 @@ public:
   ThreePlaneFit fitPlacement(const SceneWorkpiece& target, const EndGaugeObservations& observations) const;
   StatusMessage recordStatus(quint32 target) const;
   QString recordError(quint32 target) const { return recordStatus(target).text; }
-  QString commit(quint32 target, const QJsonObject& document, const SceneCalibration& calibration);
+  QString commit(quint32 target, const QJsonObject& document);
 
 signals:
   void invalidated();
+  void placementChanged(quint32 target);
   void restoreFailed(const QString& reason);
   void workpieceLocated(quint32 id);
   void workpiecePreviewChanged(const QVariantMap& preview);
@@ -51,8 +50,9 @@ private:
     QString inputError;
   };
   SceneWorkpiece gaugeSource() const;
-  std::variant<Candidate, QString> locate(QJsonObject record, SceneWorkpiece source) const;
-  QString publish(const Candidate& candidate, bool save, quint32 target);
+  using Location = std::variant<Candidate, QString>;
+  Location locate(QJsonObject record, SceneWorkpiece workpiece) const;
+  QString publish(Location result, bool save, quint32 target);
   QVariantMap stagePreview(const RoughDraft& draft);
   void finishRestore(quint32 target, const RoboCrap3D::StepImport& imported);
   void onStepLoaded(quint64 request, const RoboCrap3D::StepImport& imported);

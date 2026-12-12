@@ -19,9 +19,9 @@ namespace {
 constexpr qint64 CaptureWaitNs = 2'000'000'000; // A closing session is written without its capture after this.
 constexpr int PollMs = 250;
 
-// Folder kind and KRL program of each SessionKind.
-const QStringList KindNames{QStringLiteral("test-lin"), QStringLiteral("calibration"), QStringLiteral("scan"), QStringLiteral("chamfer")};
-const QStringList KrlPrograms{QStringLiteral("RSI_Probe_Check"), QStringLiteral("RSI_Probe_Calibration"),
+// Indexed by wire operation; zero means no installed job.
+const QStringList KindNames{QString{}, QStringLiteral("calibration"), QStringLiteral("scan"), QStringLiteral("chamfer")};
+const QStringList KrlPrograms{QString{}, QStringLiteral("RSI_Probe_Calibration"),
                               QStringLiteral("RSI_Probe_Scan"), QStringLiteral("RSI_Chamfer")};
 
 // Only this reserved directory is provisional; completed records are its siblings.
@@ -45,7 +45,7 @@ void SessionRecorder::onTableRetired(const QString&, qint64 endNs)
 
 std::optional<ProbeAttempt> SessionRecorder::openAttempt()
 {
-  if (!m_job || m_job->kind == SessionKind::TestLin || m_session) return std::nullopt;
+  if (!m_job || m_session) return std::nullopt;
   m_session = createSession(*m_job, recordClockNs());
   m_session->attempt = {m_job->kind, m_job->jobId, QUuid::createUuid()};
   if (m_job->kind == SessionKind::Chamfer) emit machiningCaptureRequested(m_session->attempt);

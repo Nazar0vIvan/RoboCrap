@@ -4,8 +4,7 @@ Hardware, design notes the code does not show, and open questions for new sessio
 files are authoritative. Not repeated here: binding constraints ([AGENT_CONTRACTS.md](AGENT_CONTRACTS.md)),
 controller/PC protocols ([RSI_Chamfer_CONTRACT.md](../controller/RSI_Chamfer_CONTRACT.md),
 [RSI_Probe_Calibration_CONTRACT.md](../controller/RSI_Probe_Calibration_CONTRACT.md),
-[RSI_Probe_Scan_CONTRACT.md](../controller/RSI_Probe_Scan_CONTRACT.md),
-[RSI_Probe_Check_CONTRACT.md](../controller/RSI_Probe_Check_CONTRACT.md)) and operator
+[RSI_Probe_Scan_CONTRACT.md](../controller/RSI_Probe_Scan_CONTRACT.md)) and operator
 procedures ([HARDWARE_SETUP.md](../hardware_context/HARDWARE_SETUP.md)). Unverified items are in §7; this document
 verifies neither compilation nor runtime behavior.
 
@@ -20,7 +19,7 @@ Supplied by the user unless a source is named.
 | Force/torque sensor | Schunk Delta IP68 SI-660-60 (ATI Net F/T electronics) | `FtsDevice`, key `fts` | ATI RDT over UDP, peer 192.168.1.3:49152 |
 | Spindle | GDZ-65-800A on an H100-1.5S2-1B frequency inverter (VFD) | none | Started through PLC output Y2.0 |
 | Touch probe | WP-500 V6 | none | Workpiece probe data enters as JSON point files; calibration touches as the application's touch file with the actual joint angles at detection ([RSI_Probe_Calibration_CONTRACT.md](../controller/RSI_Probe_Calibration_CONTRACT.md)) |
-| Calibration sphere | ⌀25 mm bearing ball, grade G40, ISO 3290 | none | The sphere sits 2 mm deep in a vertical ⌀17.8 mm strut, leaving the surface above 10.5 mm below its centre reachable. Strut geometry is in `settings/SPH25_rough.json`. The stand CAD `resources/deploy/cad/fixtures/CALIBRATION_STAND_SPH25.stp` has its origin at the sphere centre. |
+| Calibration sphere | ⌀25 mm bearing ball, grade G40, ISO 3290 | none | The sphere sits 2 mm deep in a vertical ⌀17.8 mm strut, leaving the surface above 10.5 mm below its centre reachable. Strut geometry comes from the embedded sphere observations in installation state. The stand CAD `resources/deploy/cad/fixtures/CALIBRATION_STAND_SPH25.stp` has its origin at the sphere centre. |
 | Work table | Horizontal rectangular top | none | The installation state table locates the centre and X/Y extents in robot base coordinates. The sphere centre was measured 170.5 mm above the top on 2026-10-29. |
 | EtherCAT I/O | Beckhoff EK1100 coupler, EL1809 (16 DI), EL2809 (16 DO) on the KR C4 | none | Automatic External interface and probe signal to/from the PLC (wiring below); no PC code addresses them |
 | Network switch | D-Link DGS-1005P (5 Gigabit ports, 4 PoE, unmanaged) | none | Connects the PC to the PLC, sensor and VFD |
@@ -151,8 +150,8 @@ AGENT_CONTRACTS.md. `old_imp/` is not built; `python/` holds analysis scripts.
   the import blocks the GUI thread for the duration of the call; a private flag rejects re-entrant
   imports.
 - `SceneMachining::generate` requires the analytical edge’s source plane and cylinder for a new hole path.
-  External chamfer admission resolves the bound instance and requires perpendicular planar faces on a convex straight edge.
-  Generate uses one setback for both shoulders of the 45° bevel and passes the copied geometry to the same worker.
+  External chamfer admission resolves the bound instance and accepts a convex line between perpendicular planes, an open arc with its coaxial cylindrical wall, or an open planar spline supported by a plane and perpendicular wall.
+  Generate uses one setback for both shoulders of the 45° bevel and passes the detached native trim and numerical tool setup to the same worker; topology and solid clearance checks stay with the CAD owner.
 - `PlcDevice`: `disconnectDevice` sets `SO_LINGER` {1, 0} and aborts, so the close sends RST and the
   fixed source port has no TIME_WAIT that would make the next connect fail with "The bound address is
   already in use". While connected, the PC sends one request at a time because the PLC has one receive buffer; it drops requests while disconnected. The idle
@@ -187,7 +186,9 @@ AGENT_CONTRACTS.md. `old_imp/` is not built; `python/` holds analysis scripts.
   job ID and execution UUID with its folder or error. The GUI requests the final ControlIO capture with the
   job ID and execution UUID. Its reply follows earlier touch events on the recorder queue.
   Capture closure releases a successful probe job. Failed attempts retain ownership until idle PLC/RSI recovery.
-  Calibration settings publication follows the matching writer success.
+  A matching successful write makes a fit available for review, not application. Only Reassign
+  commits the reviewed values to SceneModel's installation state. Machining writes own their
+  snapshots independently of the next attempt; only probe fits retain a Retry copy.
 - Application singletons are parentless `main()` stack objects; the QML engine is declared last and
   destroyed first.
 - Devices are deleted on their own thread by `deleteLater` when it finishes; runners are hub children.
@@ -239,8 +240,8 @@ Controller-side RSI items are listed in the RSI contracts.
   not checked against the fixture. The fixed probe orientations never point the stylus upward; link
   clearance to the table and stand is not computed. Dry Run permits visual inspection, not a clearance measurement.
 - **Data and units.** Imported files carry no validated unit; coordinates and probe radius must be mm.
-  The fallback `FLANGE_ER` uses the CMM ER y-axis and origin, with provisional roll from projecting
-  the flange z-axis. A saved spindle pose pair supplies the ER reference and its TCP at startup.
+  Startup requires both ER-in-flange and TCP-in-ER poses from installation state. A missing
+  or invalid pair stops startup rather than supplying a fallback transform.
   External chamfers assume coincident spindle mounting and robot flanges and a nominal 3 mm cylindrical radius
   concentric with ER Y. The manual TCP fixes contact and radial roll. Its ER radius minus 3 mm gives the signed
   nominal surface separation. Usable axial cutting length is unknown.

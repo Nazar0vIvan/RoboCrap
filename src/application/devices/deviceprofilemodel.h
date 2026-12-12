@@ -1,15 +1,12 @@
 #pragma once
 
 #include <QAbstractTableModel>
-#include <QStringList>
 #include <QVariantMap>
 #include <QVector>
 
 class DeviceProfileModel : public QAbstractTableModel
 {
   Q_OBJECT
-
-  Q_PROPERTY(QStringList names READ names CONSTANT FINAL)
 
 public:
   enum Column {
@@ -21,6 +18,7 @@ public:
     ProtocolColumn,
     OpenModeColumn,
     StatusColumn,
+    ActionColumn,
     ColumnCount
   };
   Q_ENUM(Column)
@@ -40,22 +38,8 @@ public:
   QVariant headerData(int section, Qt::Orientation orientation, int role = Qt::DisplayRole) const override;
   QHash<int, QByteArray> roleNames() const override;
 
-  QStringList names() const;
-
 private:
-  struct Device
-  {
-    QString name;
-    QString driver;
-    QString localAddress;
-    int localPort = -1;
-    QString peerAddress;
-    int peerPort = -1;
-    QString protocol;
-    QString openMode;
-  };
-
   void load();
 
-  QVector<Device> m_devices;
+  QVector<QVariantMap> m_devices;
 };
