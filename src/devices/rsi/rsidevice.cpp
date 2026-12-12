@@ -212,7 +212,7 @@ void RsiDevice::setCorrections(const QVector<QVector<V6d>>& streams, const Probe
                                const QVector<ProbeSearchProfile>& profiles)
 {
   // Capture buffered requests under the outgoing job ID.
-  while (m_sock && m_sock->hasPendingDatagrams()) {
+  while (m_sock && m_sock->state() == QAbstractSocket::BoundState && m_sock->hasPendingDatagrams()) {
     const QNetworkDatagram datagram = m_sock->receiveDatagram();
     if (acceptsSender(datagram)) storeRequest(datagram.data(), recordClockNs());
   }
@@ -263,7 +263,7 @@ void RsiDevice::armMachiningCapture(const ProbeAttempt& attempt)
       && m_attempt.kind == SessionKind::Chamfer && attempt.kind == m_attempt.kind && attempt.jobId == m_attempt.jobId
       && !attempt.executionId.isNull() && m_attempt.executionId.isNull();
   if (accepted) {
-    if (m_sock->hasPendingDatagrams()) onReadyRead();
+    onReadyRead();
     m_attempt = attempt;
   }
   emit stateReady({{"machiningCaptureArmed", accepted}, {"jobId", attempt.jobId}, {"executionId", attempt.executionId}});
@@ -282,7 +282,7 @@ void RsiDevice::permitMotion(const ProbeAttempt& attempt, bool paused)
   }
   const auto access = paused ? ScanAccess::Paused : ScanAccess::Running;
   if (access == m_scanAccess) return;
-  if (m_scanAccess == ScanAccess::Prepared && m_sock->hasPendingDatagrams()) onReadyRead();
+  if (m_scanAccess == ScanAccess::Prepared) onReadyRead();
   if (m_scanAccess == ScanAccess::Paused && m_state == RunState::Streaming && m_scanStartHigh)
     m_cursor.restart = true;
   m_previousReplyIpoc.reset(); // Buffered packets cannot establish which side of STOP they came from.
@@ -298,6 +298,7 @@ bool RsiDevice::acceptsSender(const QNetworkDatagram& datagram) const
 
 void RsiDevice::onReadyRead()
 {
+  if (!m_sock || m_sock->state() != QAbstractSocket::BoundState) return;
   // Replies to older queued packets would arrive late and be rejected, losing
   // their corrections; answer only the newest so the path is delayed, not cut.
   // No console output, file work or allocation on this path: it can delay the reply past the
@@ -311,7 +312,7 @@ void RsiDevice::onReadyRead()
   qsizetype failedTouch = 0;
   bool newestIsLast = false;
   bool stale = false; // Describes the selected decodable request, even if malformed XML follows it.
-  while (m_sock && m_sock->hasPendingDatagrams()) {
+  while (m_sock->hasPendingDatagrams()) {
     const QNetworkDatagram datagram = m_sock->receiveDatagram();
     if (!acceptsSender(datagram)) continue;
     const qsizetype record = storeRequest(datagram.data(), recordClockNs());
@@ -525,7 +526,7 @@ void RsiDevice::flushCapture(const QString& jobId, const QUuid& executionId)
 {
   if (jobId == m_attempt.jobId && !executionId.isNull()
       && (m_attempt.executionId.isNull() || m_attempt.executionId == executionId)) {
-    if (m_sock && m_sock->hasPendingDatagrams()) onReadyRead();
+    onReadyRead();
     emitCapture(executionId);
     if (m_attempt.kind == SessionKind::Chamfer) m_attempt.executionId = QUuid{};
   }

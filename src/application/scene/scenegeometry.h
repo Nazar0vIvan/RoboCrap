@@ -114,12 +114,11 @@ struct SceneEdge
   std::array<quint32, 2> sources{};
 };
 
-// Calibration sphere fitted to the ruby ball centers of the jogged touches.
+// The active SPH25 centre and the original JOG observations.
 struct SceneSphere
 {
   inline static const QString PlacementKey = QStringLiteral("fixture:sphere");
-  V3d center = V3d::Zero(); // Accepted placement in BASE. Rough evidence keeps its original centre.
-  V3d roughCenter = V3d::Zero(); // Center fitted to the jogged touches; the radii and rms belong to it.
+  V3d center = V3d::Zero(); // BASE, mm.
   double radius = 0.0; // mm, nominal: half the sphere file's diameter.
   double ballCenterRadius = 0.0; // mm, sphere through the ball centers.
   double compensatedRadius = 0.0; // mm, ballCenterRadius minus the ruby ball radius.
@@ -127,10 +126,10 @@ struct SceneSphere
   QList<V3d> roughPoints; // Ball centers reported by the controller at the jogged touches.
   double strutRadius = 0.0; // mm, vertical strut under the sphere.
   double strutRecess = 0.0; // mm, strut top above the lowest sphere point.
+  enum Placement { JogFit, CalibrationOnly, ScanQualified } placement = JogFit;
 
   ProbeTouchPlanParameters touchParameters(double ballRadius) const
   { return {center, radius, ballRadius, strutRadius, strutRecess}; }
-
 };
 
 struct SceneWorkpiece : ProbeGaugeMount

@@ -7,6 +7,7 @@ Item {
   id: root
 
   Rectangle {
+    id: frame
     anchors.fill: parent
 
     color: Colors.background.dp01
@@ -16,8 +17,10 @@ Item {
     WindowContainer {
       id: container
 
-      anchors.fill: parent
-      anchors.margins: Metrics.w1
+      x: frame.border.width
+      y: frame.border.width
+      width: Math.max(0, frame.width - 2 * frame.border.width)
+      height: Math.max(0, frame.height - 2 * frame.border.width)
 
       focus: false
       activeFocusOnTab: false

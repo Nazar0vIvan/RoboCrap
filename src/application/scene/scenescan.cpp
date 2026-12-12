@@ -170,8 +170,8 @@ StatusMessage SceneScan::routeStatus(const SceneTouchPath& path) const
   if (!path.source.sphereScan()) {
     if (!plan.gauge || plan.gauge->source != QStringLiteral("measured"))
       return {tr("Physical Planar Scan requires a measured mounting."), Status::Guidance};
-    if (plan.passes.size() != 3 || plan.passes.front().group != 2)
-      return {tr("Physical Planar Scan requires three G2 passes."), Status::Guidance};
+    if (plan.passes.size() != 3)
+      return {tr("Physical Planar Scan requires three passes."), Status::Guidance};
   }
   return m_calibration->scanInputStatus();
 }
@@ -276,7 +276,7 @@ std::variant<ProbeSamplingSource, QString> SceneScan::samplingSource(const Scene
   }
   const auto* mount = m_calibration->placement().mount(planar);
   if (mount->external() && probe.inputs.value("compensation_basis") != "EG22")
-    return tr("Physical workpiece Scan requires the applied EG22 G2 radius.");
+    return tr("Physical workpiece Scan requires the applied EG22 G%1 radius.").arg(path.motion->plan().passes.front().group);
   probe.inputs.insert("planar", path.source.definition);
   probe.inputs.insert("workpiece_model", mount->modelName());
   probe.inputs.insert("model_sha256", path.source.definition.value("modelSha256").toString());

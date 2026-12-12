@@ -169,21 +169,21 @@ QVariantList SceneObject::properties() const
             propertyRow(tr("Z of {W} in {B}"), formatVector(toArray(frame.col(2).head<3>())))};
   }
   if (const auto* value = sphere()) {
-    const V3d& center = value->center;
-    const V3d& rough = value->roughCenter;
-    return {propertyRow(tr("Nominal radius"), formatReal(value->radius)),
-            propertyRow(tr("Nominal diameter"), formatReal(2 * value->radius)),
-            separatorRow(),
-            toggleRow(tr("Ball-center sphere"), QStringLiteral("showBallCenterSphere")),
-            propertyRow(tr("Radius/Diameter"), radiusDiameter(value->ballCenterRadius)),
-            separatorRow(),
-            toggleRow(tr("Compensated sphere"), QStringLiteral("showCompensatedSphere")),
-            propertyRow(tr("Radius/Diameter"), radiusDiameter(value->compensatedRadius)),
-            separatorRow(),
-            propertyRow(tr("Center"), formatVector({center.x(), center.y(), center.z()})),
-            propertyRow(tr("Fitted center (jog)"), formatVector({rough.x(), rough.y(), rough.z()})),
-            propertyRow(tr("Fit RMS"), formatReal(value->rms)),
-            propertyRow(tr("Points"), QString::number(value->roughPoints.size()))};
+    QVariantList rows{propertyRow(tr("Nominal radius"), formatReal(value->radius)),
+                      propertyRow(tr("Nominal diameter"), formatReal(2 * value->radius)),
+                      propertyRow(tr("Center"), formatVector(toArray(value->center)))};
+    if (!jogFitActive()) return rows;
+    rows.append(QVariantList{
+        separatorRow(),
+        toggleRow(tr("Ball-center sphere"), QStringLiteral("showBallCenterSphere")),
+        propertyRow(tr("Radius/Diameter"), radiusDiameter(value->ballCenterRadius)),
+        separatorRow(),
+        toggleRow(tr("Compensated sphere"), QStringLiteral("showCompensatedSphere")),
+        propertyRow(tr("Radius/Diameter"), radiusDiameter(value->compensatedRadius)),
+        separatorRow(),
+        propertyRow(tr("Fit RMS"), formatReal(value->rms)),
+        propertyRow(tr("Points"), QString::number(value->roughPoints.size()))});
+    return rows;
   }
   return {};
 }
@@ -244,10 +244,14 @@ std::optional<RoboCrap3D::DrawingObject> SceneObject::drawing(bool placementPrev
     result.parts.append({DrawingCurve{ellipse.center, ellipse.majorAxis.cross(ellipse.minorAxis),
         ellipse.majorAxis, ellipse.majorRadius, ellipse.minorRadius}, {{0, 197, 197}, 2.0}});
   } else if (const auto* value = sphere()) {
-    result.parts.append({DrawingSphere{value->center, value->compensatedRadius}, {}, showCompensatedSphere()});
-    // Translucent, so the compensated sphere inside it stays visible.
-    result.parts.append({DrawingSphere{value->center, value->ballCenterRadius},
-                         {{200, 200, 200}, 0.0, false, 0.8}, showBallCenterSphere()});
+    if (jogFitActive()) {
+      result.parts.append({DrawingSphere{value->center, value->compensatedRadius}, {}, showCompensatedSphere()});
+      // Translucent, so the compensated sphere inside it stays visible.
+      result.parts.append({DrawingSphere{value->center, value->ballCenterRadius},
+                           {{200, 200, 200}, 0.0, false, 0.8}, showBallCenterSphere()});
+    } else {
+      result.parts.append({DrawingSphere{value->center, value->radius}, {}});
+    }
     result.parts.append(calibrationStand(QStringLiteral("CALIBRATION_STAND_SPH25.brep"), value->center));
   } else if (const auto* gauge = workpiece()) {
     const auto& frame = gauge->workpieceInBase;
@@ -312,7 +316,7 @@ RoboCrap3D::DrawingDiagnostics SceneObject::drawingDiagnostics() const
         }
       }
       samples = &edgeSamples;
-    } else if (const auto* sphere = this->sphere(); sphere && !normals) samples = &sphere->roughPoints;
+    } else if (!normals && jogFitActive()) samples = &sphere()->roughPoints;
     else continue; // Sphere readings have no normal lines.
     if (samples->isEmpty()) continue;
     const qsizetype limit = normals ? 128 : 256;

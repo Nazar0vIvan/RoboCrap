@@ -13,9 +13,10 @@ Item {
 
   required property Backend.DeviceProfileModel model
   property int selectedRow: 0
+  readonly property real bodyHeight: root.model.rowCount() * table.rowHeight
 
   implicitWidth: table.contentWidth
-  implicitHeight: header.implicitHeight + table.contentHeight
+  implicitHeight: header.implicitHeight + root.bodyHeight
 
   component Divider: Rectangle {
     anchors.bottom: parent.bottom
@@ -78,14 +79,15 @@ Item {
       columnWidthProvider: column => columnWidths[column] ?? -1
       rowHeightProvider: row => rowHeight
       contentWidth: columnWidths.reduce((sum, width) => sum + width, 0)
-      contentHeight: rows * rowHeight
+      contentHeight: root.bodyHeight
 
       Layout.fillWidth: true
-      Layout.preferredHeight: contentHeight
+      Layout.preferredHeight: root.bodyHeight
 
       model: root.model
 
       interactive: false
+      pointerNavigationEnabled: false
       clip: true
 
       delegate: Rectangle {
@@ -114,13 +116,12 @@ Item {
         }
 
         TextInput {
+          id: valueText
+
           visible: !action.active
-          anchors {
-            fill: parent
-            leftMargin: cell.column === Backend.DeviceProfileModel.DeviceColumn
-                        ? Metrics.sp16
-                        : cell.statusCell ? indicator.width + Metrics.sp8 : 0
-          }
+          anchors.fill: parent
+          leftPadding: cell.column === Backend.DeviceProfileModel.DeviceColumn ? Metrics.sp16
+                       : cell.statusCell ? indicator.width + Metrics.sp8 : 0
 
           text: !cell.statusCell ? (cell.display ?? "")
               : cell.connected ? qsTr("Connected")
@@ -167,14 +168,12 @@ Item {
           }
         }
 
-        Item {
-          anchors.fill: parent
-          TapHandler {
-            acceptedButtons: Qt.LeftButton
-            onTapped: eventPoint => {
-              if (!action.active || !action.contains(action.mapFromItem(null, eventPoint.scenePosition)))
-                root.selectedRow = cell.row
-            }
+        TapHandler {
+          parent: action.active ? cell : valueText
+          acceptedButtons: Qt.LeftButton
+          onTapped: eventPoint => {
+            if (!action.active || !action.contains(action.mapFromItem(null, eventPoint.scenePosition)))
+              root.selectedRow = cell.row
           }
         }
 

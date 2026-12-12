@@ -111,7 +111,7 @@ SphereFileResult fitSphereObservations(const QJsonObject& root)
   if (!(compensatedRadius > 0.0))
     return {{}, SceneCalibration::tr("the ball-center radius %1 mm does not exceed the ruby ball radius %2 mm.")
                     .arg(fit->radius, 0, 'f', 4).arg(ballRadius, 0, 'f', 4)};
-  return {SceneSphere{fit->center, fit->center, *diameter / 2.0, fit->radius, compensatedRadius, fit->rms, points,
+  return {SceneSphere{fit->center, *diameter / 2.0, fit->radius, compensatedRadius, fit->rms, std::move(points),
                       *strutDiameter / 2.0, *strutRecess}, {}};
 }
 
@@ -358,11 +358,14 @@ void SceneCalibration::cancelSpherePlacement()
 QString SceneCalibration::acceptSpherePlacement(SceneSphere candidate, const QJsonObject& placement,
                                                QJsonObject measuringChanges)
 {
+  candidate.placement = placement.value("scanEvidence").isObject() ? SceneSphere::ScanQualified
+      : placement.value("centre").toObject().value("source") == "calibration" ? SceneSphere::CalibrationOnly
+      : SceneSphere::JogFit;
   const bool placementChanged = placement != spherePlacement();
   const auto* previous = sphere();
   const bool moved = !previous || previous->center != candidate.center || previous->radius != candidate.radius
       || previous->strutRadius != candidate.strutRadius || previous->strutRecess != candidate.strutRecess;
-  const auto stageError = m_scene->stagePlacement(m_sphereId, candidate, false);
+  const auto stageError = m_scene->stagePlacement(m_sphereId, std::move(candidate), false);
   QJsonObject changes;
   if (placementChanged) changes.insert("sphere", placement);
   const auto previousMeasuring = m_scene->section("measuring");

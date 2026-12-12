@@ -37,10 +37,7 @@ QxPropertiesPanel {
       && (root.selectedObject.kind === Backend.SceneObject.Plane
           || root.selectedObject.kind === Backend.SceneObject.Cylinder
           || root.selectedObject.kind === Backend.SceneObject.Cone
-          || root.selectedObject.kind === Backend.SceneObject.Edge
-          || root.selectedObject.kind === Backend.SceneObject.Sphere)
-  readonly property bool sphereSelected: root.selectedObject !== null
-      && root.selectedObject.kind === Backend.SceneObject.Sphere
+          || root.selectedObject.kind === Backend.SceneObject.Edge)
   // Rows built by the selected object: {label, value}, {separator} or {label, toggle}, where
   // toggle names the object's showBallCenterSphere or showCompensatedSphere property.
   readonly property var geometryRows: {
@@ -321,7 +318,7 @@ QxPropertiesPanel {
 
       QxHField {
         Layout.fillWidth: true
-        visible: root.diagnosticControlsVisible
+        visible: root.diagnosticControlsVisible || (root.selectedObject !== null && root.selectedObject.jogFitActive)
         labelWidth: root.labelColumnWidth
         fixedLabelWidth: true
         labelText: qsTr("Show Points")
@@ -338,8 +335,7 @@ QxPropertiesPanel {
 
       QxHField {
         Layout.fillWidth: true
-        // Sphere readings have points but no normal lines.
-        visible: root.diagnosticControlsVisible && !root.sphereSelected
+        visible: root.diagnosticControlsVisible
         labelWidth: root.labelColumnWidth
         fixedLabelWidth: true
         labelText: qsTr("Show Normals")

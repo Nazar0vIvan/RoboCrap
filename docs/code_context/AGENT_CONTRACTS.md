@@ -295,6 +295,9 @@ producer/consumer; for OCCT adapters or robot presentation also Viewport and CAD
   Locate SPH25 previews a drawing without changing path inputs. Apply retains the scene ID. Cancel restores the drawing.
   Sphere Scan Reassign stores the fitted BASE centre with its archived job ID and folder.
   Check the placement and applied primary before writing. Retain the original observations. Combined Reassign changes the centre source without erasing a previous accepted scan of the same sphere. A new rough Locate clears the old scan evidence.
+  Derive SPH25 State from accepted `scanEvidence` at placement and restore: Precise with evidence, Rough otherwise.
+  Show Center once. Only an active JOG fit supplies the two fitted spheres, fit rows, switches and point markers.
+  For Scan and calibration centres draw one nominal sphere regardless of those switches, even for an unqualified calibration centre.
   Calibration shows the sphere, gauge and combined path; Scan Paths follow their target. Only Scan Paths can be deleted in Calibration. Hidden fixtures still supply clearance.
 - Locate and precise Reassign update the existing physical owner. Workpiece Locate reopens an occupied slot regardless of selection. Delete the old blank before locating a different one; never identify a blank by its STEP bytes. Restore an unavailable STEP as a selectable owner with its measured placement and grid but without native geometry. Match load requests to the original scene ID and exact CAD revision and validate raw bytes when evidenced. A relocation on unchanged CAD retains the grid, a changed revision clears it. Geometry and EG22 use the same planar acquisition and Reassign. Locate reopens the original rough measurements after a precise placement.
 
@@ -347,7 +350,8 @@ Apply Geometry and scene to numerical changes.
   ellipse and lead calculations, and coincident staging origins. Historical v2 jobs take both staging origins from the entry row.
   Straight phases extend the trimmed line by independent mm spans at fixed orientation with zero curvature.
   Arc cuts turn the section through the actual native sweep, with TCP length equal to midpoint radius times sweep in radians.
-  Each curved External lead follows its endpoint tangent and matches the signed frame rotation per millimetre of TCP travel at the cut. For splines, use native one-sided derivatives at knots in the same cut distance map. Bound signed curvature over full spans and reject a folded or self-intersecting setback band.
+  External leads translate along the endpoint tangent only. Hold the analytical TCP orientation and radial normal at the directed cut start throughout Lead-in and at the directed cut end throughout Lead-out. Match the complete pose, not necessarily angular velocity, at each junction.
+  Within the spline cut, preserve tangent and signed frame rotation per millimetre across knots. Use native one-sided derivatives in the same cut distance map. Bound signed curvature over full spans and reject a folded or self-intersecting setback band.
   At both free ends check the nominal cylindrical cutting band over the whole staging LIN against the mounted solid. This is not a shank, fixture or robot collision check.
   Apply the same finite, nonnegative setback to both incident faces. For a positive setback the TCP
   follows the midpoint between shoulders of the 45° bevel. At zero it follows the original CAD edge.
@@ -507,10 +511,10 @@ Apply Geometry and scene to numerical changes.
     subtraction of the reference radius from the G1 vertical or G2 horizontal distance. Reject an incomplete block.
     Precise-file loading repeats the selection against the archived primary and checks the stored value and provenance.
     Sphere Sampling binds the original SPH25 scene ID and accepted placement and uses both group contact distances. It does not resolve a CAD mount or Planar grid.
-    Physical Planar Scan requires three G2 passes on the measured mounting at the selected Search Feed; each Search must attain that feed at contact.
+    Physical Planar Scan requires three passes in one group (G1 or G2) on the measured mounting at the selected Search Feed; each Search must attain that feed at contact.
     Bind the precise source and compensation during Sampling; new Start addresses the selected prepared path.
     Resume addresses the interrupted attempt independently of selection. Both check current evidence.
-    At Sampling compare regenerated native contacts with the saved motion, including cell order and exclusions. Start and Resume retain the submitted CAD revision, actual file digest, mounting and probe setup. An external workpiece additionally needs the applied EG22 G2 radius. The sampled commands must fit the controller arrays. The operator reviews clearance for Search overtravel, face transfers and travel to and from HOME.
+    At Sampling compare regenerated native contacts with the saved motion, including cell order and exclusions. Start and Resume retain the submitted CAD revision, actual file digest, mounting and probe setup. An external workpiece additionally needs the applied EG22 radius for the sampled group. The sampled commands must fit the controller arrays. The operator reviews clearance for Search overtravel, face transfers and travel to and from HOME.
     Installing a scan table grants no correction permission. ControlIO requires the admitted job ID and
     acknowledged program 2. Passive STOP freezes commanded progress and remaining settle entries.
     Acknowledged Resume restarts the remaining distance from zero speed on the same touch and execution. Abort or invalidation revokes permission

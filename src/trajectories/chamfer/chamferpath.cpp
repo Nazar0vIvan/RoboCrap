@@ -264,21 +264,13 @@ std::optional<ChamferPathSample> ChamferPath::externalSample(double cutFraction,
     cutFraction = 1.0 - cutFraction;
     extensionMm = -extensionMm;
   }
-  const auto section = external.edge.curve->section(cutFraction);
-  const M4d frame = external.modelInBase * section.frame;
+  const M4d frame = external.modelInBase * external.edge.curve->frame(cutFraction);
   const V3d advance = extensionMm * frame.col(0).head<3>();
   ChamferPathSample sample;
   sample.edgePoint = frame.topRightCorner<3, 1>() + advance;
   sample.tcp = frame * m_tcpInSection;
   sample.tcp.topRightCorner<3, 1>() += advance;
   sample.radialNormal = frame.topLeftCorner<3, 3>() * m_inwardInSection;
-  if (extensionMm != 0.0 && section.turn != 0.0) {
-    // Continue on the tangent with the endpoint's signed rotation per mm of TCP travel.
-    const double angle = std::atan2(extensionMm * section.turn, section.offsetSpeed(m_tcpInSection(1, 3)));
-    const Eigen::AngleAxisd turn(angle, frame.col(2).head<3>());
-    sample.tcp.topLeftCorner<3, 3>() = turn.toRotationMatrix() * sample.tcp.topLeftCorner<3, 3>();
-    sample.radialNormal = turn * sample.radialNormal;
-  }
   if (!sample.tcp.allFinite() || !sample.edgePoint.allFinite()) return std::nullopt;
   return sample;
 }

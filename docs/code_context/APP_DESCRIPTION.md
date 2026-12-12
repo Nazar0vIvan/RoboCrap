@@ -29,8 +29,9 @@ the entry and exit staging poses. For a hole, both origins lie at the same point
 
 1. **Prepare, animate and run the probe calibration (Measuring mode, Calibration submode).**
    **Placement / Locate SPH25** previews rough JSON observations in BASE and displays the fitted count and RMS.
-   Apply saves the placement and raw observations. Cancel restores the accepted drawing. Startup restores the
-   accepted sphere and strut. For an unplaced fixture, Locate offers the provisioned first-use measurements.
+   Apply saves the Rough placement and raw observations. Select SPH25 to see one **Center** shared by the ball-center and compensated spheres.
+   Each sphere has its own visibility switch and radius/diameter pair. **Show Points** displays the JOG observations used for **Fit RMS** and **Points**.
+   Cancel restores the accepted drawing. For an unplaced fixture, Locate offers the provisioned first-use measurements.
    Explicit calibration-result *Reassign* updates the sphere centre and accepted probe parameters together. **Placement / Locate EG22** shows the point count and RMS for each of the three measured faces.
    Apply places the built-in EG22 solid and axes from real measurements. Select **EG22** to inspect the observation source, origin and axes in robot base coordinates.
    With scan-qualified Precise placements of both SPH25 and EG22, clear the selection or select the combined Calibration Path. Then *Generate Path* opens **Calibration Path** for the fixed target **SPH25 + EG22**.
@@ -52,10 +53,13 @@ the entry and exit staging poses. For a hole, both origins lie at the same point
 
    **Path / Sphere Scan** opens the SPH25 preset with fixed G1 + G2 groups. Set the search feed (default 1.0 mm/s)
    and choose **Generate**. The selected sphere path supports *Dry Run* with EG22 absent. Sampling uses the placed SPH25, measuring TCP and both applied group contact distances; Start and Resume use the same prepared job.
+   After **Reassign**, SPH25 Properties shows **State: Precise**, the nominal radius and diameter, and the accepted **Center**.
+   The viewport shows one nominal sphere and its stand, without JOG points. Combined Reassign moves both to the calibration centre.
+   Restart restores this view. A saved calibration centre without accepted Sphere Scan evidence has the same nominal view but **State: Rough**.
 
    Open **Create Scan / Planar** to edit the EG22 grid. Generate a G1 or G2 path and select it for
    *Dry Run*. With a connected RSI device, an eligible planar path also supports *RSI Sampling*. The PC exports the numbered job (header `4;2`), confirms its installed profiles and live file, then commits the sampled archive.
-   For EG22, *Start Scan* requires a measured mounting, the actual CAD digest, the current job and three G2 passes at an attainable selected Search Feed, matching installed RSI job, verified file bytes
+   For EG22, *Start Scan* requires a measured mounting, the actual CAD digest, three passes in the same group (G1 or G2) at an attainable selected Search Feed, applicable group compensation, a matching installed RSI job, verified file bytes
    and fresh PLC feedback for Automatic External, idle and HOME. *Resume* follows the interrupted run from either
    measuring workspace. The status bar shows its progress and the result window presents the archived fit.
    See the [Scan contract](../controller/RSI_Probe_Scan_CONTRACT.md).
@@ -71,7 +75,7 @@ the entry and exit staging poses. For a hole, both origins lie at the same point
    ball radius, then Apply to save the workpiece. Locate reopens this physical blank regardless of selection. Delete it before locating another blank. Repositioning on the same import retains its grid; accepting a different revision clears the face assignments. A missing STEP leaves its measured placement and input definition intact.
 
    **Create Scan / Planar** or the edit icon beside a Planar Scan Path opens the owner's grid, group and search feed. Assign the three zero faces manually using the solid's outward sides. Generate replaces the definition and path only after successful calculation and storage. Startup recalculates applicable saved definitions, not sampled jobs. Deleting the path deletes its definition, not the placement. Select the path for *Dry Run* or *RSI Sampling*. Both built-in fixtures may be absent.
-   For an eligible external STEP, Sampling, Start and Resume bind its measured instance, actual bytes and native revision, probe setup, applied EG22 G2 radius and three G2 passes at the selected Search Feed. See the [Scan contract](../controller/RSI_Probe_Scan_CONTRACT.md). Reassign associates archived measurements with their original
+   For an eligible external STEP, Sampling, Start and Resume bind its measured instance, actual bytes and native revision, probe setup, three passes in one group (G1 or G2) at the selected Search Feed and the applied EG22 radius for that group. See the [Scan contract](../controller/RSI_Probe_Scan_CONTRACT.md). Reassign associates archived measurements with their original
    instance. Locate Workpiece reopens its retained rough observations.
 
 3. **Generate the animation trajectory (Machining mode).**

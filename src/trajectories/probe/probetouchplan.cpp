@@ -221,10 +221,10 @@ ProbeTouchPlanResult createGaugeTouchPlan(const M4d& workpieceInBase, double bal
       pass.entry = makeTransform(rotation, origin + axes * V3d(width[pass.touches.front().facePoint - 1], entryY, 20.0));
       pass.exit = makeTransform(rotation, origin + axes * V3d(width[pass.touches.back().facePoint - 1], entryY, 20.0));
       if (!plan.passes.isEmpty() && plan.passes.back().group != group) {
-        // Raise both ends of the orientation change from 20 to 50 mm along workpiece Z.
+        // Raise both ends of the orientation change from 20 to 60 mm along workpiece Z.
         const V3d up = axes.col(2);
-        plan.passes.back().exit.topRightCorner<3, 1>() += 30.0 * up;
-        pass.entry.topRightCorner<3, 1>() += 30.0 * up;
+        plan.passes.back().exit.topRightCorner<3, 1>() += 40.0 * up;
+        pass.entry.topRightCorner<3, 1>() += 40.0 * up;
         pass.entryClearancePlane = V4d(up.x(), up.y(), up.z(), -up.dot(origin) - ballRadius - 20.0);
       }
       plan.passes.append(std::move(pass));
