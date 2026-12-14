@@ -21,8 +21,6 @@ public:
   inline static const QString StatePath = QStringLiteral(ROBOCRAP_SETTINGS_DIR "/application_state.json");
   QJsonObject section(const QString& name) const { return m_state.value(name).toObject(); }
   QString commitSections(const QJsonObject& changes);
-  static QString planarError(const QJsonObject& definition, const QString& revision);
-  static QString stateError(const QJsonObject& state);
 
   void setViewport(RoboCrap3D::OccController* viewport);
   RoboCrap3D::OccController* viewport() const;
@@ -49,7 +47,7 @@ public:
   Q_INVOKABLE QList<quint32> intersect(const QList<quint32>& selectedIds);
   Q_INVOKABLE bool calibrationObject(SceneObject* object) const;
   Q_INVOKABLE QJsonObject planarDefinition(quint32 target) const;
-  QString refineScanError(const RefineScanSource& source, const ProbeTouchPlan& plan) const;
+  QString refineScanError(quint32 target, const ProbeTouchPlan& plan) const;
   QString workpieceRevisionError(quint32 target, const QString& expected) const;
   void removePlacementPaths(quint32 target);
   QList<quint32> refinePathIds(quint32 target = 0) const;

@@ -156,7 +156,7 @@ QString SceneMachining::placementError(quint32 target) const
 {
   const auto* mount = m_placement ? m_placement->mount(target) : nullptr;
   if (!mount) return tr("The source workpiece was removed.");
-  if (!mount->refined || mount->source != QStringLiteral("measured"))
+  if (!mount->external() || !mount->precise())
     return tr("Machining requires a measured Precise placement for this workpiece.");
   return m_placement->recordError(target);
 }
@@ -316,7 +316,9 @@ void SceneMachining::generate()
       emit availabilityChanged();
       return;
     }
-    m_calculationPlacement = m_placement->mount(m_edge->target)->placementRecord;
+    const auto* mount = m_placement->mount(m_edge->target);
+    m_calculationPlacement = mount->placementRecord;
+    m_calculationPlacement.insert("revision", mount->placementRevision);
   }
   const auto& er = m_effectors->spindleColletFrame();
   const auto tcp = m_effectors->spindleTcpInErFrame();
@@ -452,7 +454,9 @@ QString SceneMachining::externalSourceError(const RoboCrap3D::DrawingEdge& edge,
   const auto* mount = m_placement->mount(edge.target);
   if (!m_scene->viewport()) return tr("Workpiece CAD is unavailable.");
   if (const auto error = m_scene->viewport()->chamferBindingError(edge); !error.isEmpty()) return error;
-  if (mount->workpieceInBase != edge.modelInBase || (!placement.isEmpty() && mount->placementRecord != placement))
+  if (mount->workpieceId != edge.workpieceId || mount->modelPath != edge.path || mount->modelSha256 != edge.revision
+      || mount->workpieceInBase != edge.modelInBase
+      || (!placement.isEmpty() && mount->placementRevision != placement.value("revision").toInt()))
     return tr("The workpiece placement changed. Reopen Generate Path.");
   const auto watched = m_sourceWatches.files();
   if (!watched.contains(edge.path))
@@ -513,7 +517,7 @@ void SceneMachining::onObjectRemoved(quint32 id)
 
 void SceneMachining::setError(const QString& error)
 {
-  if (m_error == error) return;
+  if (error.isEmpty() && m_error.isEmpty()) return;
   m_error = error;
   emit errorChanged();
 }

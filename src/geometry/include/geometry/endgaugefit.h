@@ -20,7 +20,7 @@ struct NativeXyzDatums
 struct ThreePlaneFit
 {
   std::optional<M4d> workpieceInBase;
-  QString diagnostic; // Fit statistics on success, reason on failure.
+  QString diagnostic; // Empty on success, reason on failure.
   std::array<QVector<double>, 3> planeResidualsMm; // Outward signed distances in input order.
   M3d outwardNormals = M3d::Zero();
 };
@@ -33,8 +33,6 @@ struct ThreePlaneObservations
   double physicalBallRadiusMm = 0.0;
 
   ThreePlaneFit fit(const NativeXyzDatums& cad) const;
-  // Without CAD the corner follows outward X and Z, not the workpiece axes.
-  ThreePlaneFit fitCorner(double toleranceMm, const std::optional<V3d>& signs = {}) const;
 };
 
 struct EndGaugeObservations : ThreePlaneObservations
@@ -42,5 +40,4 @@ struct EndGaugeObservations : ThreePlaneObservations
   static const QStringList FaceNames; // Legacy archive labels.
   static const QStringList& scanFaceNames(bool external);
   ThreePlaneFit fitGauge(const NativeXyzDatums& cad) const;
-  ThreePlaneFit checkGauge(ThreePlaneFit result) const;
 };

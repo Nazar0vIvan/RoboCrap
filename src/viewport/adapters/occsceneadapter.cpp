@@ -154,7 +154,7 @@ std::pair<OccSceneAdapter::Presentation, QString> OccSceneAdapter::createPresent
       // A sphere face has only its seam meridian and degenerate pole edges.
       props.faceBoundary = !std::holds_alternative<DrawingSphere>(part.geometry);
       props.selectionMode = part.style.decoration ? OccSelectionMode::None
-          : model && !model->mountingId.isEmpty() ? OccSelectionMode::Workpiece : OccSelectionMode::PartOnly;
+          : model && !model->workpieceId.isEmpty() ? OccSelectionMode::Workpiece : OccSelectionMode::PartOnly;
       props.fitExcluded = part.style.decoration;
       shapes.append({*shape, props});
     }

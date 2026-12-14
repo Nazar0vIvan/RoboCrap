@@ -26,7 +26,7 @@ class SceneObject final : public QObject
   Q_PROPERTY(bool visible READ visible NOTIFY visibleChanged FINAL)
   Q_PROPERTY(bool showPoints READ showPoints NOTIFY diagnosticOverlaysChanged FINAL)
   Q_PROPERTY(bool showNormals READ showNormals NOTIFY diagnosticOverlaysChanged FINAL)
-  Q_PROPERTY(bool jogFitActive READ jogFitActive NOTIFY propertiesChanged FINAL)
+  Q_PROPERTY(int fixturePointCount READ fixturePointCount NOTIFY propertiesChanged FINAL)
   Q_PROPERTY(bool showBallCenterSphere READ showBallCenterSphere NOTIFY sphereDisplayChanged FINAL)
   Q_PROPERTY(bool showCompensatedSphere READ showCompensatedSphere NOTIFY sphereDisplayChanged FINAL)
   Q_PROPERTY(QUrl sourceUrl READ sourceUrl CONSTANT FINAL)
@@ -69,14 +69,14 @@ public:
   QString name() const { return m_name; }
   Kind kind() const { return m_kind; }
   Classification classification() const {
-    if (const auto* ball = sphere()) return ball->placement == SceneSphere::ScanQualified ? Precise : Rough;
-    if (const auto* part = workpiece()) return part->refined ? Precise : Rough;
+    if (const auto* ball = sphere()) return ball->scanFolder.isEmpty() ? Rough : Precise;
+    if (const auto* part = workpiece()) return part->precise() ? Precise : Rough;
     return m_classification;
   }
   bool visible() const { return m_visible; }
   bool showPoints() const { return m_showPoints; }
   bool showNormals() const { return m_showNormals; }
-  bool jogFitActive() const { return sphere() && sphere()->placement == SceneSphere::JogFit; }
+  int fixturePointCount() const;
   bool showBallCenterSphere() const { return m_showBallCenterSphere; }
   bool showCompensatedSphere() const { return m_showCompensatedSphere; }
   QUrl sourceUrl() const { return m_sourceUrl; }
@@ -92,6 +92,7 @@ signals:
 private:
   friend class SceneModel;
   SceneObject(quint32 objectId, const Description& description, QObject* parent);
+  const QList<V3d>* fixturePoints() const;
   Shape takeShape() { return std::move(m_shape); }
   void setShape(Shape shape) { m_shape = std::move(shape); }
   void setMachiningPath(SceneMachiningData data);

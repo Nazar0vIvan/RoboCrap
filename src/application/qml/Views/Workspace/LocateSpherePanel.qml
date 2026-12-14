@@ -15,6 +15,7 @@ QxPropertiesPanel {
   readonly property bool threePlanes: gauge || workpiece
   title: workpiece ? qsTr("Locate Workpiece") : gauge ? qsTr("Locate EG22") : qsTr("Locate SPH25")
   signal closed()
+  signal applyFailed(string reason)
   property var preview: ({})
   property string error: ""
 
@@ -164,7 +165,7 @@ QxPropertiesPanel {
       onClicked: {
         const failure = root.threePlanes ? App.Calibration.applyGaugePlacement() : App.Calibration.applySpherePlacement()
         if (!failure) root.closed()
-        else root.error = failure
+        else root.applyFailed(failure)
       }
     }
     QxButton {

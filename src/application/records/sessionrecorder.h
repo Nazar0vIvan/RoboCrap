@@ -20,7 +20,10 @@ class SessionRecorder final : public QObject
 
 public:
   SessionRecorder();
-  bool acquisitionDrained(const QUuid& executionId) const { return executionId == m_plcDrain && executionId == m_rsiDrain; }
+  bool acquisitionDrained(const QUuid& executionId) const
+  {
+    return executionId == m_closingAttempt.executionId && m_rsiDrained && m_plcDrained;
+  }
   RecordWriteResult commitSampledJob(SessionJob job);
   static QString cleanSamplingStage();
   void disarm() { m_job.reset(); }
@@ -75,6 +78,7 @@ private:
   };
 
   static OpenSession createSession(const SessionJob& job, qint64 startNs);
+  bool matchesClosingAttempt(const QString& jobId, const QUuid& executionId) const;
   // The PLC state at the session start (event "state") and every row until its end.
   QVector<PlcIoRecord> plcRows(const OpenSession& session) const;
   SessionRecord recordFor(const OpenSession& session, const QString& outcome) const;
@@ -90,7 +94,8 @@ private:
   QVector<PlcIoRecord> m_plcRows; // Keep the PLC state preceding the oldest outstanding capture.
   std::vector<std::pair<RecordWriteResult, std::future<RecordWriteResult>>> m_writes;
   QHash<QUuid, SessionRecord> m_archives;
-  QUuid m_rsiDrain;
-  QUuid m_plcDrain;
+  ProbeAttempt m_closingAttempt; // Keep matching late acknowledgements after a capture timeout.
+  bool m_rsiDrained = false;
+  bool m_plcDrained = false;
   QTimer m_timer; // Capture wait of a closing session and finished writes.
 };

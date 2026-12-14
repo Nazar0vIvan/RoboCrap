@@ -73,7 +73,6 @@ struct ProbeSphereScanFit
 {
   V3d centre = V3d::Zero(); // BASE, mm.
   QVector<double> residuals; // Signed radial errors in detection order, mm.
-  double quantile95 = 0.0;
 };
 
 std::variant<ProbeSphereScanFit, QString> fitProbeSphereScan(const ProbeTouchPlan& plan,

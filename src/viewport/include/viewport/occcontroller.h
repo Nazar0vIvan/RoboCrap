@@ -55,7 +55,6 @@ struct DrawingSphere {
 struct DrawingModel {
   QString path; // Absolute source locator.
   M4d modelInBase = M4d::Identity(); // Rigid placement of the native CAD frame in {B}, mm.
-  QString mountingId = {}; // Empty for models that are not mounted workpieces.
   QString workpieceId = {};
   CadSource imported = {}; // Pins the selected STEP topology independently of the source path.
   CadSource source(const QHash<QString, CadSource>& deployed) const {
@@ -219,12 +218,13 @@ public:
   void setSpindleFrames(const std::optional<M4d>& tcp, const std::optional<M4d>& collet);
   Q_INVOKABLE void setRefineTarget(quint32 objectId);
   Q_INVOKABLE QString showRefineFace(int index, bool reversed, bool picking);
-  RefineContacts refineContacts(const QJsonObject& job, quint32 liveTarget, bool checkNativeXyz = false) const;
-  Q_INVOKABLE QVariantMap restoreRefineGrids(const QJsonObject& job, const QJsonArray& planes);
+  RefineContacts refineContacts(const QJsonObject& job, quint32 liveTarget, const QString& revision) const;
+  Q_INVOKABLE QVariantMap restoreRefineGrids(const QJsonObject& job);
   std::pair<QJsonObject, QString> planarDefinition(quint32 target, const QJsonArray& planes) const;
   Q_INVOKABLE QVariantMap updateRefineGrid(QSize counts, QSizeF spacing, const QStringList& margins);
   Q_INVOKABLE void setGridVisibility(bool showAll, const QList<int>& assignedFaces);
   Q_INVOKABLE void setGridSelection(const QList<QPoint>& skipped, QPoint highlighted, bool picking);
+  const DrawingModel* workpieceModel(quint32 id) const { return m_document.workpieceModel(id); }
   Q_INVOKABLE QString workpieceModelRevision(quint32 objectId) const;
   QString workpieceRevisionError(quint32 id) const { return m_document.workpieceFaces(id).revisionError(); }
   QString workpieceRevisionError(quint32 id, const QString& expected, const QString& changedMessage) const;
@@ -261,7 +261,7 @@ signals:
 
 private:
   struct CheckedGrid {
-    QJsonObject definition;
+    QVariantList spacing;
     QString error;
     QHash<int, DrawingGrid> grids;
   };

@@ -1,6 +1,7 @@
 #include "scenemachiningpreparation.h"
 
 #include "probesettingsio.h"
+#include "geometry/utils.h"
 #include "kinematics/kr10kinematics.h"
 #include "records/sessionrecorder.h"
 #include "trajectories/chamferrsistream.h"
@@ -147,17 +148,11 @@ QJsonObject calibrationInputs(const ProbeCalibrationRsi& job, const ProbeTouchMo
   if (const auto& mount = motion.plan().gauge) {
     inputs.insert("placement_revision", mount->placementRevision);
     inputs.insert("workpiece_id", mount->workpieceId);
+    const auto placement = ProbeSettingsIo::frameRows(mount->workpieceInBase);
     if (scan) {
-      inputs.insert("mounting", QJsonObject{{"source", mount->source}, {"observations_sha256", mount->observationsSha256},
-                                           {"workpiece_in_base", ProbeSettingsIo::frameRows(mount->workpieceInBase)}});
+      inputs.insert("mounting", QJsonObject{{"source", "measured"}, {"workpiece_in_base", placement}});
     } else {
-      QJsonArray placement;
-      for (int row = 0; row < 4; ++row) {
-        const V4d values = mount->workpieceInBase.row(row).transpose();
-        placement.append(recordArray(values.data(), 4));
-      }
-      inputs.insert("gauge_source", mount->source);
-      inputs.insert("gauge_observations_sha256", mount->observationsSha256);
+      inputs.insert("gauge_source", "measured");
       inputs.insert("gauge_workpiece_in_base", placement);
     }
   }
@@ -291,7 +286,7 @@ void SceneMachiningPreparation::dryRun()
   auto* path = previewPath();
   if (path->planarTarget()) {
     const auto& scan = *path->touchPath();
-    const auto error = m_workspace->scene()->refineScanError(scan.source, scan.motion->plan());
+    const auto error = m_workspace->scene()->refineScanError(scan.source.target, scan.motion->plan());
     if (!error.isEmpty()) { setError(error); return; }
   } else if (path->machiningPath()) {
     m_machining->updateCompatibility(path);
@@ -420,9 +415,7 @@ QString SceneMachiningPreparation::calibrationSourceError(const ProbeSamplingSou
 {
   const auto* path = m_calibration->path();
   if (!path || path->motion != source.motion) return tr("The sampled Calibration Path changed.");
-  if (const auto error = m_calibration->sampledToolError(source); !error.isEmpty()) return error;
-  if (const auto error = m_calibration->spherePlacementError(source.inputs.value("sphere_placement").toObject()); !error.isEmpty()) return error;
-  return m_calibration->gaugeUseError(source.motion->plan().gauge);
+  return m_calibration->combinedSourceError(source);
 }
 
 void SceneMachiningPreparation::onSourceChanged()
@@ -473,7 +466,8 @@ void SceneMachiningPreparation::prepare()
     probe = std::get<ProbeSamplingSource>(std::move(source));
   } else {
     probe = ProbeSamplingSource{SessionKind::Calibration, path->touchPath()->motion, id,
-                                m_calibration->scanProbeInputs(), {{"sphere_placement", m_calibration->spherePlacement()}}};
+                                m_calibration->scanProbeInputs(), {{"sphere_placement", m_calibration->spherePlacement()},
+                                                                   {"target_scene_id", qint64(m_calibration->sphereId())}}};
     if (const auto error = calibrationSourceError(*probe); !error.isEmpty()) { setError(error); return; }
   }
 
@@ -626,7 +620,7 @@ SceneMachiningPreparation::SamplingResult SceneMachiningPreparation::sampleProbe
   record.inputs.insert("shared_data_sha256", QString::fromLatin1(digest));
   record.inputs.insert("measuring_setup", source.probeInputs);
   if (!scan) {
-    record.inputs.insert("sphere_source", source.inputs.value("sphere_placement").toObject().value("roughInput").toObject().value("observations").toObject().value("source"));
+    record.inputs.insert("sphere_source", "measured");
     record.inputs.insert("gauge_model_sha256", motion->plan().gauge->modelSha256);
     record.inputs.insert("gauge_length_mm", 22.0);
     record.inputs.insert("gauge_reference", QStringLiteral("nominal"));
@@ -670,7 +664,7 @@ QString SceneMachiningPreparation::clearPrepared(const QString& reason)
 
 void SceneMachiningPreparation::setError(const QString& error)
 {
-  if (m_error == error) return;
+  if (error.isEmpty() && m_error.isEmpty()) return;
   m_error = error;
   emit errorChanged();
 }
@@ -761,9 +755,36 @@ void SceneMachiningPreparation::finishProbeMeasurements(const ProbeTouchMotion& 
     m_run.fail(result.error);
     return;
   }
-  m_recorder->addFile({"residual_sets.csv", residualSetsCsv(*result.fit)});
-  m_recorder->setResult(resultObject(*result.fit));
-  m_candidate = CalibrationCandidate{m_recorder->sessionAttempt(), std::move(*result.fit), *m_source, {}};
+  const auto& fit = *result.fit;
+  m_recorder->addFile({"residual_sets.csv", residualSetsCsv(fit)});
+  m_recorder->setResult(resultObject(fit));
+
+  const double radius = motion.plan().sphere->sphereRadius;
+  if (!fit.ballCentre.allFinite() || !fit.sphereCentre.allFinite() || !fit.verificationSphereCentre.allFinite()
+      || !positiveFinite(fit.smallestSingularValue) || !positiveFinite(fit.quantile95) || !positiveFinite(fit.repeatability)
+      || !std::isfinite(fit.contactVertical) || !std::isfinite(fit.contactHorizontal)
+      || fit.contactVertical <= radius || fit.contactHorizontal <= radius || fit.residualSets.isEmpty()) {
+    m_run.fail(tr("Invalid Combined centres, contact distances or statistics."));
+    return;
+  }
+  int outside = 0;
+  for (const auto& set : fit.residualSets) {
+    if (set.count < 1 || set.group < 1 || set.group > 3 || !std::isfinite(set.value)
+        || !std::isfinite(set.mean) || !positiveFinite(set.bound)) {
+      m_run.fail(tr("Invalid calibration residual set."));
+      return;
+    }
+    if (std::abs(set.mean) > set.bound) ++outside;
+  }
+  QJsonObject gauge{{"referenceLengthMm", fit.gauge.reference.length}, {"reference", fit.gauge.reference.source}};
+  for (const auto& group : fit.gauge.groups)
+    gauge.insert(group.group == 1 ? "radiusG1Mm" : "radiusG2Mm", group.gaugeEffectiveRadius);
+  const QJsonObject stats{{"quantile95", fit.quantile95}, {"repeatability", fit.repeatability},
+                          {"setsOutsideBound", outside}, {"setCount", fit.residualSets.size()}};
+  const QJsonObject applied{{"sphereCentreB", ProbeSettingsIo::vectorArray(fit.sphereCentre)},
+                            {"gauge", gauge}, {"statistics", stats}};
+  QJsonObject changes{{"ballCentreF", ProbeSettingsIo::vectorArray(fit.ballCentre)}, {"appliedCalibration", applied}};
+  m_candidate = CalibrationCandidate{m_recorder->sessionAttempt(), std::move(changes), *m_source, {}};
 }
 
 void SceneMachiningPreparation::onCalibrationArchiveWritten(const RecordWriteResult& result)
@@ -783,8 +804,8 @@ void SceneMachiningPreparation::onCalibrationArchiveWritten(const RecordWriteRes
     emit calibrationArchiveErrorChanged();
     return;
   }
-  const auto candidate = std::exchange(m_candidate, std::nullopt);
-  const QString error = m_calibration->recordCalibrationResult(candidate->fit, result, candidate->source);
+  auto candidate = std::exchange(m_candidate, std::nullopt);
+  const QString error = m_calibration->recordCalibrationResult(std::move(candidate->changes), result, candidate->source);
   if (error.isEmpty()) emit calibrationRunFinished({});
   emit availabilityChanged();
 }
@@ -814,6 +835,6 @@ void SceneMachiningPreparation::onRunReleased()
   setError(clearPrepared(m_run.error()));
   if (const auto* held = scene->findObject(id); held && held->planarTarget()) {
     const auto& path = *held->touchPath();
-    if (!scene->refineScanError(path.source, path.motion->plan()).isEmpty()) scene->removeObjects({id});
+    if (!scene->refineScanError(path.source.target, path.motion->plan()).isEmpty()) scene->removeObjects({id});
   }
 }

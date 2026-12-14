@@ -101,9 +101,9 @@ QxPropertiesPanel {
   function draftPlanes(): var {
     return root.planeDrafts.map(slot => ({
       faceIndex: slot.faceIndex, reversed: slot.reversed,
-      uCount: slot.u.count, vCount: slot.v.count,
-      uSpacing: slot.u.editedSpacing || -1, vSpacing: slot.v.editedSpacing || -1,
-      margins: slot.margins.slice(), skipped: slot.skipped.map(point => [point.x, point.y])
+      countsUV: [slot.u.count, slot.v.count],
+      spacingMmUV: [slot.u.editedSpacing || null, slot.v.editedSpacing || null],
+      margins: slot.margins.slice(), skippedUV: slot.skipped.map(point => [point.x, point.y])
     }))
   }
 
@@ -115,14 +115,13 @@ QxPropertiesPanel {
       const axes = [slot.u, slot.v]
       for (let j = 0; j < axes.length; ++j) {
         axes[j].count = plane.countsUV[j]
-        axes[j].fittedSpacing = plane.spacingMmUV[j]
-        axes[j].editedSpacing = plane.autoSpacingUV[j] ? 0 : plane.spacingMmUV[j]
+        axes[j].editedSpacing = plane.spacingMmUV[j] ?? 0
       }
       slot.faceIndex = plane.faceIndex
       slot.reversed = plane.reversed
       slot.skipped = plane.skippedUV.map(pair => Qt.point(pair[0], pair[1]))
     }
-    const result = Viewport3D.OccController.restoreRefineGrids(job, root.draftPlanes())
+    const result = Viewport3D.OccController.restoreRefineGrids(job)
     if (result.staleFaces) {
       for (const slot of root.planeDrafts) {
         slot.faceIndex = 0
@@ -133,6 +132,10 @@ QxPropertiesPanel {
       return
     }
     if (result.error) root.placementStatus = {text: result.error, kind: App.Status.Error}
+    else for (let i = 0; i < root.planeDrafts.length; ++i) {
+      root.planeDrafts[i].u.fittedSpacing = result.spacing[i].width
+      root.planeDrafts[i].v.fittedSpacing = result.spacing[i].height
+    }
     root.syncGridVisibility()
     if (root.showFace(root.activePlane.faceIndex, root.activePlane.reversed, false)) {
       root.syncGridSelection()

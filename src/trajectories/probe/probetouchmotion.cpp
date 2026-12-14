@@ -281,6 +281,8 @@ QVector<ProbeScanObservation> ProbeTouchMotion::acquireScan(const QVector<Sample
 {
   QVector<ProbeScanObservation> rows;
   rows.reserve(detections.size());
+  qsizetype previousStep = 0;
+  int pass = 0, local = 1;
   for (const auto& detection : detections) {
     auto& row = rows.emplaceBack();
     row.detection = detection;
@@ -292,6 +294,17 @@ QVector<ProbeScanObservation> ProbeTouchMotion::acquireScan(const QVector<Sample
         || search.passTouch > m_plan.passes[search.pass].touches.size()) {
       row.error = QStringLiteral("No sampled Approach for touch %1.").arg(detection.touch);
       continue;
+    }
+    const ProbeMotionPhase approach{search.pass, search.passTouch, ProbeSegment::Approach};
+    if (search.step <= previousStep || search.pass != pass || search.passTouch != local
+        || m_timed.phases().at(search.step - 1).label != approach.text(m_plan)) {
+      row.error = QStringLiteral("Mismatched SEARCH step or pass at touch %1.").arg(detection.touch);
+      continue;
+    }
+    previousStep = search.step;
+    if (++local > m_plan.passes[pass].touches.size()) {
+      ++pass;
+      local = 1;
     }
     row.search = search;
     if (const auto* error = std::get_if<QString>(&pose)) {

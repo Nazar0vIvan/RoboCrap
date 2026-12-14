@@ -14,8 +14,6 @@
 #include <future>
 #include <optional>
 
-struct ProbeCalibrationFit;
-
 // Owns calibration settings, the accepted sphere placement and probe path generation.
 class SceneCalibration : public QObject
 {
@@ -35,12 +33,13 @@ public:
   QString error() const { return m_error; }
   QString settingsError() const { return m_settingsError; }
   SceneScan& scan() { return m_scan; }
+  SceneEndGaugePlacement& placement() { return m_placement; }
   const SceneEndGaugePlacement& placement() const { return m_placement; }
   StatusMessage gaugeStatus() const;
   StatusMessage measuredFixtureStatus() const;
   QString gaugeUseError(const std::optional<ProbeGaugeMount>& held) const;
-  static QString stateError(const QJsonObject& state);
-  void restorePlacement();
+  QString restorePlacement();
+  quint32 sphereId() const { return m_sphereId; }
   Q_INVOKABLE QVariantMap previewSphereFile(const QUrl& url);
   Q_INVOKABLE QString applySpherePlacement();
   Q_INVOKABLE void cancelSpherePlacement();
@@ -50,11 +49,10 @@ public:
   Q_INVOKABLE QString applyGaugePlacement() { return placementEditing() ? m_placement.apply() : tr("Open a placement editor."); }
   Q_INVOKABLE void cancelGaugePlacement() { m_placement.cancel(); }
   void shutdown();
-  QString applyScanObservations(quint32 target, const QJsonObject& document);
   QVariantList lastCalibrationRows() const;
   // Holds the archived fit for review under its actual folder name. A rejection keeps the previous result
   // and reports settingsError.
-  QString recordCalibrationResult(const ProbeCalibrationFit& fit, const RecordWriteResult& archive, const ProbeSamplingSource& source);
+  QString recordCalibrationResult(QJsonObject changes, const RecordWriteResult& archive, const ProbeSamplingSource& source);
   QVariantList reviewRows() const;
   bool reviewingCalibration() const { return m_review.has_value(); }
   Q_INVOKABLE void discardCalibrationResult();
@@ -69,7 +67,7 @@ public:
   bool selectedCombined() const;
   ScenePlayback& playback() const { return *m_playback; }
   QJsonObject spherePlacement() const { return m_scene->section("sphere"); }
-  QString spherePlacementError(const QJsonObject& placement, std::optional<quint32> target = {}) const;
+  QString spherePlacementError(const QJsonObject& placement, quint32 target) const;
   bool ownsPlayback() const;
   bool canGenerate() const { return unavailableReason().isEmpty(); }
   StatusMessage availabilityStatus() const;
@@ -78,6 +76,7 @@ public:
   Q_INVOKABLE void generate(double searchFeed);
   Q_INVOKABLE void generateScan(quint32 target, const QJsonObject& draft) { m_scan.generate(target, draft); }
   QJsonObject scanProbeInputs() const;
+  QString combinedSourceError(const ProbeSamplingSource& source) const;
   QString sampledToolError(const ProbeSamplingSource& source) const;
   // The generated calibration path, or null.
   const SceneTouchPath* path() const;
@@ -136,7 +135,8 @@ private:
   QList<quint32> m_hiddenIds; // Objects hidden on entry, shown again on exit.
   QString m_error;
   QString m_sphereError; // Sphere restoration or drawing error for calibration.
-  QJsonObject m_sphereDraft; // Observations and file provenance of the staged drawing.
+  QJsonObject m_sphereDraft;
+  QJsonObject m_spherePredecessor;
   struct CalibrationReview {
     QJsonObject measuringChanges;
     ProbeSamplingSource source;

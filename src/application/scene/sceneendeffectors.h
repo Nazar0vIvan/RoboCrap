@@ -3,6 +3,7 @@
 #include "geometry/mathtypes.h"
 
 #include <QObject>
+#include <QJsonArray>
 #include <QList>
 #include <QString>
 
@@ -49,9 +50,8 @@ public:
 
   // Commit flange-relative ER and ER-relative TCP together before notifying observers.
   Q_INVOKABLE QString applySpindlePoses(const QList<double>& colletPose, const QList<double>& tcpInCollet);
-  // Rejects anything but six finite values; an unchanged pose emits nothing.
-  QString restoreSpindle();
-  void loadMeasuringTcp();
+  QString restoreTools();
+  void acceptBallCentre(const QJsonArray& centre);
   Q_INVOKABLE QString applyMeasuringTcp(const QList<double>& pose);
   Q_INVOKABLE bool setActiveTool(Tool tool);
 

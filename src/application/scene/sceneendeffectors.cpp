@@ -37,13 +37,9 @@ std::optional<M4d> poseTransform(const QList<double>& pose)
 
 QList<double> transformPose(const M4d& transform)
 {
-  if (!transform.allFinite()) return {};
+  if (!transform.allFinite()) return {}; // Reject overflow in composition.
   const EulerSolution angles = rot2euler(transform.block<3, 3>(0, 0));
-  const QList<double> pose{transform(0, 3), transform(1, 3), transform(2, 3),
-                          angles.A1, angles.B1, angles.C1};
-  for (double value : pose)
-    if (!std::isfinite(value)) return {};
-  return pose;
+  return {transform(0, 3), transform(1, 3), transform(2, 3), angles.A1, angles.B1, angles.C1};
 }
 
 bool matchesTransform(const std::optional<M4d>& current, const M4d& candidate)
@@ -53,24 +49,47 @@ bool matchesTransform(const std::optional<M4d>& current, const M4d& candidate)
 
 } // namespace
 
-SceneEndEffectors::SceneEndEffectors(SceneModel& scene) : m_scene(scene)
-{
-  loadMeasuringTcp();
-}
+SceneEndEffectors::SceneEndEffectors(SceneModel& scene) : m_scene(scene) {}
 
-QString SceneEndEffectors::restoreSpindle()
+QString SceneEndEffectors::restoreTools()
 {
+  using namespace ProbeSettingsIo;
   const auto spindle = m_scene.section("spindle");
-  return updateSpindlePoses(readPose(spindle.value("erInFlange")), readPose(spindle.value("tcpInEr")), false);
+  const auto error = updateSpindlePoses(readPose(spindle.value("erInFlange")), readPose(spindle.value("tcpInEr")), false);
+  if (!error.isEmpty()) return error;
+
+  const auto measuring = m_scene.section("measuring");
+  const auto ball = vectorValue(measuring.value("ballCentreF"));
+  if (!ball) return tr("measuring.ballCentreF requires three finite numbers.");
+  m_measuringTcp = {ball->x(), ball->y(), ball->z()};
+  const auto angles = measuring.value("orientationAbcDeg");
+  if (!angles.isNull()) {
+    m_measuringTcp += readPose(angles);
+    m_measuringTcpFrame = poseTransform(m_measuringTcp);
+    if (!m_measuringTcpFrame) return tr("Invalid measuring.orientationAbcDeg.");
+  }
+  const auto value = measuring.value("appliedCalibration");
+  if (value.isNull()) return {};
+  const auto applied = value.toObject();
+  if (applied.value("source").toString().trimmed().isEmpty() || !vectorValue(applied.value("sphereCentreB")))
+    return tr("measuring.appliedCalibration requires source and sphereCentreB.");
+  const auto gauge = applied.value("gauge").toObject();
+  if (!positiveNumber(gauge, "radiusG1Mm") || !positiveNumber(gauge, "radiusG2Mm")
+      || !positiveNumber(gauge, "referenceLengthMm") || gauge.value("reference").toString().trimmed().isEmpty())
+    return tr("Invalid measuring.appliedCalibration.gauge: expected both radii, reference length and source.");
+  const auto stats = applied.value("statistics").toObject();
+  if (!positiveNumber(stats, "quantile95") || !positiveNumber(stats, "repeatability")
+      || stats.value("setsOutsideBound").toInt(-1) < 0 || stats.value("setCount").toInt() < 1)
+    return tr("Invalid measuring.appliedCalibration.statistics: expected quantile95, repeatability and both set counts.");
+  return {};
 }
 
-void SceneEndEffectors::loadMeasuringTcp()
+void SceneEndEffectors::acceptBallCentre(const QJsonArray& centre)
 {
-  const auto measuring = m_scene.section("measuring");
-  const auto pose = readPose(measuring.value("ballCentreF")) + readPose(measuring.value("orientationAbcDeg"));
-  if (m_measuringTcp == pose) return;
-  m_measuringTcp = pose;
-  m_measuringTcpFrame = poseTransform(pose);
+  for (int i = 0; i < 3; ++i) {
+    m_measuringTcp[i] = centre.at(i).toDouble();
+    if (m_measuringTcpFrame) (*m_measuringTcpFrame)(i, 3) = m_measuringTcp[i];
+  }
   emit measuringTcpChanged();
 }
 
@@ -78,7 +97,8 @@ QString SceneEndEffectors::applyMeasuringTcp(const QList<double>& pose)
 {
   if (pose == m_measuringTcp && m_measuringTcpFrame) return {};
   if (const auto* path = m_scene.ownedPath(); path && path->touchPath()) return tr("The probe attempt owns the measuring TCP.");
-  if (!poseTransform(pose)) return tr("The measuring TCP requires six finite XYZABC values.");
+  const auto frame = poseTransform(pose);
+  if (!frame) return tr("The measuring TCP requires six finite XYZABC values.");
   auto measuring = m_scene.section("measuring");
   const auto centre = poseArray(pose.mid(0, 3));
   if (measuring.value("ballCentreF") != centre) {
@@ -87,7 +107,11 @@ QString SceneEndEffectors::applyMeasuringTcp(const QList<double>& pose)
   }
   measuring.insert("orientationAbcDeg", poseArray(pose.mid(3)));
   const QString error = m_scene.commitSections({{"measuring", measuring}});
-  if (error.isEmpty()) loadMeasuringTcp();
+  if (error.isEmpty()) {
+    m_measuringTcp = pose;
+    m_measuringTcpFrame = frame;
+    emit measuringTcpChanged();
+  }
   return error;
 }
 

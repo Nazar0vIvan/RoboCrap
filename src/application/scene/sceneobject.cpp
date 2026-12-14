@@ -86,8 +86,7 @@ QString SceneWorkpiece::endGaugeCadPath()
 void SceneObject::setWorkpieceError(const QString& error)
 {
   if (auto* mount = std::get_if<SceneWorkpiece>(&m_shape)) {
-    mount->imported = {};
-    mount->imported.datums.error = error;
+    mount->data.emplace<RoboCrap3D::StepImport>().datums.error = error;
     emit propertiesChanged();
   }
 }
@@ -124,6 +123,20 @@ QVariantList SceneObject::edgeProperties(const RoboCrap3D::DrawingEdge& edge) co
   return rows;
 }
 
+const QList<V3d>* SceneObject::fixturePoints() const
+{
+  if (const auto* ball = sphere()) return &ball->points;
+  if (const auto* gauge = workpiece(); gauge && kind() == EndGauge)
+    return std::get_if<QList<V3d>>(&gauge->data);
+  return nullptr;
+}
+
+int SceneObject::fixturePointCount() const
+{
+  const auto* points = fixturePoints();
+  return points ? static_cast<int>(points->size()) : 0;
+}
+
 QVariantList SceneObject::properties() const
 {
   if (const auto* motion = machiningPath(); motion && motion->parameters().external) {
@@ -157,35 +170,39 @@ QVariantList SceneObject::properties() const
             propertyRow(tr("Length"), formatReal(value->length())),
             propertyRow(tr("Points"), QString::number(value->points().size()))};
   }
+  QVariantList rows;
   if (const auto* gauge = workpiece()) {
-    if (gauge->external() && !gauge->imported.source)
-      return {propertyRow(tr("CAD model"), gauge->modelPath), propertyRow(tr("Placement"), gauge->refined ? tr("Precise") : tr("Rough")),
-              propertyRow(tr("Status"), gauge->imported.datums.error)};
+    const bool external = gauge->external();
+    if (external && !gauge->step().source)
+      return {QVariantMap{{QStringLiteral("message"), gauge->step().datums.error}}};
     const auto& frame = gauge->workpieceInBase;
-    return {propertyRow(tr("Observations"), gauge->source),
-            propertyRow(tr("Origin in {B}, mm"), formatVector(toArray(frame.col(3).head<3>()))),
+    rows = {propertyRow(tr("Origin in {B}, mm"), formatVector(toArray(frame.col(3).head<3>()))),
             propertyRow(tr("X of {W} in {B}"), formatVector(toArray(frame.col(0).head<3>()))),
             propertyRow(tr("Y of {W} in {B}"), formatVector(toArray(frame.col(1).head<3>()))),
             propertyRow(tr("Z of {W} in {B}"), formatVector(toArray(frame.col(2).head<3>())))};
-  }
-  if (const auto* value = sphere()) {
-    QVariantList rows{propertyRow(tr("Nominal radius"), formatReal(value->radius)),
-                      propertyRow(tr("Nominal diameter"), formatReal(2 * value->radius)),
-                      propertyRow(tr("Center"), formatVector(toArray(value->center)))};
-    if (!jogFitActive()) return rows;
-    rows.append(QVariantList{
-        separatorRow(),
-        toggleRow(tr("Ball-center sphere"), QStringLiteral("showBallCenterSphere")),
-        propertyRow(tr("Radius/Diameter"), radiusDiameter(value->ballCenterRadius)),
-        separatorRow(),
-        toggleRow(tr("Compensated sphere"), QStringLiteral("showCompensatedSphere")),
-        propertyRow(tr("Radius/Diameter"), radiusDiameter(value->compensatedRadius)),
-        separatorRow(),
-        propertyRow(tr("Fit RMS"), formatReal(value->rms)),
-        propertyRow(tr("Points"), QString::number(value->roughPoints.size()))});
-    return rows;
-  }
-  return {};
+    if (external) return rows;
+    rows.prepend(propertyRow(tr("Nominal length, mm"), formatReal(22.0)));
+  } else if (const auto* value = sphere()) {
+    rows = {propertyRow(tr("Nominal radius, mm"), formatReal(value->radius)),
+            propertyRow(tr("Nominal diameter, mm"), formatReal(2 * value->radius)),
+            propertyRow(tr("Origin in {B}, mm"), formatVector(toArray(value->center)))};
+    if (value->hasFit()) {
+      const bool scan = value->source == SceneSphere::Scan;
+      rows.append(separatorRow());
+      rows.append(toggleRow(tr("Ball-center sphere"), QStringLiteral("showBallCenterSphere")));
+      rows.append(propertyRow(scan ? tr("Radius/Diameter G1") : tr("Radius/Diameter"),
+                              radiusDiameter(value->ballCenterRadius)));
+      if (scan) rows.append(propertyRow(tr("Radius/Diameter G2"), radiusDiameter(value->ballCenterRadiusG2)));
+      rows.append(separatorRow());
+      rows.append(toggleRow(tr("Compensated sphere"), QStringLiteral("showCompensatedSphere")));
+      rows.append(propertyRow(tr("Radius/Diameter"), radiusDiameter(value->compensatedRadius)));
+      rows.append(separatorRow());
+      rows.append(propertyRow(tr("Fit RMS"), formatReal(value->rms)));
+    }
+  } else return {};
+  const int count = fixturePointCount();
+  rows.append(propertyRow(tr("Points"), count ? QString::number(count) : tr("Unavailable")));
+  return rows;
 }
 
 void SceneObject::setName(const QString& name)
@@ -244,21 +261,22 @@ std::optional<RoboCrap3D::DrawingObject> SceneObject::drawing(bool placementPrev
     result.parts.append({DrawingCurve{ellipse.center, ellipse.majorAxis.cross(ellipse.minorAxis),
         ellipse.majorAxis, ellipse.majorRadius, ellipse.minorRadius}, {{0, 197, 197}, 2.0}});
   } else if (const auto* value = sphere()) {
-    if (jogFitActive()) {
+    if (value->hasFit()) {
       result.parts.append({DrawingSphere{value->center, value->compensatedRadius}, {}, showCompensatedSphere()});
-      // Translucent, so the compensated sphere inside it stays visible.
-      result.parts.append({DrawingSphere{value->center, value->ballCenterRadius},
-                           {{200, 200, 200}, 0.0, false, 0.8}, showBallCenterSphere()});
+      constexpr DrawingStyle shell{{200, 200, 200}, 0.0, false, 0.8};
+      result.parts.append({DrawingSphere{value->center, value->ballCenterRadius}, shell, showBallCenterSphere()});
+      if (value->source == SceneSphere::Scan)
+        result.parts.append({DrawingSphere{value->center, value->ballCenterRadiusG2}, shell, showBallCenterSphere()});
     } else {
       result.parts.append({DrawingSphere{value->center, value->radius}, {}});
     }
     result.parts.append(calibrationStand(QStringLiteral("CALIBRATION_STAND_SPH25.brep"), value->center));
   } else if (const auto* gauge = workpiece()) {
     const auto& frame = gauge->workpieceInBase;
-    if (gauge->external() && !gauge->imported.source) return std::nullopt;
+    if (gauge->external() && !gauge->step().source) return std::nullopt;
     const QString& model = gauge->modelPath;
-    result.parts.append({DrawingModel{model, frame, placementPreview ? QString{} : gauge->observationsSha256,
-                                      gauge->workpieceId, gauge->imported.source}, {{160, 165, 170}}});
+    result.parts.append({DrawingModel{model, frame, placementPreview ? QString{} : gauge->workpieceId,
+                                      gauge->external() ? gauge->step().source : CadSource{}}, {{160, 165, 170}}});
     constexpr DrawingStyle axes[] = {{{255, 0, 0}, 2.0, true}, {{0, 180, 0}, 2.0, true}, {{0, 0, 255}, 2.0, true}};
     const V3d origin = frame.col(3).head<3>();
     for (int axis = 0; axis < 3; ++axis) {
@@ -316,9 +334,8 @@ RoboCrap3D::DrawingDiagnostics SceneObject::drawingDiagnostics() const
         }
       }
       samples = &edgeSamples;
-    } else if (!normals && jogFitActive()) samples = &sphere()->roughPoints;
-    else continue; // Sphere readings have no normal lines.
-    if (samples->isEmpty()) continue;
+    } else if (!normals) samples = fixturePoints();
+    if (!samples || samples->isEmpty()) continue;
     const qsizetype limit = normals ? 128 : 256;
     const qsizetype count = samples->size();
     const qsizetype stride = 1 + (count - 1) / limit;

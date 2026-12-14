@@ -48,6 +48,9 @@ std::optional<ProbeAttempt> SessionRecorder::openAttempt()
   if (!m_job || m_session) return std::nullopt;
   m_session = createSession(*m_job, recordClockNs());
   m_session->attempt = {m_job->kind, m_job->jobId, QUuid::createUuid()};
+  m_closingAttempt = {};
+  m_rsiDrained = false;
+  m_plcDrained = false;
   if (m_job->kind == SessionKind::Chamfer) emit machiningCaptureRequested(m_session->attempt);
   return m_session->attempt;
 }
@@ -68,10 +71,11 @@ void SessionRecorder::closeAttempt(const QString& error)
   m_session->error = error;
   m_session->endNs = recordClockNs();
   m_session->state = CaptureState::AwaitingFlush;
+  m_closingAttempt = m_session->attempt;
+  m_plcDrained = m_closingAttempt.kind != SessionKind::Chamfer;
   m_timer.start();
-  if (m_session->attempt.kind == SessionKind::Chamfer)
-    emit plcCaptureRequested(m_session->attempt.jobId, m_session->attempt.executionId);
-  emit captureRequested(m_session->attempt.jobId, m_session->attempt.executionId);
+  if (!m_plcDrained) emit plcCaptureRequested(m_closingAttempt.jobId, m_closingAttempt.executionId);
+  emit captureRequested(m_closingAttempt.jobId, m_closingAttempt.executionId);
 }
 
 void SessionRecorder::shutdown()
@@ -86,28 +90,38 @@ void SessionRecorder::shutdown()
   m_timer.stop();
 }
 
+bool SessionRecorder::matchesClosingAttempt(const QString& jobId, const QUuid& executionId) const
+{
+  return !executionId.isNull() && executionId == m_closingAttempt.executionId && jobId == m_closingAttempt.jobId
+      && (!m_session || m_session->state == CaptureState::AwaitingFlush);
+}
+
 void SessionRecorder::addRsiCapture(const RsiCapture& capture)
 {
+  if (m_rsiDrained) return;
   if (capture.finalFlush) {
-    m_rsiDrain = capture.executionId;
-    if (!m_session) emit acquisitionDrainChanged();
-  }
-  if (m_session && capture.diagnosticId == m_session->job.jobId) {
-    if (capture.executionId != m_session->attempt.executionId || m_session->state == CaptureState::Finalizing
-        || (capture.finalFlush && m_session->state != CaptureState::AwaitingFlush)) return;
-    if (!capture.records.isEmpty() || capture.dropped > 0) m_session->captures.append(capture);
-    if (capture.finalFlush && (m_session->attempt.kind != SessionKind::Chamfer || m_plcDrain == capture.executionId)) writeAttempt({});
-  }
+    if (!matchesClosingAttempt(capture.diagnosticId, capture.executionId)) return;
+    m_rsiDrained = true;
+    if (!m_session) {
+      emit acquisitionDrainChanged();
+      return;
+    }
+  } else if (!m_session || m_session->state == CaptureState::Finalizing
+             || capture.diagnosticId != m_session->job.jobId || capture.executionId != m_session->attempt.executionId) return;
+  if (!capture.records.isEmpty() || capture.dropped > 0) m_session->captures.append(capture);
+  if (m_rsiDrained && m_plcDrained) writeAttempt({});
 }
 
 void SessionRecorder::plcCaptureDrained(const QString& jobId, const QUuid& executionId, qint64 endNs)
 {
-  m_plcDrain = executionId;
-  if (!m_session) emit acquisitionDrainChanged();
-  if (!m_session || m_session->state != CaptureState::AwaitingFlush || m_session->attempt.jobId != jobId
-      || m_session->attempt.executionId != executionId) return;
+  if (m_plcDrained || !matchesClosingAttempt(jobId, executionId)) return;
+  m_plcDrained = true;
+  if (!m_session) {
+    emit acquisitionDrainChanged();
+    return;
+  }
   if (!m_session->error.isEmpty()) m_session->endNs = endNs;
-  if (acquisitionDrained(executionId)) writeAttempt({});
+  if (m_rsiDrained) writeAttempt({});
 }
 
 void SessionRecorder::addPlcRecord(const PlcIoRecord& record)

@@ -71,16 +71,13 @@ struct ProbeGaugeMount
   inline static const QString GaugeKey = QStringLiteral("fixture:end-gauge");
   bool external() const { return !workpieceId.isEmpty() && workpieceId != GaugeKey; }
   M4d workpieceInBase = M4d::Identity();
-  QString source;
-  QString observationsSha256;
   int placementRevision = 0;
   QString workpieceId;
   QString modelSha256; // CAD revision used for registration.
   bool operator==(const ProbeGaugeMount& other) const
   {
-    return workpieceId == other.workpieceId && modelSha256 == other.modelSha256
-        && placementRevision == other.placementRevision && source == other.source
-        && observationsSha256 == other.observationsSha256 && workpieceInBase == other.workpieceInBase;
+    return !workpieceId.isEmpty() && workpieceId == other.workpieceId && modelSha256 == other.modelSha256
+        && placementRevision > 0 && placementRevision == other.placementRevision && workpieceInBase == other.workpieceInBase;
   }
 };
 

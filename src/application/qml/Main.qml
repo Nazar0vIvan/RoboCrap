@@ -31,6 +31,8 @@ ApplicationWindow {
   }
 
   property string locateModel: ""
+  onLocateModelChanged: if (!locateModel && locateApplyFailed) reportApply("", false)
+
   function closeLocate() {
     if (root.locateModel === "EG22" || root.locateModel === "Workpiece") App.Calibration.cancelGaugePlacement()
     else if (root.locateModel === "SPH25") App.Calibration.cancelSpherePlacement()
@@ -64,6 +66,7 @@ ApplicationWindow {
   // A picked end-effector model opens its panel as the Measuring EE and Spindle EE buttons do.
   Connections {
     target: App.WorkspaceController
+    function onEdgeErrorChanged() { statusBar.reportError("edge", App.WorkspaceController.edgeError) }
     function onMeasuringWorkspaceChanged() {
       root.closeScan()
       refineEditor.active = false
@@ -90,16 +93,24 @@ ApplicationWindow {
   readonly property App.SceneObject selectedSceneObject: App.WorkspaceController.selectedObject
   property App.SceneObject planarOwner: null
   property string applyError: ""
+  property bool locateApplyFailed: false
+
+  function reportApply(error: string, fromLocate: bool) {
+    root.applyError = error
+    root.locateApplyFailed = fromLocate && !!error
+    statusBar.reportError("apply", error)
+  }
+
   function openPlanar(owner: App.SceneObject) {
     if (!owner || !Viewport3D.OccController.workpieceModelRevision(owner.objectId)) {
-      root.applyError = owner ? qsTr("Workpiece CAD is unavailable.") : qsTr("Locate the workpiece first.")
+      root.reportApply(owner ? qsTr("Workpiece CAD is unavailable.") : qsTr("Locate the workpiece first."), false)
       return
     }
     refineEditor.active = false
     root.closeLocate()
     root.closeScan()
     root.toolSetupOpen = false
-    root.applyError = ""
+    root.reportApply("", false)
     root.planarOwner = owner
     root.sceneModel.setObjectVisible(owner, true)
     App.WorkspaceController.selectObject(owner.objectId, false)
@@ -157,19 +168,21 @@ ApplicationWindow {
   }
   onSelectedSceneObjectChanged: {
     if (root.selectedSceneObject !== root.planarOwner) refineEditor.active = false
-    root.applyError = ""
+    root.reportApply("", false)
     if (root.sphereScanEditor) root.scanJob = null
     root.toolSetupOpen = false
   }
 
   Connections {
     target: App.Machining
+    function onErrorChanged() { statusBar.reportError("machining", App.Machining.error) }
     function onInputChanged() { root.chamferEditorOpen = false }
   }
   Component.onCompleted: {
     App.WorkspaceController.reset()
     if (calibrationFailedDialog.archive) calibrationFailedDialog.open()
-    else if (App.MachiningPreparation.scanDisplacement.length > 0) scanResultWindow.present()
+    else if (calibrationResultWindow.rows.length) calibrationResultWindow.present()
+    else root.presentScanResult()
   }
 
   // Native dialog: a separate window, so it neither hides behind the viewport nor moves the layout.
@@ -182,6 +195,7 @@ ApplicationWindow {
 
   Connections {
     target: App.Calibration
+    function onErrorChanged() { statusBar.reportError("calibration", App.Calibration.error) }
     function onWorkpieceLocated(objectId) {
       App.WorkspaceController.selectObject(objectId, false)
     }
@@ -253,20 +267,25 @@ ApplicationWindow {
     transientParent: root
     scan: false
     rows: App.Calibration.reviewRows
-    fittedCentre: []
-    displacement: []
     error: App.Calibration.settingsError || App.MachiningPreparation.calibrationRunError
     onDismissed: App.Calibration.discardCalibrationResult()
     onReassignRequested: if (App.Calibration.reassignPrimaryCentres()) close()
+  }
+
+  function presentScanResult() {
+    const delta = App.MachiningPreparation.scanDisplacement.slice()
+    if (!delta.length) return
+    scanResultWindow.fitted = delta.length === 3 ? App.MachiningPreparation.scanFittedCentre.slice()
+                                                : App.MachiningPreparation.scanFittedFrame.slice()
+    scanResultWindow.displacement = delta
+    scanResultWindow.targetName = App.MachiningPreparation.scanTargetName
+    scanResultWindow.present()
   }
 
   CalibrationResultWindow {
     id: scanResultWindow
     transientParent: root
     scan: true
-    rows: []
-    fittedCentre: App.MachiningPreparation.scanFittedCentre
-    displacement: App.MachiningPreparation.scanDisplacement
     error: App.MachiningPreparation.error
     onDismissed: App.MachiningPreparation.discardScanResult()
     onReassignRequested: if (App.MachiningPreparation.reassignScan()) close()
@@ -274,12 +293,13 @@ ApplicationWindow {
 
   Connections {
     target: App.MachiningPreparation
+    function onErrorChanged() { statusBar.reportError("preparation", App.MachiningPreparation.error) }
     function onMachiningArchiveChanged() {
       archiveNotice.enqueue(App.MachiningPreparation.machiningArchive)
     }
     function onScanResultChanged() {
       if (App.MachiningPreparation.scanArchiveFailed) calibrationFailedDialog.open()
-      else if (App.MachiningPreparation.scanDisplacement.length > 0) scanResultWindow.present()
+      else root.presentScanResult()
     }
     function onCalibrationArchiveErrorChanged() {
       if (App.MachiningPreparation.calibrationArchiveError.length > 0) calibrationFailedDialog.open()
@@ -441,6 +461,12 @@ ApplicationWindow {
                                          && Viewport3D.OccController.errorString.length === 0
     readonly property bool busy: App.Machining.calculating || App.Calibration.calculating
                                  || App.MachiningPreparation.preparing || statusBar.sceneLoading
+    // Include diagnostics already present when Main is created. Only reports change the order.
+    property list<string> errorOrder: ["preparation", "machining", "calibration", "edge", "apply"]
+    function reportError(source: string, reason: string) {
+      if (reason) errorOrder = [source, ...errorOrder.filter(other => other !== source)]
+    }
+
     readonly property App.statusMessage status: {
       const preparation = App.MachiningPreparation
       if (preparation.machiningStatus) return {text: preparation.machiningStatus}
@@ -456,7 +482,10 @@ ApplicationWindow {
       }
       if (App.Machining.calculating || App.Calibration.calculating) return {text: qsTr("Calculating trajectory…")}
       if (preparation.preparing) return {text: qsTr("RSI Sampling…")}
-      const error = root.applyError || preparation.error || App.Machining.error || App.Calibration.error
+      const errors = {preparation: preparation.error, machining: App.Machining.error,
+                      calibration: App.Calibration.error, edge: App.WorkspaceController.edgeError, apply: root.applyError}
+      const error = statusBar.errorOrder.map(source => errors[source])
+                    .filter((text, index, messages) => text && messages.indexOf(text) === index).join("\n")
       if (error) return {text: error, kind: App.Status.Error}
       if (statusBar.sceneLoading) return {text: qsTr("Loading…")}
       if (App.Playback.active && (root.measuring || root.chamferEditorOpen))
@@ -489,7 +518,7 @@ ApplicationWindow {
              ? {text: result.text + "\n" + qsTr("Controller: %1").arg(statusBar.rsi.data.rsiState ?? "idle"), kind: result.kind ?? App.Status.Info}
              : result
     }
-    readonly property string message: [App.WorkspaceController.edgeError, statusBar.status.text,
+    readonly property string message: [statusBar.status.text,
       !App.MachiningPreparation.selectedJobId && !App.MachiningPreparation.calibrationRunning && App.MachiningPreparation.summary
       ? qsTr("Prepared: %1").arg(App.MachiningPreparation.summary) : ""].filter(Boolean).join("\n")
 
@@ -536,7 +565,7 @@ ApplicationWindow {
         // Constant room for the busy indicator, so an elided message never runs under it.
         leftPadding: busyIndicator.width + Metrics.sp6
         horizontalAlignment: Text.AlignRight
-        color: App.WorkspaceController.edgeError || statusBar.status.kind === App.Status.Error ? Colors.maxColor
+        color: statusBar.status.kind === App.Status.Error ? Colors.maxColor
                : statusBar.status.kind === App.Status.Guidance ? Colors.minColor : Colors.foreground.medium
 
         // Inline before the right-aligned text; not part of the layout, so nothing moves.
@@ -694,17 +723,14 @@ ApplicationWindow {
       }
       Loader {
         anchors.fill: parent
-        sourceComponent: root.locateModel === "Workpiece" ? workpieceEditor : root.locateModel === "EG22" ? gaugeEditor : root.locateModel === "SPH25" ? sphereEditor : null
-        Component {
-          id: workpieceEditor
-          LocateSpherePanel {
-            workpiece: true
-            targetId: root.selectedSceneObject?.objectId ?? 0
-            onClosed: root.closeLocate()
-          }
+        active: !!root.locateModel
+        sourceComponent: LocateSpherePanel {
+          workpiece: root.locateModel === "Workpiece"
+          gauge: root.locateModel === "EG22"
+          targetId: root.selectedSceneObject?.objectId ?? 0
+          onApplyFailed: reason => root.reportApply(reason, true)
+          onClosed: root.closeLocate()
         }
-        Component { id: gaugeEditor; LocateSpherePanel { gauge: true; onClosed: root.closeLocate() } }
-        Component { id: sphereEditor; LocateSpherePanel { gauge: false; onClosed: root.closeLocate() } }
       }
       PropertiesPanel {
         anchors.fill: parent
@@ -759,11 +785,11 @@ ApplicationWindow {
         tcp: measuring ? App.EndEffectors.measuringTcp : App.EndEffectors.spindleTcpInCollet
         tcpVisible: !measuring && Viewport3D.OccController.showSpindleTcp
         colletVisible: !measuring && Viewport3D.OccController.showSpindleCollet
-        onMeasuringTcpRequested: values => root.applyError = App.EndEffectors.applyMeasuringTcp(values)
+        onMeasuringTcpRequested: values => root.reportApply(App.EndEffectors.applyMeasuringTcp(values), false)
         onTcpVisibilityRequested: visible => Viewport3D.OccController.showSpindleTcp = visible
         onColletVisibilityRequested: visible => Viewport3D.OccController.showSpindleCollet = visible
         onPosesRequested: (colletValues, tcpValues) => {
-          root.applyError = App.EndEffectors.applySpindlePoses(colletValues, tcpValues)
+          root.reportApply(App.EndEffectors.applySpindlePoses(colletValues, tcpValues), false)
           if (!root.applyError) Viewport3D.OccController.showSpindleTcp = true
         }
       }

@@ -43,10 +43,12 @@ public:
   void finishMeasurements(const ProbeSamplingSource& source);
   bool holdsRunOrReview() const;
   bool reviewing() const { return m_candidate.has_value(); }
-  bool resultArchived() const { return m_candidate && !m_candidate->document.value("session_folder").toString().isEmpty(); }
+  bool resultArchived() const { return m_candidate && !m_candidate->folder.isEmpty(); }
   bool archiveFailed() const { return m_candidate && m_candidate->archiveFailed; }
   QVariantList displacement() const;
   QVariantList fittedCentre() const;
+  QVariantList fittedFrame() const;
+  QString targetName() const;
   void retryArchive();
   bool reassign();
   void discard();
@@ -63,19 +65,22 @@ private:
     ProbeAttempt attempt;
     ProbeSamplingSource probe;
     quint32 target;
-    QJsonObject document;
-    std::optional<M4d> fittedFrame; // Planar registration only.
+    QString targetName;
+    std::variant<SceneSphere, SceneWorkpiece> result;
+    QString folder;
     bool archiveFailed = false;
   };
-  QString pathError(const RefineScanSource& source, const ProbeTouchPlan& plan) const;
+  QString pathError(quint32 target, const QJsonObject& spherePlacement, const ProbeTouchPlan& plan) const;
   QJsonObject finishPlanarMeasurements(const ProbeSamplingSource& source, const QVector<ProbeScanObservation>& rows);
   QJsonObject finishSphereMeasurements(const ProbeSamplingSource& source, const QVector<ProbeScanObservation>& rows);
   enum class Origin { Editor, Restore, UpdatedTcp };
+  bool hasGaugeCalibration() const;
   void queuePlanar(quint32 target, Origin origin);
   void recalculateNext();
   QString startPlanar(RefineScanSource source, Origin origin);
   void cadChanged(const QString& path);
   void updateCadWatches();
+  bool reviewReady() const;
   void onRunReleased();
   void onArchiveWritten(const RecordWriteResult& result);
   SceneCalibration* m_calibration;

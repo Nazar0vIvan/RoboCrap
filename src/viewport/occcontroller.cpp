@@ -13,6 +13,7 @@
 #include <QThread>
 #include <QTimer>
 
+#include <cmath>
 #include <functional>
 #include <utility>
 
@@ -29,21 +30,6 @@ bool usesModel(const DrawingObject& object, const QString& path)
   for (const auto& part : object.parts)
     if (const auto* model = std::get_if<DrawingModel>(&part.geometry); model && !model->imported && model->path == path) return true;
   return false;
-}
-
-QJsonObject savedPlaneDraft(const QJsonObject& plane)
-{
-  const auto counts = plane.value("countsUV").toArray();
-  const auto spacing = plane.value("spacingMmUV").toArray();
-  const auto automatic = plane.value("autoSpacingUV").toArray();
-  QJsonArray margins;
-  for (const auto& value : plane.value("marginsMmLeftTopBottomRight").toArray())
-    margins.append(QString::number(value.toDouble(), 'g', 17));
-  return {{"faceIndex", plane.value("faceIndex")}, {"reversed", plane.value("reversed")},
-          {"uCount", counts.at(0)}, {"vCount", counts.at(1)},
-          {"uSpacing", automatic.at(0).toBool() ? -1.0 : spacing.at(0).toDouble()},
-          {"vSpacing", automatic.at(1).toBool() ? -1.0 : spacing.at(1).toDouble()},
-          {"margins", margins}, {"skipped", plane.value("skippedUV")}};
 }
 
 } // namespace
@@ -131,7 +117,7 @@ const DrawingModel* DrawingDocument::workpieceModel(quint32 id) const
   if (object != objects.cend())
     for (const auto& part : object->parts) {
       const auto* model = std::get_if<DrawingModel>(&part.geometry);
-      if (model && !model->mountingId.isEmpty() && !part.style.decoration && model->modelInBase.allFinite())
+      if (model && !model->workpieceId.isEmpty() && !part.style.decoration && model->modelInBase.allFinite())
         return model;
     }
   return nullptr;
@@ -192,38 +178,33 @@ QString OccController::showRefineFace(int index, bool reversed, bool picking)
   return {};
 }
 
-RefineContacts OccController::refineContacts(const QJsonObject& job, quint32 target, bool checkNativeXyz) const
+RefineContacts OccController::refineContacts(const QJsonObject& job, quint32 target, const QString& revision) const
 {
   auto face = m_document.workpieceFaces(target);
   if (!face.source) return tr("The workpiece CAD is unavailable. Wait for the model to load.");
   if (!face.source->error.isEmpty()) return face.source->error;
-  if (workpieceModelRevision(target) != job.value("modelSha256").toString())
+  if (workpieceModelRevision(target) != revision)
     return tr("The workpiece model has changed. Reassign the three faces.");
 
-  QJsonArray drafts;
   const auto planes = job.value("planes").toArray();
-  for (const auto& plane : planes) drafts.append(savedPlaneDraft(plane.toObject()));
-  const auto datums = checkNativeXyz ? face.source->nativeXyzDatums() : NativeXyzDatums{};
+  const auto datums = face.source->nativeXyzDatums();
   if (!datums.error.isEmpty()) return datums.error;
-  const auto checked = checkGrid(target, drafts, std::move(face));
+  const auto checked = checkGrid(target, planes, std::move(face));
   if (!checked.error.isEmpty()) return checked.error;
 
   std::array<RefinePlaneContacts, 3> contacts;
   for (int role = 0; role < planes.size(); ++role) {
     const auto plane = planes.at(role).toObject();
     auto& result = contacts[role];
-    result.role = plane.value("role").toString();
+    result.role = QStringLiteral("%1Plane").arg(QStringLiteral("XYZ").at(role));
     result.faceIndex = plane.value("faceIndex").toInt();
     const auto& grid = *checked.grids.constFind(result.faceIndex);
     result.normal = grid.normal;
     if (plane.value("reversed").toBool()) result.normal = -result.normal;
-    if (checkNativeXyz) {
-      const QString expectedRole = QStringLiteral("%1Plane").arg(QStringLiteral("XYZ").at(role));
-      const V3d outward = datums.normals.row(role).transpose();
-      if (result.role != expectedRole || (result.normal - outward).norm() > Precision::Angular()
-          || std::abs(outward.dot(grid.points.front()) - datums.offsets[role]) > datums.toleranceMm)
-        return tr("%1 must use the workpiece's native datum plane and its outward approach side.").arg(expectedRole);
-    }
+    const V3d outward = datums.normals.row(role).transpose();
+    if ((result.normal - outward).norm() > Precision::Angular()
+        || std::abs(outward.dot(grid.points.front()) - datums.offsets[role]) > datums.toleranceMm)
+      return tr("%1 must use the workpiece's native datum plane and its outward approach side.").arg(result.role);
     result.points.reserve(grid.points.size() - grid.skipped.size());
     for (int row = 0; row * grid.columns < grid.points.size(); ++row) {
       for (int col = 0; col < grid.columns; ++col) {
@@ -238,25 +219,40 @@ RefineContacts OccController::refineContacts(const QJsonObject& job, quint32 tar
   return contacts;
 }
 
-QVariantMap OccController::restoreRefineGrids(const QJsonObject& job, const QJsonArray& planes)
+QVariantMap OccController::restoreRefineGrids(const QJsonObject& job)
 {
   const auto target = m_document.face.target;
-  if (workpieceModelRevision(target) != job.value("modelSha256").toString())
-    return {{"error", tr("The workpiece model has changed. Reassign the three faces.")}, {"staleFaces", true}};
-  auto [current, error, grids] = checkGrid(target, planes, m_document.face);
+  auto [spacing, error, grids] = checkGrid(target, job.value("planes").toArray(), m_document.face);
   if (!error.isEmpty()) {
     if (!m_document.face.revisionError().isEmpty())
       return {{"error", tr("%1 Reload the workpiece model before assigning faces.").arg(error)}, {"staleFaces", true}};
     return {{"error", error}};
   }
   m_document.face.grids = std::move(grids);
-  return {};
+  return {{"spacing", spacing}};
 }
 
 std::pair<QJsonObject, QString> OccController::planarDefinition(quint32 target, const QJsonArray& planes) const
 {
-  auto result = checkGrid(target, planes, m_document.face);
-  return {std::move(result.definition), std::move(result.error)};
+  const auto* model = m_document.workpieceModel(target);
+  if (!model || target != m_document.face.target || model->path != m_document.face.path
+      || m_document.face.source != model->source(m_document.models))
+    return {{}, tr("Select the current placed workpiece again.")};
+  QJsonArray saved;
+  for (const auto& entry : planes) {
+    const auto plane = entry.toObject();
+    QJsonArray margins;
+    for (const auto& text : plane.value("margins").toArray()) {
+      bool ok;
+      const double value = text.toString().toDouble(&ok);
+      if (!ok || !std::isfinite(value) || value < 0) return {{}, tr("Enter a finite, nonnegative margin on each side.")};
+      margins.append(value);
+    }
+    saved.append(QJsonObject{{"faceIndex", plane.value("faceIndex")}, {"reversed", plane.value("reversed")},
+        {"countsUV", plane.value("countsUV")}, {"spacingMmUV", plane.value("spacingMmUV")},
+        {"marginsMmLeftTopBottomRight", margins}, {"skippedUV", plane.value("skippedUV")}});
+  }
+  return {QJsonObject{{"planes", saved}}, {}};
 }
 
 OccController::CheckedGrid OccController::checkGrid(
@@ -272,7 +268,7 @@ OccController::CheckedGrid OccController::checkGrid(
   Eigen::Matrix3d normals;
   QSet<int> faces;
   QHash<int, DrawingGrid> grids;
-  QJsonArray savedPlanes;
+  QVariantList spacing;
   for (int role = 0; role < 3; ++role) {
     const QString name = QStringLiteral("%1Plane").arg(QStringLiteral("XYZ").at(role));
     const QString prefix = name + QStringLiteral(": ");
@@ -281,20 +277,27 @@ OccController::CheckedGrid OccController::checkGrid(
     if (face.index <= 0) return {{}, prefix + tr("Assign a planar face.")};
     if (faces.contains(face.index)) return {{}, prefix + tr("Choose a different face for each role.")};
     faces.insert(face.index);
-    const QSize counts(draft.value("uCount").toInt(), draft.value("vCount").toInt());
-    const QSizeF requested(draft.value("uSpacing").toDouble(), draft.value("vSpacing").toDouble());
+    const auto amounts = draft.value("countsUV").toArray();
+    const auto pitches = draft.value("spacingMmUV").toArray();
+    if (amounts.size() != 2 || pitches.size() != 2) return {{}, prefix + tr("Expected two counts and pitches.")};
+    const QSize counts(amounts.at(0).toInt(), amounts.at(1).toInt());
+    for (const auto& pitch : pitches)
+      if (!pitch.isNull() && pitch.toDouble() <= 0) return {{}, prefix + tr("Expected positive spacing or automatic.")};
+    const QSizeF requested(pitches.at(0).toDouble(-1), pitches.at(1).toDouble(-1));
     QStringList margins;
-    for (const auto& value : draft.value("margins").toArray()) margins.append(value.toString());
+    for (const auto& value : draft.value("marginsMmLeftTopBottomRight").toArray())
+      margins.append(QString::number(value.toDouble(-1), 'g', 17));
     auto preview = face.preview(counts, requested, margins);
     if (!preview.grid.fits) return {{}, prefix + preview.status};
 
-    const auto skipped = draft.value("skipped");
+    const auto skipped = draft.value("skippedUV");
     if (!skipped.isArray() || !draft.value("reversed").isBool()) return {{}, prefix + tr("Invalid plane draft.")};
     QSet<QPoint> excluded;
     for (const auto& value : skipped.toArray()) {
       const auto pair = value.toArray();
+      if (pair.size() != 2) return {{}, prefix + tr("Expected a skipped U,V pair.")};
       const QPoint index(pair.at(0).toInt(), pair.at(1).toInt());
-      if (pair.size() != 2 || index.x() < 1 || index.x() > counts.width()
+      if (index.x() < 1 || index.x() > counts.width()
           || index.y() < 1 || index.y() > counts.height() || excluded.contains(index))
         return {{}, prefix + tr("Each skipped index must occur once and lie inside the grid.")};
       excluded.insert(index);
@@ -314,21 +317,14 @@ OccController::CheckedGrid OccController::checkGrid(
     normals.row(role) = plane->normal().transpose();
     preview.grid.skipped = std::move(excluded);
     grids.insert(face.index, std::move(preview.grid));
-    QJsonArray marginsMm;
-    for (const auto& margin : margins) marginsMm.append(margin.toDouble());
-    savedPlanes.append(QJsonObject{{"role", name}, {"faceIndex", face.index}, {"reversed", draft.value("reversed")},
-        {"countsUV", QJsonArray{counts.width(), counts.height()}},
-        {"spacingMmUV", QJsonArray{preview.spacing.width(), preview.spacing.height()}},
-        {"autoSpacingUV", QJsonArray{requested.width() == -1, requested.height() == -1}},
-        {"marginsMmLeftTopBottomRight", marginsMm}, {"skippedUV", skipped}});
+    spacing.append(preview.spacing);
   }
   const Eigen::JacobiSVD<Eigen::Matrix3d> svd(normals);
   const double minimumRatio = std::sqrt(3.0) * 0.01 / 0.20;
   if (svd.info() != Eigen::Success || svd.singularValues().minCoeff() < minimumRatio * svd.singularValues().maxCoeff())
     return {{}, tr("The plane normals are dependent or ill-conditioned. Choose three independent directions.")};
 
-  return {QJsonObject{{"method", "planar"}, {"modelSha256", QString::fromLatin1(face.source->modelSha256.toHex())},
-                      {"planes", savedPlanes}}, {}, std::move(grids)};
+  return {std::move(spacing), {}, std::move(grids)};
 }
 
 QVariantMap OccController::updateRefineGrid(QSize counts, QSizeF spacing, const QStringList& margins)

@@ -1,11 +1,9 @@
 #include "scenemodel.h"
 #include "probesettingsio.h"
-#include "scenecalibration.h"
 #include <QFileInfo>
 #include "viewport/occcontroller.h"
 
 #include <utility>
-#include <limits>
 
 #include <QJSEngine>
 
@@ -13,31 +11,6 @@
 #include <algorithm>
 
 namespace {
-
-bool validStoredPlane(const QJsonObject& plane, int role)
-{
-  const auto counts = plane.value("countsUV").toArray();
-  const auto spacing = plane.value("spacingMmUV").toArray();
-  const auto automatic = plane.value("autoSpacingUV").toArray();
-  const auto margins = plane.value("marginsMmLeftTopBottomRight").toArray();
-  if (plane.value("role").toString() != QStringLiteral("%1Plane").arg(QStringLiteral("XYZ").at(role))
-      || plane.value("faceIndex").toInt() < 1 || !plane.value("reversed").isBool()
-      || counts.size() != 2 || spacing.size() != 2 || automatic.size() != 2 || margins.size() != 4
-      || !plane.value("skippedUV").isArray()) return false;
-  for (int i = 0; i < 2; ++i)
-    if (counts.at(i).toInt() < 2 || spacing.at(i).toDouble() <= 0 || !automatic.at(i).isBool()) return false;
-  for (const auto& margin : margins)
-    if (margin.toDouble(-1) < 0) return false;
-  QSet<QPoint> cells;
-  for (const auto& value : plane.value("skippedUV").toArray()) {
-    const auto pair = value.toArray();
-    const QPoint cell(pair.at(0).toInt(), pair.at(1).toInt());
-    if (pair.size() != 2 || cells.contains(cell) || cell.x() < 1 || cell.x() > counts[0].toInt()
-        || cell.y() < 1 || cell.y() > counts[1].toInt()) return false;
-    cells.insert(cell);
-  }
-  return qint64(counts[0].toInt()) * counts[1].toInt() - cells.size() >= 3;
-}
 
 QString intersectionMessage(IntersectionStatus status)
 {
@@ -55,53 +28,6 @@ QString intersectionMessage(IntersectionStatus status)
 
 SceneModel::SceneModel(QJsonObject state) : m_state(std::move(state))
 {}
-
-QString SceneModel::stateError(const QJsonObject& state)
-{
-  if (state.value("version") != 1) return tr("Expected installation state version 1.");
-  if (state.size() != 7) return tr("Expected version, table, spindle, measuring, sphere, endGauge and workpiece.");
-  const auto table = state.value("table").toObject();
-  const auto center = ProbeSettingsIo::vectorValue(table.value("centerB"));
-  if (!center) return tr("Invalid table centre.");
-  for (int axis = 0; axis < 2; ++axis) {
-    const auto span = ProbeSettingsIo::positiveNumber(table, axis ? "widthY" : "lengthX");
-    if (!span) return tr("Invalid table span.");
-    const double low = (*center)[axis] - *span / 2, high = (*center)[axis] + *span / 2;
-    if (!std::isfinite(low) || !std::isfinite(high) || low >= high) return tr("Invalid table bounds.");
-  }
-  if (const auto error = SceneCalibration::stateError(state); !error.isEmpty()) return error;
-  for (const QString section : {QStringLiteral("endGauge"), QStringLiteral("workpiece")}) {
-    const bool external = section == "workpiece";
-    const auto value = state.value(section);
-    if (external && value.isNull()) continue;
-    const auto owner = value.toObject();
-    if (const auto error = SceneEndGaugePlacement::stateError(owner, external); !error.isEmpty()) return section + ": " + error;
-    if (!external && !owner.contains("placement") && !owner.contains("planar")) continue;
-    if (owner.value("planar").isNull()) continue;
-    const auto definition = owner.value("planar").toObject();
-    if (const auto error = planarError(definition, owner.value("cad").toObject().value("modelSha256").toString()); !error.isEmpty())
-      return section + ": " + error;
-  }
-  return {};
-}
-
-QString SceneModel::planarError(const QJsonObject& definition, const QString& revision)
-{
-  const auto planes = definition.value("planes").toArray();
-  const auto group = definition.value("group").toInt();
-  if (definition.value("method") != "planar" || (group != 1 && group != 2)
-      || planes.size() != 3 || !ProbeSettingsIo::positiveNumber(definition, "searchFeedMmS")
-      || definition.value("modelSha256") != revision)
-    return tr("Invalid Planar definition.");
-  QSet<int> assigned;
-  for (int role = 0; role < 3; ++role) {
-    const auto plane = planes[role].toObject();
-    const int face = plane.value("faceIndex").toInt();
-    if (assigned.contains(face) || !validStoredPlane(plane, role)) return tr("Invalid Planar face %1.").arg(role + 1);
-    assigned.insert(face);
-  }
-  return {};
-}
 
 QString SceneModel::commitSections(const QJsonObject& changes)
 {
@@ -133,8 +59,12 @@ QString SceneModel::installTable()
   const auto center = ProbeSettingsIo::vectorValue(root.value("centerB"));
   const auto length = ProbeSettingsIo::positiveNumber(root, QStringLiteral("lengthX"));
   const auto width = ProbeSettingsIo::positiveNumber(root, QStringLiteral("widthY"));
+  if (!center || !length || !width) return tr("table requires finite centerB and positive lengthX and widthY.");
   const V3d halfSize(*length / 2, *width / 2, 0);
   const Eigen::AlignedBox3d bounds(*center - halfSize, *center + halfSize);
+  if (!bounds.min().allFinite() || !bounds.max().allFinite()
+      || (bounds.max().head<2>().array() <= bounds.min().head<2>().array()).any())
+    return tr("Invalid table bounds.");
   if (!m_viewport) return tr("Cannot install the table before viewport attachment.");
   if (!m_nextId) return tr("Scene object IDs are exhausted.");
   const RoboCrap3D::DrawingPlane plane{*center, V3d::UnitZ(), V3d::UnitX(), *length, *width};
@@ -214,7 +144,7 @@ void SceneModel::deleteObjects(const QList<quint32>& ids)
       const auto name = target->workpiece()->sectionName();
       if (changes.contains(name)) continue;
       auto owner = section(name);
-      owner.insert("planar", QJsonValue::Null);
+      owner.remove("planar");
       changes.insert(name, owner);
     }
   }
@@ -315,18 +245,23 @@ QJsonObject SceneModel::planarDefinition(quint32 target) const
   return section(object->workpiece()->sectionName()).value("planar").toObject();
 }
 
-QString SceneModel::refineScanError(const RefineScanSource& source, const ProbeTouchPlan& plan) const
+QString SceneModel::refineScanError(quint32 id, const ProbeTouchPlan& plan) const
 {
-  const auto* target = findObject(source.target);
+  const auto* target = findObject(id);
   const auto* mount = target ? target->workpiece() : nullptr;
   if (!mount || !plan.gauge || !(*mount == *plan.gauge) || !m_viewport)
     return tr("The submitted physical placement changed. Generate again.");
-  return workpieceRevisionError(source.target, source.definition.value("modelSha256").toString());
+  return workpieceRevisionError(id, mount->modelSha256);
 }
 
 QString SceneModel::workpieceRevisionError(quint32 target, const QString& expected) const
 {
-  if (!m_viewport) return tr("Workpiece CAD is unavailable.");
+  const auto* drawing = m_viewport ? m_viewport->workpieceModel(target) : nullptr;
+  const auto* object = findObject(target);
+  const auto* value = object ? object->workpiece() : nullptr;
+  if (!drawing || !value || drawing->workpieceId != value->workpieceId || drawing->path != value->modelPath
+      || drawing->modelInBase != value->workpieceInBase || (value->external() && drawing->imported != value->step().source))
+    return tr("The mounted CAD drawing is unavailable or has changed.");
   return m_viewport->workpieceRevisionError(target, expected, tr("The workpiece model has changed. Reassign the three faces."));
 }
 
@@ -495,24 +430,24 @@ QString SceneModel::stagePlacement(quint32 target, SceneObject::Shape shape, boo
   const auto* mount = std::get_if<SceneWorkpiece>(&shape);
   if (!sphere && !mount) return tr("Invalid placement geometry.");
   const auto kind = sphere ? SceneObject::Sphere : mount->external() ? SceneObject::Workpiece : SceneObject::EndGauge;
-  if (kind == SceneObject::Workpiece && !mount->imported.source) return tr("The STEP solid is unavailable.");
+  if (kind == SceneObject::Workpiece && !mount->step().source) return tr("The STEP solid is unavailable.");
   const auto& key = sphere ? SceneSphere::PlacementKey : mount->workpieceId;
   const auto* current = findObject(target);
   if (!m_viewport || (target && (!current || current->kind() != kind))) return tr("Placement target is unavailable.");
   auto& staged = m_staged[key];
   if (!staged) {
-    const QString name = sphere ? tr("Calibration sphere") : QFileInfo(mount->modelPath).completeBaseName();
+    const QString name = sphere ? QStringLiteral("SPH25") : QFileInfo(mount->modelPath).completeBaseName();
     const SceneObject::Description description{name, kind, SceneObject::Unclassified, {}};
     staged = current ? new SceneObject(target, description, this) : createObject(description);
     if (!staged) return tr("Scene object IDs are exhausted.");
   }
   staged->setShape(std::move(shape));
   staged->setVisible(preview || !current || current->visible());
-  if (sphere) {
+  if (sphere)
     staged->setSphereDisplay(preview || !current || current->showBallCenterSphere(),
                              preview || !current || current->showCompensatedSphere());
-    if (current) staged->setDiagnosticOverlays(current->showPoints(), current->showNormals());
-  }
+  if (current && kind != SceneObject::Workpiece)
+    staged->setDiagnosticOverlays(current->showPoints(), current->showNormals());
   const auto result = m_viewport->insertObject(*staged->drawing(preview));
   return result.accepted ? QString{} : tr("Cannot display placement. %1").arg(result.error);
 }
@@ -528,10 +463,7 @@ QString SceneModel::restorePlacementDrawing(const QString& key, bool keepDraft)
     const auto result = m_viewport->insertObject(*drawing);
     if (!result.accepted) {
       const auto error = tr("Cannot restore the accepted placement. %1").arg(result.error);
-      if (current->kind() == SceneObject::Workpiece) {
-        m_viewport->removeObject(id);
-        current->setWorkpieceError(error);
-      }
+      m_viewport->removeObject(id);
       return error;
     }
   } else {

@@ -30,6 +30,8 @@ class SceneMachiningPreparation final : public QObject
   Q_PROPERTY(MachiningCommand machiningCommand READ machiningCommand NOTIFY availabilityChanged FINAL)
   Q_PROPERTY(bool scanRunning READ scanRunning NOTIFY availabilityChanged FINAL)
   Q_PROPERTY(QVariantList scanFittedCentre READ scanFittedCentre NOTIFY scanResultChanged FINAL)
+  Q_PROPERTY(QVariantList scanFittedFrame READ scanFittedFrame NOTIFY scanResultChanged FINAL)
+  Q_PROPERTY(QString scanTargetName READ scanTargetName NOTIFY scanResultChanged FINAL)
   Q_PROPERTY(QVariantList scanDisplacement READ scanDisplacement NOTIFY scanResultChanged FINAL)
   Q_PROPERTY(bool scanArchiveFailed READ scanArchiveFailed NOTIFY scanResultChanged FINAL)
   Q_PROPERTY(QString calibrationArchiveError READ calibrationArchiveError NOTIFY calibrationArchiveErrorChanged FINAL)
@@ -68,6 +70,8 @@ public:
   void confirmInstallation(const ProbeAttempt& table, bool accepted);
   bool scanRunning() const { return m_run.scan(); }
   QVariantList scanFittedCentre() const { return m_scan.fittedCentre(); }
+  QVariantList scanFittedFrame() const { return m_scan.fittedFrame(); }
+  QString scanTargetName() const { return m_scan.targetName(); }
   QVariantList scanDisplacement() const { return m_scan.displacement(); }
   bool scanArchiveFailed() const { return m_scan.archiveFailed(); }
   Q_INVOKABLE bool reassignScan() { return !m_shuttingDown && m_scan.reassign(); }
@@ -108,7 +112,7 @@ private:
   struct CalibrationCandidate
   {
     ProbeAttempt attempt;
-    ProbeCalibrationFit fit;
+    QJsonObject changes;
     ProbeSamplingSource source;
     QString archiveError;
   };

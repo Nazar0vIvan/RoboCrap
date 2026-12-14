@@ -19,7 +19,10 @@ QxPropertiesPanel {
   // Rows {label, value} of the last calibration result.
   required property var calibrationRows
   readonly property bool calibrationShown: root.calibrationActive && root.selectionCount === 0 && !root.edgeRows.length
+  readonly property bool fixture: root.selectedObject !== null
+      && (root.selectedObject.kind === Backend.SceneObject.Sphere || root.selectedObject.kind === Backend.SceneObject.EndGauge)
   readonly property int labelColumnWidth: {
+    if (root.fixture) return 132
     const labels = root.selectedObject ? [qsTr("Name"), qsTr("Type"), qsTr("State"), qsTr("Source"),
         qsTr("Visible"), qsTr("Show Points"), qsTr("Show Normals")] : []
     for (const row of root.geometryRows)
@@ -38,7 +41,7 @@ QxPropertiesPanel {
           || root.selectedObject.kind === Backend.SceneObject.Cylinder
           || root.selectedObject.kind === Backend.SceneObject.Cone
           || root.selectedObject.kind === Backend.SceneObject.Edge)
-  // Rows built by the selected object: {label, value}, {separator} or {label, toggle}, where
+  // Rows built by the selected object: {label, value}, {message}, {separator} or {label, toggle}, where
   // toggle names the object's showBallCenterSphere or showCompensatedSphere property.
   readonly property var geometryRows: {
     if (!root.selectedObject) return root.edgeRows
@@ -62,15 +65,13 @@ QxPropertiesPanel {
       case Backend.SceneObject.Edge: return qsTr("Edge")
       case Backend.SceneObject.ScanPath: return qsTr("Scan path")
       case Backend.SceneObject.MachiningPath: return qsTr("Machining path")
-      case Backend.SceneObject.Sphere: return qsTr("Calibration sphere")
       case Backend.SceneObject.Workpiece: return qsTr("STEP workpiece")
-      case Backend.SceneObject.EndGauge: return qsTr("End gauge")
       case Backend.SceneObject.CalibrationPath: return qsTr("Calibration path")
       default: return ""
     }
   }
 
-  // Selectable one-line value, clipped instead of wrapped.
+  // Selectable plain text, single-line by default.
   component ValueText: TextEdit {
     Layout.fillWidth: true
     Layout.minimumWidth: 0
@@ -95,6 +96,11 @@ QxPropertiesPanel {
 
     ValueText {
       id: valueLabel
+      Layout.minimumHeight: root.fixture ? Metrics.sz16 : 0
+      font: root.fixture && labelMetrics.advanceWidth(valueLabel.text)
+            > propertiesScroll.availableWidth - root.labelColumnWidth - Metrics.sp8
+            ? Fonts.caption : Fonts.body
+      wrapMode: root.fixture ? TextEdit.WordWrap : TextEdit.NoWrap
     }
   }
 
@@ -158,9 +164,10 @@ QxPropertiesPanel {
           Label {
             Layout.fillWidth: true
             text: calibrationRow.modelData.label
+            textFormat: Text.RichText
             color: Colors.foreground.medium
             font: Fonts.body
-            elide: Text.ElideRight
+            wrapMode: Text.Wrap
           }
 
           ValueText {
@@ -241,7 +248,7 @@ QxPropertiesPanel {
         labelWidth: root.labelColumnWidth
         fixedLabelWidth: true
         labelText: qsTr("Type")
-        visible: root.selectedObject !== null
+        visible: root.selectedObject !== null && !root.fixture
 
         Label {
           Layout.fillWidth: true
@@ -276,7 +283,7 @@ QxPropertiesPanel {
 
       QxHField {
         Layout.fillWidth: true
-        visible: root.selectedObject !== null && root.selectedObject.sourceUrl.toString().length > 0
+        visible: root.selectedObject !== null && !root.fixture && root.selectedObject.sourceUrl.toString().length > 0
         labelWidth: root.labelColumnWidth
         fixedLabelWidth: true
         labelText: qsTr("Source")
@@ -318,13 +325,15 @@ QxPropertiesPanel {
 
       QxHField {
         Layout.fillWidth: true
-        visible: root.diagnosticControlsVisible || (root.selectedObject !== null && root.selectedObject.jogFitActive)
+        visible: root.diagnosticControlsVisible || root.fixture
         labelWidth: root.labelColumnWidth
         fixedLabelWidth: true
         labelText: qsTr("Show Points")
 
         QxCheckBox {
           objectName: "showPointsCheckBox"
+          enabled: !root.fixture || root.selectedObject.fixturePointCount > 0
+          opacity: enabled ? 1 : Colors.overlays.disabled
           checked: root.showPoints
           Accessible.name: qsTr("Show Points")
           onClicked: root.pointsToggled(checked)
@@ -384,11 +393,11 @@ QxPropertiesPanel {
             font: Fonts.body
           }
 
-          // Group headings may be wider than the label column; their check box follows the text.
           QxHField {
             Layout.fillWidth: true
             visible: geometryRow.toggle.length > 0
             labelWidth: root.labelColumnWidth
+            fixedLabelWidth: true
             labelText: geometryRow.modelData.label ?? ""
 
             QxCheckBox {
@@ -405,8 +414,15 @@ QxPropertiesPanel {
             Item { Layout.fillWidth: true }
           }
 
+          ValueText {
+            visible: geometryRow.modelData.message !== undefined
+            text: geometryRow.modelData.message ?? ""
+            color: Colors.maxColor
+            wrapMode: TextEdit.Wrap
+          }
+
           PropertyValue {
-            visible: !geometryRow.separator && !geometryRow.modelData.heading && geometryRow.toggle.length === 0
+            visible: geometryRow.modelData.value !== undefined
             labelText: geometryRow.modelData.label ?? ""
             valueText: geometryRow.modelData.value ?? ""
           }

@@ -308,8 +308,11 @@ std::variant<ProbeSphereScanFit, QString> fitProbeSphereScan(const ProbeTouchPla
   if (!check.model) return check.error;
   ProbeSphereScanFit fit;
   fit.centre = check.model->sphere;
-  for (const auto& touch : touches) fit.residuals.append(residual(*check.model, touch));
-  fit.quantile95 = quantile95(touches, *check.model);
+  for (const auto& touch : touches) {
+    const double error = residual(*check.model, touch);
+    if (!std::isfinite(error)) return QStringLiteral("Non-finite sphere Scan residual.");
+    fit.residuals.append(error);
+  }
   return fit;
 }
 

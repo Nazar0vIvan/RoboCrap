@@ -12,7 +12,7 @@ configuration in `controller/rsi_config/` and the shared KRL helpers in `control
 - `REMOUNT_SHARE.src`, `READ_POS.src` and `READ_FRAME.src`: the helpers of
   `RSI_Chamfer`.
 
-PC side: Combined Generate and Sampling require current scan-qualified Precise placements of both SPH25 and EG22, the measuring TCP and the selected Search Feed. Neither Rough placement nor a calibration-derived sphere centre alone qualifies. There is no separate requirement for an applied calibration record. Sampling uses the generated combined path.
+PC side: Combined Generate and Sampling require current scan-qualified Precise placements of both SPH25 and EG22, the measuring TCP and the selected Search Feed. Neither Rough placement nor a calibration-derived sphere centre alone qualifies. There is no separate requirement for an applied calibration record. Sampling binds the generated combined path, measuring setup, SPH25 instance and accepted placement, and EG22 owner, session-local placement revision, transform matrix and current CAD. A replacement at the same pose is not the sampled mounting.
 The worker runs `sampleProbeCalibrationRsi` on the submitted motion. With RSI connected, the PC writes
 `C:/RoboCrapJobs/shared_data.txt`, installs the numbered profiles without permission, checks the matching
 operation/job acknowledgement, current fixture and tool inputs and live file digest, then publishes the sampled archive and arms the record. This local confirmation is not a KRL read or motion permission.
@@ -165,11 +165,11 @@ no pending command, step IDLE, APPL_RUN off and state neither Running nor Interr
 Outside AUT EXT, PRO_ACT must also be off. Release clears the job; startup does not reconstruct the interrupted attempt. Repeat Start requires fresh Sampling.
 
 `touches.csv` keeps the first reported joint angles per detected touch, including on failure.
-A computed fit supplies `residual_sets.csv`. Only a matching successful archive write opens review.
-Reassign commits the fitted probe and sphere values together, retaining the unchanged sphere's Scan evidence.
-A successful session also stores the fitted values
-in `session.json`. `python -I python/calibration/calibration_fit.py records/<folder>` repeats
-the fit from the plan and touch angles. See the [record format](../code_context/RECORDS_FORMAT.md).
+A computed fit supplies `residual_sets.csv`. A successful session stores the result, including verification and both fitted contact distances, in `session.json`. Review requires a successful archive write matching kind, sampled job ID and execution UUID. Retry uses the same acquisition.
+
+Reassign rechecks the sampled measuring setup and both Precise fixtures, including EG22 mounting and CAD. Commit the reviewed flange ball centre, calibration-time sphere centre, G1/G2 effective radii, length reference and statistics together with the actual execution folder basename. Preserve measuring ABC. Move SPH25 without changing its prior Scan qualification or measured points. Do not refit or use rounded archive values. Cancel or failed commit leaves the accepted calibration unchanged.
+
+`python -I python/calibration/calibration_fit.py records/<folder>` is the independent analysis entry point for the plan and touch angles. See the [record format](../code_context/RECORDS_FORMAT.md).
 
 ## Controller evidence and outstanding cases
 

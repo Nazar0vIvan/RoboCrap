@@ -13,6 +13,7 @@
 #include <QStringList>
 #include <optional>
 #include <utility>
+#include <variant>
 
 namespace RoboCrap3D { struct DrawingEdge; }
 
@@ -114,20 +115,23 @@ struct SceneEdge
   std::array<quint32, 2> sources{};
 };
 
-// The active SPH25 centre and the original JOG observations.
+// Accepted SPH25 geometry and the active measured ball centres in BASE.
 struct SceneSphere
 {
   inline static const QString PlacementKey = QStringLiteral("fixture:sphere");
   V3d center = V3d::Zero(); // BASE, mm.
   double radius = 0.0; // mm, nominal: half the sphere file's diameter.
   double ballCenterRadius = 0.0; // mm, sphere through the ball centers.
-  double compensatedRadius = 0.0; // mm, ballCenterRadius minus the ruby ball radius.
+  double compensatedRadius = 0.0; // mm, JOG radius after ruby compensation or nominal Scan radius.
   double rms = 0.0; // mm, fit residual.
-  QList<V3d> roughPoints; // Ball centers reported by the controller at the jogged touches.
+  QList<V3d> points;
+  double ballCenterRadiusG2 = 0.0; // Second shell only for an active Scan fit.
   double strutRadius = 0.0; // mm, vertical strut under the sphere.
   double strutRecess = 0.0; // mm, strut top above the lowest sphere point.
-  enum Placement { JogFit, CalibrationOnly, ScanQualified } placement = JogFit;
+  enum Source { JogFit, Scan, Calibration } source = JogFit;
+  QString scanFolder; // Qualification is independent of the current centre source.
 
+  bool hasFit() const { return source == JogFit || (source == Scan && !points.isEmpty()); }
   ProbeTouchPlanParameters touchParameters(double ballRadius) const
   { return {center, radius, ballRadius, strutRadius, strutRecess}; }
 };
@@ -135,13 +139,12 @@ struct SceneSphere
 struct SceneWorkpiece : ProbeGaugeMount
 {
   QJsonObject placementRecord; // The accepted placement, independent of the Planar definition.
-  RoboCrap3D::StepImport imported;
+  std::variant<QList<V3d>, RoboCrap3D::StepImport> data; // EG22 points or the external solid.
+  const RoboCrap3D::StepImport& step() const { return std::get<RoboCrap3D::StepImport>(data); }
   QString sectionName() const { return external() ? QStringLiteral("workpiece") : QStringLiteral("endGauge"); }
-  QString modelName() const { return external() ? roughInput().value("observations").toObject().value("model").toString() : QStringLiteral("EG22"); }
-  QJsonObject roughInput() const { return placementRecord.value("roughInput").toObject(); }
   QString modelPath;
-  bool refined = false;
-  QJsonObject nextPlacementRecord(const QJsonObject& observations, const QString& roughFile, bool precise) const;
+  bool precise() const { return placementRecord.contains("scanEvidence"); }
+  QJsonObject nextPlacementRecord(const QString& folder = {}) const;
   static QString endGaugeCadPath();
 };
 

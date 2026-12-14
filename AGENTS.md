@@ -4,8 +4,9 @@
 
 - Mandatory C++ style defines rejection conditions; optimization, brevity and architecture never
   waive them. Preserve required behavior/compatibility and explicitly resolve any conflict.
-- Before each logical code change, and after context loss, re-read Mandatory C++ style and
-  Mandatory code reduction. Inspect the operation/callers. Choose in order: reuse, simplify,
+- For C++ work, read Mandatory C++ style and Mandatory code reduction at session start and
+  again only if those instructions change or their context is lost. Apply them to every logical
+  code change. Inspect the operation/callers. Choose in order: reuse, simplify,
   extract repetition, add necessary state ownership. Before a new helper/class/field, record its
   requirement and why reuse fails in at most three sentences in the ExecPlan or simple-task commentary.
 - After implementation, separately review changed declarations, bodies and callers: signatures,

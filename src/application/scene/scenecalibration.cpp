@@ -11,12 +11,10 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QStringList>
-#include <QUuid>
 
 #include <chrono>
 #include <cmath>
 #include <exception>
-#include <limits>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -26,20 +24,6 @@ using RoboCrap3D::encodeSettingsPath;
 using RoboCrap3D::resolveSettingsPath;
 
 namespace {
-
-struct SphereFileResult
-{
-  std::optional<SceneSphere> sphere;
-  QString error;
-};
-
-// A nonnegative integer.
-std::optional<int> countValue(const QJsonObject& object, const QString& key)
-{
-  const double value = object.value(key).toDouble(-1.0);
-  if (value < 0.0 || value > std::numeric_limits<int>::max() || value != std::floor(value)) return std::nullopt;
-  return static_cast<int>(value);
-}
 
 QString fourDecimals(const QJsonValue& number)
 {
@@ -58,100 +42,21 @@ QVariantMap resultRow(const QString& label, const QString& value)
   return {{QStringLiteral("label"), label}, {QStringLiteral("value"), value}};
 }
 
-int setsOutsideBound(const ProbeCalibrationFit& fit)
+std::pair<std::optional<SceneSphere>, QString> sphereGeometry(const QJsonObject& placement)
 {
-  int count = 0;
-  for (const ProbeResidualSet& set : fit.residualSets)
-    if (std::abs(set.mean) > set.bound) ++count;
-  return count;
-}
-
-bool validCalibration(const QJsonObject& applied)
-{
-  const auto id = applied.value("source").toString();
-  const double radius = applied.value("referenceSphereRadiusMm").toDouble();
-  if (id.trimmed().isEmpty() || id == "manual" || !vectorValue(applied.value("sphereCentreB"))
-      || std::holds_alternative<QString>(scanCompensation(applied, radius, 1))) return false;
-  if (!applied.contains("statistics")) return true;
-  const auto stats = applied.value("statistics").toObject();
-  const auto outside = countValue(stats, "setsOutsideBound");
-  const auto sets = countValue(stats, "setCount");
-  return outside && sets && *outside <= *sets && countValue(stats, "calibrationTouches")
-      && countValue(stats, "verificationTouches") && vectorValue(stats.value("verificationSphereCentreB"))
-      && positiveNumber(stats, "quantile95") && positiveNumber(stats, "repeatability")
-      && positiveNumber(stats, "smallestSingularValue");
-}
-
-// Parse either the original E6POS objects or version 2 BASE triples, also used for replay.
-SphereFileResult fitSphereObservations(const QJsonObject& root)
-{
-  const int version = root.value("version").toInt();
-  const double ballRadius = version == 1 ? 1.5 : root.value("ballRadiusMm").toDouble();
-  if (root.value("source") != "measured" || (version != 1 && (version != 2 || root.value("model") != "SPH25" || !positiveFinite(ballRadius))))
-    return {{}, SceneCalibration::tr("Expected SPH25 version 2, a measured source, and a positive ball radius.")};
-  const auto diameter = positiveNumber(root, QStringLiteral("sphereDiameter"));
-  const auto strutDiameter = positiveNumber(root, QStringLiteral("strutDiameter"));
-  const auto strutRecess = positiveNumber(root, QStringLiteral("strutRecess"));
-  if (!diameter || !strutDiameter || !strutRecess)
-    return {{}, SceneCalibration::tr("sphereDiameter, strutDiameter and strutRecess must be finite positive numbers.")};
-  if (*strutRecess >= *diameter)
-    return {{}, SceneCalibration::tr("strutRecess must be smaller than sphereDiameter.")};
-  QList<V3d> points;
-  const auto entries = root.value("roughPoints").toArray();
-  for (const auto& entry : entries) {
-    const auto point = version == 1 ? roughPoint(entry) : vectorValue(entry);
-    if (!point) return {{}, SceneCalibration::tr("Each sphere observation needs three finite BASE coordinates in mm.")};
-    points.append(*point);
-  }
-  if (points.size() < 4) return {{}, SceneCalibration::tr("At least four sphere observations are required.")};
-  const auto fit = fitSphere(points);
-  if (!fit)
-    return {{}, SceneCalibration::tr("roughPoints do not determine a sphere (coplanar or degenerate).")};
-  const double compensatedRadius = fit->radius - ballRadius;
-  if (!(compensatedRadius > 0.0))
-    return {{}, SceneCalibration::tr("the ball-center radius %1 mm does not exceed the ruby ball radius %2 mm.")
-                    .arg(fit->radius, 0, 'f', 4).arg(ballRadius, 0, 'f', 4)};
-  return {SceneSphere{fit->center, *diameter / 2.0, fit->radius, compensatedRadius, fit->rms, std::move(points),
-                      *strutDiameter / 2.0, *strutRecess}, {}};
+  const auto radius = positiveNumber(placement, "radiusMm");
+  const auto strut = positiveNumber(placement, "strutRadiusMm");
+  const auto recess = positiveNumber(placement, "strutRecessMm");
+  if (!radius || !strut || !recess || *recess >= 2.0 * *radius)
+    return {std::nullopt, SceneCalibration::tr("Invalid sphere or strut dimensions.")};
+  SceneSphere value;
+  value.radius = *radius;
+  value.strutRadius = *strut;
+  value.strutRecess = *recess;
+  return {std::move(value), QString{}};
 }
 
 } // namespace
-
-QString SceneCalibration::stateError(const QJsonObject& state)
-{
-  const auto measuring = state.value("measuring").toObject();
-  const auto applied = measuring.value("appliedCalibration");
-  const auto angles = measuring.value("orientationAbcDeg");
-  if (!vectorValue(measuring.value("ballCentreF")) || (!angles.isNull() && !vectorValue(angles))) return tr("Invalid measuring TCP.");
-  if (!applied.isNull() && !validCalibration(applied.toObject()))
-    return tr("Invalid measuring.appliedCalibration or its statistics.");
-  const auto sphere = state.value("sphere").toObject();
-  if (sphere.value("id") != SceneSphere::PlacementKey) return tr("Invalid sphere identity.");
-  const bool placed = sphere.contains("roughInput");
-  const auto input = sphere.value(placed ? "roughInput" : "firstUse");
-  if (placed == sphere.contains("firstUse") || (!placed && (sphere.contains("centre") || sphere.contains("scanEvidence"))))
-    return tr("Conflicting sphere placement and first-use inputs.");
-  if (!placed && input.isNull()) return {};
-  if (input.toObject().value("file").toString().trimmed().isEmpty()) return tr("Missing sphere observation reference.");
-  const auto fit = fitSphereObservations(input.toObject().value("observations").toObject());
-  if (!fit.error.isEmpty() || !placed) return fit.error;
-  const auto centre = sphere.value("centre").toObject();
-  const auto source = centre.value("source");
-  const auto evidence = sphere.value("scanEvidence");
-  if (!evidence.isNull()) {
-    const auto scan = evidence.toObject();
-    const auto id = scan.value("job_id").toString();
-    if (!id.startsWith("scan_") || QUuid(id.mid(5)).isNull() || scan.value("session_folder").toString().trimmed().isEmpty())
-      return tr("Invalid sphere scan evidence.");
-  }
-  if (source == "roughFit" && evidence.isNull() && !centre.contains("centerB") && !centre.contains("calibrationId")) return {};
-  if (source == "calibration" && centre.value("calibrationId") == applied.toObject().value("source")
-      && centre.value("centerB") != applied.toObject().value("sphereCentreB"))
-    return tr("Sphere centre disagrees with its applied calibration.");
-  if (vectorValue(centre.value("centerB")) && ((source == "scan" && evidence.isObject())
-      || (source == "calibration" && !centre.value("calibrationId").toString().trimmed().isEmpty()))) return {};
-  return tr("Invalid sphere centre or centre source.");
-}
 
 SceneCalibration::SceneCalibration(WorkspaceController* workspace, SceneEndEffectors* effectors, ScenePlayback* playback)
   : m_scene(workspace->scene()), m_effectors(effectors), m_playback(playback), m_workspace(workspace),
@@ -202,10 +107,10 @@ const SceneSphere* SceneCalibration::sphere() const
   return object ? object->sphere() : nullptr;
 }
 
-QString SceneCalibration::spherePlacementError(const QJsonObject& placement, std::optional<quint32> target) const
+QString SceneCalibration::spherePlacementError(const QJsonObject& placement, quint32 target) const
 {
   if (!m_sphereError.isEmpty()) return m_sphereError;
-  if (!sphere() || (target && m_sphereId != *target) || spherePlacement() != placement)
+  if (!sphere() || m_sphereId != target || spherePlacement() != placement)
     return tr("The accepted SPH25 placement changed. Generate again.");
   return {};
 }
@@ -218,20 +123,14 @@ QString SceneCalibration::sampledToolError(const ProbeSamplingSource& source) co
   return {};
 }
 
-QString SceneCalibration::applyScanObservations(quint32 target, const QJsonObject& document)
+QString SceneCalibration::combinedSourceError(const ProbeSamplingSource& sampled) const
 {
-  if (!document.contains("sphere_centre_b_mm")) return m_placement.commit(target, document);
-  auto placement = document.value("inputs").toObject().value("sphere_placement").toObject();
-  const auto centre = vectorValue(document.value("sphere_centre_b_mm"));
-  const QJsonObject scan{{"job_id", document.value("job_id")}, {"session_folder", document.value("session_folder")}};
-  if (!centre || scan.value("job_id").toString().isEmpty() || scan.value("session_folder").toString().isEmpty())
-    return tr("Sphere Reassign requires an archived fitted centre.");
-  if (const auto error = spherePlacementError(placement, target); !error.isEmpty()) return error;
-  placement.insert("centre", QJsonObject{{"source", "scan"}, {"centerB", vectorArray(*centre)}});
-  placement.insert("scanEvidence", scan);
-  SceneSphere candidate = *sphere();
-  candidate.center = *centre;
-  return acceptSpherePlacement(candidate, placement);
+  if (const auto error = sampledToolError(sampled); !error.isEmpty()) return error;
+  const auto id = quint32(sampled.inputs.value("target_scene_id").toInteger());
+  if (const auto error = spherePlacementError(sampled.inputs.value("sphere_placement").toObject(), id); !error.isEmpty())
+    return error;
+  if (const auto status = measuredFixtureStatus(); !status.text.isEmpty()) return status.text;
+  return gaugeUseError(sampled.motion->plan().gauge);
 }
 
 StatusMessage SceneCalibration::gaugeStatus() const
@@ -293,20 +192,64 @@ void SceneCalibration::onPlacementCadLoaded(const QString& path)
   emit availabilityChanged();
 }
 
-void SceneCalibration::restorePlacement()
+QString SceneCalibration::restorePlacement()
 {
-  m_placement.restoreExternal();
-  const auto gaugeError = m_placement.reload();
   const auto placement = spherePlacement();
-  if (placement.contains("roughInput")) {
-    auto fit = fitSphereObservations(placement.value("roughInput").toObject().value("observations").toObject());
-    m_sphereError = fit.error;
-    if (fit.sphere) {
-      if (auto centre = vectorValue(placement.value("centre").toObject().value("centerB"))) fit.sphere->center = *centre;
-      m_sphereError = acceptSpherePlacement(*fit.sphere, placement);
-    }
+  if (!placement.isEmpty()) {
+    auto [input, error] = sphereGeometry(placement);
+    if (!input) return error;
+    if (placement.contains("centre")) {
+      auto& value = *input;
+      const auto centre = placement.value("centre").toObject();
+      const auto source = centre.value("source");
+      const auto center = vectorValue(centre.value("centerB"));
+      const bool scanned = placement.contains("scanEvidence");
+      if (!center || (source != "roughFit" && source != "scan" && source != "calibration")
+          || (source == "roughFit" && scanned) || (source == "scan" && !scanned))
+        return tr("Invalid sphere.centre coordinates, source or Scan qualification.");
+      value.center = *center;
+      const auto measurements = placement.value(scanned ? "scanEvidence" : "roughInput").toObject();
+      if (scanned) {
+        value.scanFolder = measurements.value("session_folder").toString();
+        if (value.scanFolder.trimmed().isEmpty())
+          return tr("Missing sphere.scanEvidence.session_folder.");
+      }
+      const auto entries = measurements.value(scanned ? "observations" : "points");
+      if (!scanned || !entries.isNull()) {
+        auto points = pointList(entries);
+        if (!points) return scanned ? tr("Invalid sphere.scanEvidence.observations.")
+                                    : tr("sphere.roughInput.points requires finite BASE XYZ triples.");
+        value.points = std::move(*points);
+      }
+      const bool jog = source == "roughFit";
+      value.source = jog ? SceneSphere::JogFit : source == "scan" ? SceneSphere::Scan : SceneSphere::Calibration;
+      if (value.hasFit()) {
+        const auto radii = centre.value("ballCenterRadiiMm").toArray();
+        value.rms = centre.value("fitRmsMm").toDouble(-1);
+        if (radii.size() != (jog ? 1 : 2) || !positiveFinite(radii.at(0).toDouble())
+            || (!jog && !positiveFinite(radii.at(1).toDouble())) || value.rms < 0 || !std::isfinite(value.rms))
+          return tr("Invalid sphere.centre.ballCenterRadiiMm or fitRmsMm.");
+        value.ballCenterRadius = radii.at(0).toDouble();
+        if (jog) {
+          const auto ball = positiveNumber(measurements, "ballRadiusMm");
+          if (!ball) return tr("sphere.roughInput requires a positive ballRadiusMm.");
+          value.compensatedRadius = value.ballCenterRadius - *ball;
+          if (!positiveFinite(value.compensatedRadius)) return tr("Invalid compensated Rough sphere radius.");
+        } else {
+          value.ballCenterRadiusG2 = radii.at(1).toDouble();
+          value.compensatedRadius = value.radius;
+        }
+      } else if (centre.contains("ballCenterRadiiMm") || centre.contains("fitRmsMm"))
+        return tr("Unexpected fit for the accepted sphere centre.");
+
+      error = m_scene->stagePlacement(0, std::move(value), false);
+      if (!error.isEmpty()) return error;
+      m_sphereId = m_scene->acceptStagedPlacement(SceneSphere::PlacementKey)->objectId();
+    } else if (placement.contains("scanEvidence")) return tr("Unplaced sphere cannot have Scan evidence.");
   }
-  setError(gaugeError.isEmpty() ? m_sphereError : gaugeError);
+  if (const auto error = m_placement.restoreOwners(); !error.isEmpty()) return error;
+  m_placement.reload();
+  return {};
 }
 
 QVariantMap SceneCalibration::previewSphereFile(const QUrl& url)
@@ -316,26 +259,47 @@ QVariantMap SceneCalibration::previewSphereFile(const QUrl& url)
   const auto restoreError = m_scene->restorePlacementDrawing(SceneSphere::PlacementKey);
   if (!restoreError.isEmpty()) return {{"error", restoreError}};
   if (!m_workspace->calibrationActive()) return {{"error", tr("Select Calibration to locate SPH25.")}};
-  const auto accepted = spherePlacement();
-  auto input = accepted.value(accepted.contains("roughInput") ? "roughInput" : "firstUse").toObject();
-  QString file = resolveSettingsPath(input.value("file").toString());
+  m_spherePredecessor = spherePlacement();
+  auto placement = m_spherePredecessor;
+  auto rough = placement.value("roughInput").toObject();
+  const auto file = resolveSettingsPath(url.isEmpty() ? rough.value("file").toString() : url.toLocalFile());
   if (!url.isEmpty()) {
-    file = resolveSettingsPath(url.toLocalFile());
-    const auto [observations, error] = readObjectFile(file);
+    const auto [input, error] = readObjectFile(file);
     if (!error.isEmpty()) return {{"file", file}, {"error", error}};
-    input = {{"file", encodeSettingsPath(file)}, {"observations", observations}};
+    if (input.value("version") != 2 || input.value("source") != "measured" || input.value("model") != "SPH25"
+        || (input.contains("workpieceId") && input.value("workpieceId") != SceneSphere::PlacementKey))
+      return {{"file", file}, {"error", tr("Expected measured version 2 SPH25 observations.")}};
+    rough = {{"file", encodeSettingsPath(file)}, {"points", input.value("roughPoints")},
+             {"ballRadiusMm", input.value("ballRadiusMm")}};
+    placement = {{"radiusMm", input.value("sphereDiameter").toDouble() / 2.0},
+                 {"strutRadiusMm", input.value("strutDiameter").toDouble() / 2.0},
+                 {"strutRecessMm", input.value("strutRecess")}, {"roughInput", rough}};
   }
-  const QJsonObject placement{{"id", SceneSphere::PlacementKey}, {"roughInput", input},
-                              {"centre", QJsonObject{{"source", "roughFit"}}}, {"scanEvidence", QJsonValue::Null}};
-  const auto observations = input.value("observations").toObject();
-  const auto fit = fitSphereObservations(observations);
-  if (!fit.sphere) return {{"file", file}, {"error", fit.error}};
-  const auto& candidate = *fit.sphere;
-  const auto error = m_scene->stagePlacement(m_sphereId, candidate, true);
+  if (placement.isEmpty()) return {};
+  auto [candidate, error] = sphereGeometry(placement);
+  if (!candidate) return {{"file", file}, {"error", error}};
+  const auto ball = positiveNumber(rough, "ballRadiusMm");
+  if (rough.value("file").toString().trimmed().isEmpty() || !ball)
+    return {{"file", file}, {"error", tr("sphere.roughInput requires a file and a positive ballRadiusMm.")}};
+  auto points = pointList(rough.value("points"));
+  if (!points) return {{"file", file}, {"error", tr("sphere.roughInput.points requires finite BASE XYZ triples.")}};
+  const auto fit = fitSphere(*points);
+  if (!fit) return {{"file", file}, {"error", tr("At least four noncoplanar sphere observations are required.")}};
+  if (fit->radius <= *ball)
+    return {{"file", file}, {"error", tr("The fitted radius must exceed the ruby ball radius.")}};
+  candidate->points = std::move(*points);
+  candidate->center = fit->center;
+  candidate->ballCenterRadius = fit->radius;
+  candidate->compensatedRadius = fit->radius - *ball;
+  candidate->rms = fit->rms;
+  error = m_scene->stagePlacement(m_sphereId, *candidate, true);
   if (!error.isEmpty()) return {{"file", file}, {"error", error}};
-  m_sphereDraft = placement;
-  return {{"file", file}, {"count", candidate.roughPoints.size()}, {"rms", candidate.rms},
-          {"diameter", 2.0 * candidate.radius}, {"ballRadius", observations.value("ballRadiusMm").toDouble(1.5)}};
+  placement.remove("scanEvidence");
+  placement.insert("centre", QJsonObject{{"source", "roughFit"}, {"centerB", vectorArray(fit->center)},
+                                         {"ballCenterRadiiMm", QJsonArray{fit->radius}}, {"fitRmsMm", fit->rms}});
+  m_sphereDraft = std::move(placement);
+  return {{"file", file}, {"count", candidate->points.size()}, {"rms", fit->rms},
+          {"diameter", 2.0 * candidate->radius}, {"ballRadius", *ball}};
 }
 
 QString SceneCalibration::applySpherePlacement()
@@ -343,24 +307,21 @@ QString SceneCalibration::applySpherePlacement()
   if (m_scene->ownsInput(m_sphereId)) return tr("The current robot attempt owns SPH25.");
   const auto* staged = m_scene->stagedPlacement(SceneSphere::PlacementKey);
   if (!m_workspace->calibrationActive() || !staged || m_sphereDraft.isEmpty()) return tr("Select a valid rough measurements file.");
+  if (m_spherePredecessor != spherePlacement()) return tr("The sphere placement changed. Reopen Locate.");
   return acceptSpherePlacement(*staged->sphere(), m_sphereDraft);
 }
 
 void SceneCalibration::cancelSpherePlacement()
 {
   m_sphereDraft = {};
-  if (const auto error = m_scene->restorePlacementDrawing(SceneSphere::PlacementKey); !error.isEmpty()) {
-    m_sphereError = error;
-    setError(error);
-  }
+  m_spherePredecessor = {};
+  m_sphereError = m_scene->restorePlacementDrawing(SceneSphere::PlacementKey);
+  if (!m_sphereError.isEmpty()) setError(m_sphereError);
 }
 
 QString SceneCalibration::acceptSpherePlacement(SceneSphere candidate, const QJsonObject& placement,
                                                QJsonObject measuringChanges)
 {
-  candidate.placement = placement.value("scanEvidence").isObject() ? SceneSphere::ScanQualified
-      : placement.value("centre").toObject().value("source") == "calibration" ? SceneSphere::CalibrationOnly
-      : SceneSphere::JogFit;
   const bool placementChanged = placement != spherePlacement();
   const auto* previous = sphere();
   const bool moved = !previous || previous->center != candidate.center || previous->radius != candidate.radius
@@ -386,15 +347,16 @@ QString SceneCalibration::acceptSpherePlacement(SceneSphere candidate, const QJs
   auto* accepted = m_scene->acceptStagedPlacement(SceneSphere::PlacementKey);
   m_sphereId = accepted->objectId();
   m_sphereDraft = {};
+  m_spherePredecessor = {};
   m_sphereError.clear();
   if (!measuringChanges.isEmpty() && previousMeasuring.value("ballCentreF") != measuringChanges.value("ballCentreF")) {
-    m_effectors->loadMeasuringTcp(); // The TCP notification invalidates all probe motion.
+    m_effectors->acceptBallCentre(measuringChanges.value("ballCentreF").toArray()); // The TCP notification invalidates all probe motion.
   } else {
     if (!measuringChanges.isEmpty()) emit lastCalibrationChanged();
     if (moved) invalidateProbeMotions();
-    else if (placementChanged) {
-      m_scene->removeObjects(m_scene->refinePathIds(m_sphereId));
-      invalidatePath();
+    else {
+      if (placementChanged) m_scene->removeObjects(m_scene->refinePathIds(m_sphereId));
+      if (placementChanged || !measuringChanges.isEmpty()) invalidatePath();
     }
   }
   setError({});
@@ -460,10 +422,10 @@ StatusMessage SceneCalibration::availabilityStatus() const
 StatusMessage SceneCalibration::measuredFixtureStatus() const
 {
   if (!m_sphereError.isEmpty()) return {m_sphereError, Status::Error};
-  if (!sphere() || !spherePlacement().value("scanEvidence").isObject())
+  if (!sphere() || sphere()->scanFolder.isEmpty())
     return {tr("Combined Calibration requires a Precise SPH25 placement from Sphere Scan."), Status::Guidance};
   const auto* gauge = m_placement.mount(m_placement.objectId());
-  if (!gauge || !gauge->refined)
+  if (!gauge || !gauge->precise())
     return {tr("Combined Calibration requires a Precise EG22 placement from Planar Scan."), Status::Guidance};
   return {};
 }
@@ -571,7 +533,7 @@ void SceneCalibration::onObjectAdded(SceneObject* object)
 
 void SceneCalibration::setError(const QString& error)
 {
-  if (m_error == error) return;
+  if (error.isEmpty() && m_error.isEmpty()) return;
   m_error = error;
   emit errorChanged();
 }
@@ -587,33 +549,26 @@ void SceneCalibration::onMeasuringTcpChanged()
 // Four decimals like the Properties panel.
 QVariantList SceneCalibration::calibrationRows(const QJsonObject& measuring)
 {
-  const auto applied = measuring.value("appliedCalibration").toObject();
+  const auto calibration = measuring.value("appliedCalibration");
+  if (calibration.isNull()) return {};
+  const auto applied = calibration.toObject();
+  const auto source = applied.value("source").toString();
+  const QString date = source.left(10) + ' ' + source.mid(11, 8).replace('-', ':');
+  const auto gauge = applied.value("gauge").toObject();
   const auto stats = applied.value("statistics").toObject();
-  if (stats.isEmpty()) return {};
-  QVariantList rows{
+  const auto length = QString::number(gauge.value("referenceLengthMm").toDouble(), 'g', 15);
+  const auto outside = tr("%1 of %2").arg(stats.value("setsOutsideBound").toInt()).arg(stats.value("setCount").toInt());
+  return {
+    resultRow(tr("Date"), date),
     resultRow(tr("Ball centre in {F}, mm"), vectorText(measuring.value("ballCentreF"))),
     resultRow(tr("Sphere centre in {B}, mm"), vectorText(applied.value("sphereCentreB"))),
-    resultRow(tr("Contact distance, stylus down, mm"), fourDecimals(applied.value("contactVertical"))),
-    resultRow(tr("Contact distance, stylus horizontal, mm"), fourDecimals(applied.value("contactHorizontal")))};
-  QString touchLabel = tr("Touches (calibration / verification)");
-  QString touches = QStringLiteral("%1 / %2").arg(stats.value("calibrationTouches").toInt())
-                                            .arg(stats.value("verificationTouches").toInt());
-  if (const auto gauge = applied.value("gauge").toObject(); !gauge.isEmpty()) {
-    rows.append(resultRow(tr("Effective radius G1, mm"), fourDecimals(gauge.value("radiusG1Mm"))));
-    rows.append(resultRow(tr("Effective radius G2, mm"), fourDecimals(gauge.value("radiusG2Mm"))));
-    const auto length = QString::number(gauge.value("referenceLengthMm").toDouble(), 'g', 15);
-    rows.append(resultRow(tr("Gauge reference"), tr("EG22, %1 mm %2").arg(length, gauge.value("reference").toString())));
-    touchLabel = tr("Touches (calibration / verification / gauge)");
-    touches += QStringLiteral(" / %1").arg(gauge.value("touches").toInteger());
-  }
-  rows.append(resultRow(tr("Quantile χ95, mm"), fourDecimals(stats.value("quantile95"))));
-  rows.append(resultRow(tr("Repeatability s_rep, mm"), fourDecimals(stats.value("repeatability"))));
-  rows.append(resultRow(tr("Sphere centre from verification, mm"), vectorText(stats.value("verificationSphereCentreB"))));
-  rows.append(resultRow(tr("Smallest singular value"), fourDecimals(stats.value("smallestSingularValue"))));
-  rows.append(resultRow(touchLabel, touches));
-  const auto outside = tr("%1 of %2").arg(stats.value("setsOutsideBound").toInt()).arg(stats.value("setCount").toInt());
-  rows.append(resultRow(tr("Model check: sets outside 3·s_rep/√m"), outside));
-  return rows;
+    resultRow(tr("Effective radius G1, mm"), fourDecimals(gauge.value("radiusG1Mm"))),
+    resultRow(tr("Effective radius G2, mm"), fourDecimals(gauge.value("radiusG2Mm"))),
+    resultRow(tr("End Gauge reference"), tr("EG22, %1 mm %2").arg(length, gauge.value("reference").toString())),
+    resultRow(tr("Quantile χ95, mm"), fourDecimals(stats.value("quantile95"))),
+    resultRow(tr("Repeatability s<sub>rep</sub>, mm"), fourDecimals(stats.value("repeatability"))),
+    resultRow(tr("Model check: sets outside bound"), outside)
+  };
 }
 
 QVariantList SceneCalibration::lastCalibrationRows() const
@@ -635,31 +590,18 @@ void SceneCalibration::discardCalibrationResult()
   emit availabilityChanged();
 }
 
-QString SceneCalibration::recordCalibrationResult(const ProbeCalibrationFit& fit, const RecordWriteResult& archive,
-                                                 const ProbeSamplingSource& source)
+QString SceneCalibration::recordCalibrationResult(QJsonObject changes, const RecordWriteResult& archive,
+                                                  const ProbeSamplingSource& source)
 {
   const auto id = QFileInfo(archive.folder).fileName();
-  const double referenceRadius = source.motion->plan().sphere->sphereRadius;
-  GaugeCalibration gauge{fit.gauge.reference, archive.attempt.jobId};
-  for (const auto& group : fit.gauge.groups) {
-    if (group.group == 1) gauge.radiusG1 = group.gaugeEffectiveRadius;
-    if (group.group == 2) gauge.radiusG2 = group.gaugeEffectiveRadius;
-    gauge.touches += group.faceACount + group.faceBCount;
-  }
-  const QJsonObject stats{{"verificationSphereCentreB", vectorArray(fit.verificationSphereCentre)},
-                          {"quantile95", fit.quantile95}, {"repeatability", fit.repeatability},
-                          {"smallestSingularValue", fit.smallestSingularValue},
-                          {"calibrationTouches", fit.calibrationTouches}, {"verificationTouches", fit.verificationTouches},
-                          {"setsOutsideBound", setsOutsideBound(fit)}, {"setCount", fit.residualSets.size()}};
-  const QJsonObject applied{{"source", id}, {"sphereCentreB", vectorArray(fit.sphereCentre)},
-                            {"contactVertical", fit.contactVertical}, {"contactHorizontal", fit.contactHorizontal},
-                            {"referenceSphereRadiusMm", referenceRadius}, {"gauge", gauge.object()}, {"statistics", stats}};
-  if (fit.gauge.groups.size() != 2 || !fit.ballCentre.allFinite() || !validCalibration(applied)) {
-    setSettingsError(tr("Calibration archived in %1. Result not saved: invalid fit, EG22 radii or archive provenance.").arg(id));
+  if (id.trimmed().isEmpty()) {
+    setSettingsError(tr("Missing calibration execution folder."));
     return m_settingsError;
   }
-  const QJsonObject measuringChanges{{"ballCentreF", vectorArray(fit.ballCentre)}, {"appliedCalibration", applied}};
-  m_review = CalibrationReview{measuringChanges, source};
+  auto applied = changes.value("appliedCalibration").toObject();
+  applied.insert("source", id);
+  changes.insert("appliedCalibration", applied);
+  m_review = CalibrationReview{std::move(changes), source};
   setSettingsError({});
   emit reviewChanged();
   emit availabilityChanged();
@@ -674,19 +616,21 @@ bool SceneCalibration::reassignPrimaryCentres()
     setSettingsError(tr("A saved calibration result and placed sphere are required."));
     return false;
   }
-  const auto& sampled = m_review->source;
+  if (!m_sphereError.isEmpty()) cancelSpherePlacement();
+  if (const auto reason = combinedSourceError(m_review->source); !reason.isEmpty()) {
+    setSettingsError(reason);
+    return false;
+  }
   auto placement = spherePlacement();
-  QString reason = sampledToolError(sampled);
-  if (reason.isEmpty() && placement != sampled.inputs.value("sphere_placement").toObject())
-    reason = tr("The sampled SPH25 placement changed.");
-  if (reason.isEmpty()) reason = gaugeUseError(sampled.motion->plan().gauge);
-  if (!reason.isEmpty()) { setSettingsError(reason); return false; }
   const auto& measuring = m_review->measuringChanges;
   const auto applied = measuring.value("appliedCalibration").toObject();
   const auto centre = applied.value("sphereCentreB");
-  placement.insert("centre", QJsonObject{{"source", "calibration"}, {"calibrationId", applied.value("source")}, {"centerB", centre}});
+  placement.insert("centre", QJsonObject{{"source", "calibration"}, {"centerB", centre}});
   SceneSphere candidate = *current;
-  candidate.center = *vectorValue(centre);
+  candidate.source = SceneSphere::Calibration;
+  const auto xyz = centre.toArray();
+  candidate.center = V3d{xyz.at(0).toDouble(), xyz.at(1).toDouble(), xyz.at(2).toDouble()};
+  candidate.ballCenterRadius = candidate.ballCenterRadiusG2 = candidate.compensatedRadius = candidate.rms = 0.0;
   const auto error = acceptSpherePlacement(candidate, placement, measuring);
   if (!error.isEmpty()) setSettingsError(error);
   else discardCalibrationResult();
