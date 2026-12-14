@@ -131,7 +131,7 @@ struct SceneSphere
   enum Source { JogFit, Scan, Calibration } source = JogFit;
   QString scanFolder; // Qualification is independent of the current centre source.
 
-  bool hasFit() const { return source == JogFit || (source == Scan && !points.isEmpty()); }
+  bool hasFit() const { return source != Calibration; }
   ProbeTouchPlanParameters touchParameters(double ballRadius) const
   { return {center, radius, ballRadius, strutRadius, strutRecess}; }
 };

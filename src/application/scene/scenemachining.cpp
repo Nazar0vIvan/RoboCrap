@@ -152,6 +152,13 @@ QString SceneMachining::edgeName() const
   return tr("%1 · Edge %2").arg(object ? object->name() : m_edge->workpieceId).arg(m_edge->index);
 }
 
+bool SceneMachining::hasGenerationInput() const
+{
+  if (!m_edge) return m_inputId != 0;
+  const auto* mount = m_placement ? m_placement->mount(m_edge->target) : nullptr;
+  return mount && mount->precise();
+}
+
 QString SceneMachining::placementError(quint32 target) const
 {
   const auto* mount = m_placement ? m_placement->mount(target) : nullptr;

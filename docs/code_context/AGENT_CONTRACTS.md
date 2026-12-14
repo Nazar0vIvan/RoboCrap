@@ -296,8 +296,8 @@ producer/consumer; for OCCT adapters or robot presentation also Viewport and CAD
   Transfers on the shell use CIRC, with a PTP reorientation between passes. All Scan routes check table clearance.
   Locate SPH25 previews a drawing without changing path inputs. Apply retains the scene ID. Cancel restores the drawing.
   Apply accepts the preview against its original predecessor. A new Rough placement removes Scan evidence. Sphere Scan Reassign accepts the fitted BASE centre, both fixed distances, pooled RMS and measured points. Keep the Rough inputs for Locate.
-  For every placed owner derive Precise from accepted `scanEvidence`, Rough from its absence. Store only the actual `session_folder` as execution reference. Include flat BASE observations for fixtures only; only historical SPH25 can have null observations.
-  Combined Reassign replaces the centre and removes fit fields, not qualification or prior Scan coordinates. Without Scan evidence a calibration centre remains Rough. Neither Scan nor Locate updates the calibration-time centre.
+  For every placed owner derive Precise from accepted `scanEvidence`, Rough from its absence. Store only the actual `session_folder` as execution reference. Fixture Scan evidence also requires a nonempty flat list of measured BASE triples in acquisition order.
+  SPH25 requires accepted Sphere Scan evidence for both `scan` and `calibration` centres and none for `roughFit`. Combined Reassign replaces the centre and removes fit fields, preserving Precise qualification, the Scan folder and all prior Scan coordinates. Neither Scan nor Locate updates the calibration-time centre.
   Calibration shows the sphere, gauge and combined path; Scan Paths follow their target. Only Scan Paths can be deleted in Calibration. Hidden fixtures still supply clearance.
 - Locate and precise Reassign update the existing physical owner. Workpiece Locate reopens an occupied slot regardless of selection. Keep the UUID across restart and relocation; issue a new UUID on Locate after deletion even for identical STEP bytes. Restore an unavailable STEP as a selectable owner with its measured placement and grid but without native geometry. Store only `cad.modelSha256` as the CAD digest: BREP bytes for EG22, source bytes and native import topology for STEP. Match the request, original scene ID and model digest; independently check current STEP bytes against the import's in-memory file digest. Relocation on unchanged CAD retains the grid; a confirmed model change clears it. Geometry and EG22 use the same planar acquisition and Reassign. Locate reopens the original rough measurements after a precise placement.
 
@@ -621,7 +621,11 @@ registration, module names or resources.
   height below the group titles for the scrollbar only on overflow and width for both playback and sampling captions.
 - Scene group hover and object hover/selection backgrounds span the full inner panel width.
   Reserve the vertical scrollbar gutter inside row contents so names, badges and visibility buttons stay aligned.
-- In Machining, Generate Path admits the bound CAD edge on invocation and reports a rejection in the fixed footer.
+- In Machining, Generate Path uses `App.Machining.hasGenerationInput` for input availability.
+  Rough workpiece edges remain selectable. For a CAD-bound input, keep Generate Path disabled unless
+  the target's current placement is Precise from an accepted Scan. For non-CAD inputs, retain the
+  nonzero input ID check so intersection-derived edges can generate offline.
+  On invocation, retain backend CAD edge admission and report any rejection in the fixed footer.
   The External chamfer editor shows a read-only 45° angle in Properties. Internal chamfer retains its editable angle.
   Keep the selected CAD edge highlighted. Show both travel and ER Y arrows on open, reverse each with its own switch
   and remove both on close. Generate and Cancel stay below the scrolling fields.
@@ -675,8 +679,8 @@ registration, module names or resources.
   Group is hidden and Search feed is the only editable field. Cancel discards the draft. Failure retains the draft and previous path for retry.
   Successful generation closes the editor and selects the replacement if no later selection intervened. An incompatible selection, workspace change or another editor closes the draft.
   Sphere Scan opens that editor for SPH25 and G1 + G2 with only the search feed editable.
-  Fixture Properties: Name, State, Visible, Show Points, Geometry. Use the same active list for Points and markers. Disable Show Points and report Unavailable for missing historical readings. No workpiece Scan point display. EG22 shows nominal length, BASE origin and native axes. SPH25 shows nominal dimensions and one BASE origin.
-  Rough JOG and Scan with readings show stored Fit RMS, radius/diameter pairs and independent Ball-center and Compensated switches. JOG uses one shell and its radius minus the Rough ruby radius. Scan uses one switch for both saved G1/G2 shells and the nominal sphere for compensation. Calibration centres and Scans without readings show only nominal geometry and no fit controls. Preserve fixture visibility and switches across staged replacement.
+  Fixture Properties: Name, State, Visible, Show Points, Geometry. Points counts all active readings; Show Points draws markers from the same list. No workpiece Scan point display. EG22 shows nominal length, BASE origin and native axes. SPH25 shows nominal dimensions and one BASE origin.
+  Rough JOG and Sphere Scan centres show stored Fit RMS, radius/diameter pairs and independent Ball-center and Compensated switches. JOG uses one shell and its radius minus the Rough ruby radius. Scan uses one switch for both saved G1/G2 shells and the nominal sphere for compensation. Calibration centres show only nominal geometry, without fit rows or switches. Keep Points and Show Points for the accepted Scan. Preserve fixture visibility and switches across staged replacement.
   Delete in Calibration is restricted to Scan Paths.
   The status bar keeps a fixed "AUT EXT" indicator after the mode label (green while the PLC is
   connected and X1.0 is on, gray otherwise) and shows the calibration run progress

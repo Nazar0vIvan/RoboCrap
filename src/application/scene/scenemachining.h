@@ -19,6 +19,7 @@ class SceneMachining : public QObject
   Q_PROPERTY(SceneMachiningSettings settings READ settings WRITE setSettings NOTIFY settingsChanged FINAL)
   Q_PROPERTY(quint32 inputId READ inputId WRITE setInputId NOTIFY inputChanged FINAL)
   Q_PROPERTY(QString edgeName READ edgeName NOTIFY inputChanged FINAL)
+  Q_PROPERTY(bool hasGenerationInput READ hasGenerationInput NOTIFY availabilityChanged FINAL)
   Q_PROPERTY(bool canGenerate READ canGenerate NOTIFY availabilityChanged FINAL)
   Q_PROPERTY(QString unavailableReason READ unavailableReason NOTIFY availabilityChanged FINAL)
   Q_PROPERTY(StatusMessage availabilityStatus READ availabilityStatus NOTIFY availabilityChanged FINAL)
@@ -33,6 +34,7 @@ public:
   void setInputId(quint32 id);
   void setInput(quint32 id, std::shared_ptr<const RoboCrap3D::DrawingEdge> edge);
   QString edgeName() const;
+  bool hasGenerationInput() const;
   Q_INVOKABLE bool openEditor();
   Q_INVOKABLE void closeEditor();
   bool canGenerate() const { return unavailableReason().isEmpty(); }

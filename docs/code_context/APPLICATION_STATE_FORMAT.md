@@ -44,11 +44,11 @@ A placed owner is Precise exactly when it has `scanEvidence`; otherwise it is Ro
 
 | Evidence location | Fields |
 | --- | --- |
-| `sphere.scanEvidence` | `session_folder`, `observations` (nonempty flat array of measured BASE triples in acquisition order, or null only for unavailable historical readings from external preparation). |
+| `sphere.scanEvidence` | `session_folder`, `observations` (nonempty flat array of measured BASE triples in acquisition order). |
 | `endGauge.placement.scanEvidence` | `session_folder`, `observations` (nonempty flat array in the same format, never null). |
 | `workpiece.placement.scanEvidence` | `session_folder` only. Workpiece Scan readings stay in the execution archive; no observations key or count. |
 
-Fixture Points and Show Points use the Scan array when qualified, otherwise the Rough readings. Null observations mean Unavailable, never a substitution of Rough points. A new accepted fixture Scan supplies all readings.
+Fixture Points and Show Points use the Scan array when Precise and the JOG readings when Rough. Missing, null, empty or invalid Scan readings stop restoration; never substitute JOG points.
 
 ## SPH25
 
@@ -57,8 +57,8 @@ Store positive `radiusMm`, `strutRadiusMm` and `strutRecessMm` once on `sphere`.
 | Source | Fit and presentation |
 | --- | --- |
 | `roughFit` | No Scan evidence. `ballCenterRadiiMm` contains one fitted radius. Subtract the Rough ruby radius for the compensated sphere. `fitRmsMm` is the stored root mean square (RMS) error. |
-| `scan` | Requires Scan evidence. With readings, `ballCenterRadiiMm` contains the two fixed distances in G1, G2 order. Sampling adds each effective radius to the current nominal sphere radius. Store `fitRmsMm` as the square root of the mean squared radial residual across all readings. The compensated sphere is nominal. With null readings omit both fit fields. |
-| `calibration` | No fit fields. Move the nominal sphere and stand, preserving any prior Scan folder and measured positions. Without Scan evidence the fixture remains Rough. |
+| `scan` | Requires Sphere Scan evidence. `ballCenterRadiiMm` contains the two fixed distances in G1, G2 order. Sampling adds each effective radius to the current nominal sphere radius. Store `fitRmsMm` as the square root of the mean squared radial residual across all readings. The compensated sphere is nominal. |
+| `calibration` | Requires the prior accepted Sphere Scan evidence. No fit fields. Combined Reassign moves the nominal sphere and stand but preserves the Scan folder, measured BASE positions and Precise qualification. |
 
 ## Planar placement, CAD and next path
 
@@ -74,12 +74,12 @@ Startup reads the editor types and array shapes. Automatic Generate waits for ma
 
 ## External preparation on authorized copies
 
-Use the original single version 1 file of the stopped installation, not an intermediate conversion, another installation or the latest archive. Use Python 3.11+. The external tool needs NumPy only for an active original SPH25 `roughFit` lacking the fit. Example with optional matching copied records:
+Use the original single version 1 file of the stopped installation, not an intermediate conversion, another installation or the latest archive. Use Python 3.11+. The external tool needs NumPy only for an active original SPH25 `roughFit` lacking the fit. Supply `--records` for either a `scan` or a `calibration` centre:
 
     py -3.11 tools/convert_application_state.py --from-state .\copy\settings\application_state.json --records .\copy\records --output .\converted\settings\application_state.json
 
 Preserve the workpiece UUID and each Planar matrix, model digest, Rough input and next grid, including independent automatic axes. Validate each original placement revision. For Precise, match the embedded Scan owner and CAD and require the sampled revision plus one to equal the accepted revision. Check available STEP byte digests for valid format and agreement. Do not copy either placement revision or the raw STEP digest. Extract EG22 triples in order; retain only the workpiece Scan folder. Reject partial applied results and competing claims on one Scan folder.
 
-Only an already accepted SPH25 Scan permits lookup by its exact folder basename. Check the original job, successful SPH25 manifest, ordered G1/G2 touches and signed residuals against the archived centre and distances. Import the points, retaining radii and pooled RMS only for an active Scan centre. Missing records, manifest or CSV can leave observations null; invalid or conflicting evidence stops publication. Never infer acceptance from an archive.
+Look up only the accepted Sphere Scan by its exact folder basename. Check the original job, successful SPH25 manifest, ordered G1/G2 touches and signed residuals against the archived centre and distances. Import all points, retaining radii and pooled RMS only for an active Scan centre. Refuse publication if the Scan reference, records directory, manifest or CSV is missing or the measurements are incomplete or conflicting. Never infer acceptance from an archive.
 
 The tool flushes a temporary file beside the destination and publishes without overwriting an existing name. Keep the original file and executable together. Preparation alone does not establish runtime compatibility or deployment.

@@ -200,8 +200,7 @@ QVariantList SceneObject::properties() const
       rows.append(propertyRow(tr("Fit RMS"), formatReal(value->rms)));
     }
   } else return {};
-  const int count = fixturePointCount();
-  rows.append(propertyRow(tr("Points"), count ? QString::number(count) : tr("Unavailable")));
+  rows.append(propertyRow(tr("Points"), QString::number(fixturePointCount())));
   return rows;
 }
 

@@ -203,9 +203,9 @@ QString SceneCalibration::restorePlacement()
       const auto centre = placement.value("centre").toObject();
       const auto source = centre.value("source");
       const auto center = vectorValue(centre.value("centerB"));
-      const bool scanned = placement.contains("scanEvidence");
-      if (!center || (source != "roughFit" && source != "scan" && source != "calibration")
-          || (source == "roughFit" && scanned) || (source == "scan" && !scanned))
+      const bool jog = source == "roughFit";
+      const bool scanned = source == "scan" || source == "calibration";
+      if (!center || (!jog && !scanned) || scanned != placement.contains("scanEvidence"))
         return tr("Invalid sphere.centre coordinates, source or Scan qualification.");
       value.center = *center;
       const auto measurements = placement.value(scanned ? "scanEvidence" : "roughInput").toObject();
@@ -214,14 +214,10 @@ QString SceneCalibration::restorePlacement()
         if (value.scanFolder.trimmed().isEmpty())
           return tr("Missing sphere.scanEvidence.session_folder.");
       }
-      const auto entries = measurements.value(scanned ? "observations" : "points");
-      if (!scanned || !entries.isNull()) {
-        auto points = pointList(entries);
-        if (!points) return scanned ? tr("Invalid sphere.scanEvidence.observations.")
-                                    : tr("sphere.roughInput.points requires finite BASE XYZ triples.");
-        value.points = std::move(*points);
-      }
-      const bool jog = source == "roughFit";
+      auto points = pointList(measurements.value(scanned ? "observations" : "points"));
+      if (!points) return scanned ? tr("Invalid sphere.scanEvidence.observations.")
+                                  : tr("sphere.roughInput.points requires finite BASE XYZ triples.");
+      value.points = std::move(*points);
       value.source = jog ? SceneSphere::JogFit : source == "scan" ? SceneSphere::Scan : SceneSphere::Calibration;
       if (value.hasFit()) {
         const auto radii = centre.value("ballCenterRadiiMm").toArray();

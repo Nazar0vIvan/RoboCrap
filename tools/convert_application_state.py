@@ -258,15 +258,11 @@ def rough_fit(rough):
     return {"source": "roughFit", "centerB": center.tolist(), "ballCenterRadiiMm": [radius], "fitRmsMm": rms}
 
 
-def archive_entry(path, directory=False):
-    try:
-        info = path.lstat()
-    except FileNotFoundError:
-        return False
+def require_archive_entry(path, directory=False):
+    info = path.lstat()
     expected = stat.S_ISDIR if directory else stat.S_ISREG
     redirected = os.name == "nt" and info.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT
     require(expected(info.st_mode) and not redirected, f"unexpected archive path or link: {path}")
-    return True
 
 
 def sphere_rows(path, total):
@@ -302,14 +298,12 @@ def sphere_import(records, scan, sphere):
     name = basename(scan["session_folder"].replace("\\", "/").rstrip("/").rsplit("/", 1)[-1],
                     "sphere.scanEvidence.session_folder")
     job = text(scan["job_id"], "sphere.scanEvidence.job_id")
-    if records is None:
-        return None, {}, f"no --records supplied for {name}"
+    require(records is not None, f"SPH25: --records is required for accepted Scan {name}")
     folder = records / name
     manifest = folder / "session.json"
     csv_path = folder / "observations.csv"
     for path in (records, folder, manifest):
-        if not archive_entry(path, directory=path != manifest):
-            return None, {}, f"missing {path}"
+        require_archive_entry(path, directory=path != manifest)
     session = read(manifest)
     require(session.get("job_id") == job, f"{manifest}: expected accepted job {job}, got {session.get('job_id')!r}")
     require(session.get("kind") == "scan", f"{manifest}: expected kind scan")
@@ -326,8 +320,7 @@ def sphere_import(records, scan, sphere):
     active = sphere["centre"]["source"] == "scan"
     if active:
         require(center == sphere["centre"]["centerB"], f"{manifest}: fit differs from accepted Scan centre")
-    if not archive_entry(csv_path):
-        return None, {}, f"missing {csv_path}"
+    require_archive_entry(csv_path)
 
     points = []
     squares = 0.0
@@ -372,8 +365,6 @@ def sphere(saved, applied, records):
         origin = text(centre["calibrationId"], "sphere.centre.calibrationId")
         if applied is not None and origin == applied["source"]:
             require(centre["centerB"] == applied["sphereCentreB"], "SPH25: conflicting calibration centre")
-        if scan is None:
-            return result, "calibration centre, no Scan"
     require(isinstance(scan, dict), "SPH25: missing accepted Scan reference")
     folder = text(scan["session_folder"], "sphere.scanEvidence.session_folder")
     points, fit, status = sphere_import(records, scan, result)
@@ -429,7 +420,7 @@ def publish(state, destination):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--from-state", type=Path, required=True, help="copied original application_state.json")
-    parser.add_argument("--records", type=Path, help="same installation's copied records root for SPH25 only")
+    parser.add_argument("--records", type=Path, help="same installation's copied records root, required for an accepted SPH25 Scan")
     parser.add_argument("--output", type=Path, required=True, help="new file outside records, never overwritten")
     args = parser.parse_args()
     source, destination = args.from_state, args.output

@@ -622,7 +622,7 @@ ApplicationWindow {
     generationAvailable: root.measuring ? !root.locateModel && !App.MachiningPreparation.calibrationRunning
                          && !calibrationResultWindow.visible && !scanResultWindow.visible && App.Calibration.canGenerate
                          : !App.MachiningPreparation.preparing && !App.Playback.active && !App.Machining.calculating
-                         && (App.Machining.inputId !== 0 || App.WorkspaceController.edgeSelected)
+                         && App.Machining.hasGenerationInput
     onSphereScanRequested: root.openScan(App.Calibration.sphereScanTarget)
     onToolSetupRequested: root.openToolSetup()
     onRefineFrameRequested: root.openPlanar(App.Scene.objects.find(object =>

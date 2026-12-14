@@ -26,7 +26,6 @@ class SceneObject final : public QObject
   Q_PROPERTY(bool visible READ visible NOTIFY visibleChanged FINAL)
   Q_PROPERTY(bool showPoints READ showPoints NOTIFY diagnosticOverlaysChanged FINAL)
   Q_PROPERTY(bool showNormals READ showNormals NOTIFY diagnosticOverlaysChanged FINAL)
-  Q_PROPERTY(int fixturePointCount READ fixturePointCount NOTIFY propertiesChanged FINAL)
   Q_PROPERTY(bool showBallCenterSphere READ showBallCenterSphere NOTIFY sphereDisplayChanged FINAL)
   Q_PROPERTY(bool showCompensatedSphere READ showCompensatedSphere NOTIFY sphereDisplayChanged FINAL)
   Q_PROPERTY(QUrl sourceUrl READ sourceUrl CONSTANT FINAL)

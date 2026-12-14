@@ -332,8 +332,6 @@ QxPropertiesPanel {
 
         QxCheckBox {
           objectName: "showPointsCheckBox"
-          enabled: !root.fixture || root.selectedObject.fixturePointCount > 0
-          opacity: enabled ? 1 : Colors.overlays.disabled
           checked: root.showPoints
           Accessible.name: qsTr("Show Points")
           onClicked: root.pointsToggled(checked)
