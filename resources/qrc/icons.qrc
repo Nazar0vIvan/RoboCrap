@@ -21,7 +21,7 @@
         <file>icons/run.svg</file>
         <file>icons/generate_path.svg</file>
         <file>icons/intersec.svg</file>
-        <file>icons/scan.svg</file>
+        <file>icons/create_scan.svg</file>
         <file>icons/refine_frame.svg</file>
         <file>icons/pick.svg</file>
         <file>icons/xplane.svg</file>
@@ -40,5 +40,6 @@
         <file>icons/pause.svg</file>
         <file>icons/rsi_sampling.svg</file>
         <file>icons/sphere.svg</file>
+        <file>icons/start_scan.svg</file>
     </qresource>
 </RCC>

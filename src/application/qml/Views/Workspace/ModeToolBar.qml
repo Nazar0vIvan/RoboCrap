@@ -308,7 +308,7 @@ ToolBar {
           id: createScan
           text: qsTr("Create Scan")
           captionRow: MenuCaption { owner: createScan }
-          iconSource: "qrc:/icons/refine_frame.svg"
+          iconSource: "qrc:/icons/create_scan.svg"
           available: root.placementAvailable
           onTriggered: methodMenu.open()
           ToolMenu {
@@ -386,7 +386,7 @@ ToolBar {
           implicitWidth: Math.max(100, executionFont.advanceWidth(qsTr("Start Machining")),
                                   executionFont.advanceWidth(qsTr("Stop machining")),
                                   executionFont.advanceWidth(qsTr("Release job")), executionFont.advanceWidth(qsTr("Start Scan"))) + 2 * Metrics.sp8
-          iconSource: root.measuring ? "qrc:/icons/scan.svg" : "qrc:/icons/run.svg"
+          iconSource: root.measuring ? "qrc:/icons/start_scan.svg" : "qrc:/icons/run.svg"
           available: root.measuring ? root.startAvailable && root.pathKind === App.SceneObject.ScanPath
                      : executionTool.command === App.MachiningPreparation.ReleaseMachining
                        || (executionTool.command === App.MachiningPreparation.StartMachining
