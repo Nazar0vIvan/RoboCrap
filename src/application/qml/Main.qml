@@ -605,8 +605,12 @@ ApplicationWindow {
     }
   }
 
-  header: ModeToolBar {
+  ModeToolBar {
     id: modeTools
+
+    anchors.top: parent.top
+    anchors.left: workspace.left
+    anchors.right: workspace.right
 
     placementAvailable: !App.Calibration.calculating && !App.Playback.active && !App.MachiningPreparation.preparing
                         && !App.MachiningPreparation.calibrationRunning && !App.MachiningPreparation.scanRunning
@@ -649,7 +653,10 @@ ApplicationWindow {
   SplitView {
     id: workspace
 
-    anchors.fill: parent
+    anchors.top: modeTools.bottom
+    anchors.left: parent.left
+    anchors.right: parent.right
+    anchors.bottom: parent.bottom
     anchors.margins: Metrics.sp4
     orientation: Qt.Horizontal
 
