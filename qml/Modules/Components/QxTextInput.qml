@@ -10,12 +10,15 @@ TextField {
   property alias placeholder: defaultTxt.text
   property int radius: Metrics.r4
 
-  leftPadding: Metrics.sp12
-  rightPadding: Metrics.sp12
-  topPadding: Metrics.sp8
-  bottomPadding: Metrics.sp8
+  implicitWidth: Metrics.w120
+  implicitHeight: Metrics.h24
+  leftPadding: Metrics.sp6
+  rightPadding: Metrics.sp6
+  topPadding: Metrics.sp4
+  bottomPadding: Metrics.sp4
+  clip: true
   color: control.readOnly ? Colors.foreground.medium : Colors.foreground.high
-  font: Fonts.body
+  font: Fonts.caption
 
   selectionColor: Colors.primary.highlight
   selectedTextColor: Colors.foreground.high
@@ -36,6 +39,8 @@ TextField {
     }
   }
 
+  // Reveal the beginning on assignment, without binding the caret during editing or selection.
+  onTextChanged: if (readOnly || !activeFocus) cursorPosition = 0
   onFocusChanged: if (focus) selectAll()
 
   Text {
@@ -51,7 +56,8 @@ TextField {
     }
     verticalAlignment: Text.AlignVCenter
     color: Colors.foreground.medium
-    font: Fonts.body
+    font: control.font
+    clip: true
     visible: !(control.activeFocus || control.text)
   }
 }

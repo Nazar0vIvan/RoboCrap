@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Basic
+import QtQuick.Layouts
 
 import Styles 1.0
 
@@ -11,34 +12,45 @@ Button {
   property string reservedText: ""
   property bool neutral: false
 
+  component ActionRow: RowLayout {
+    Layout.fillWidth: false
+    Layout.alignment: Qt.AlignLeft
+    Layout.leftMargin: Metrics.sp8
+    Layout.rightMargin: Metrics.sp8
+    spacing: Metrics.sp8
+  }
+
   checkable: false
+  hoverEnabled: true
+  font: Fonts.body
+  horizontalPadding: Metrics.sp8
+  verticalPadding: Metrics.sp6
+  opacity: enabled ? 1 : Colors.overlays.disabled
   implicitWidth: Math.max(implicitBackgroundWidth + leftInset + rightInset,
                           Math.max(implicitContentWidth, Math.ceil(reservedMetrics.advanceWidth))
                           + leftPadding + rightPadding)
 
-  leftPadding: Metrics.sp12
-  rightPadding: Metrics.sp12
-  topPadding: Metrics.sp8
-  bottomPadding: Metrics.sp8
-
   background: Rectangle {
     radius: control.neutral ? Metrics.r4 : Metrics.r6
-    color: control.neutral ? (control.down ? Colors.background.dp04 : Colors.background.dp16)
-                           : control.checked ? Colors.background.dp04 : Colors.secondary.base
-    border.color: control.neutral || control.checked ? Colors.foreground.high : Colors.secondary.dark
-    opacity: enabled ? (control.neutral || (control.hovered && !control.pressed) ? 1.0 : 0.9) : 0.4
+    color: control.neutral || control.checked
+           ? (control.down ? Colors.background.dp00 : control.hovered ? Colors.primary.transparent
+              : control.checked ? Colors.background.dp04 : Colors.background.dp16)
+           : control.down ? Colors.secondary.dark : control.hovered ? Colors.secondary.light : Colors.secondary.base
+    border.color: control.visualFocus ? Colors.primary.light
+                  : control.neutral || control.checked ? Colors.foreground.high : Colors.secondary.dark
   }
   contentItem: Text {
     text: control.text
+    clip: true
     color: control.neutral || control.checked ? Colors.foreground.high : Colors.background.dp00
-    horizontalAlignment: Text.AlignHCenter
+    horizontalAlignment: implicitWidth > width ? Text.AlignLeft : Text.AlignHCenter
     verticalAlignment: Text.AlignVCenter
-    font: Fonts.body
+    font: control.font
   }
 
   TextMetrics {
     id: reservedMetrics
-    font: Fonts.body
+    font: control.font
     text: control.reservedText
   }
 }

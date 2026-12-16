@@ -7,15 +7,16 @@ import Styles 1.0
 
 ComboBox {
   id: root
-  font: Fonts.body
-
-  leftPadding: Metrics.sp12
-  rightPadding: Metrics.sp32
-  topPadding: Metrics.sp8
-  bottomPadding: Metrics.sp8
+  implicitWidth: Metrics.w120
+  implicitHeight: Metrics.h24
+  font: Fonts.caption
+  leftPadding: Metrics.sp6
+  rightPadding: Metrics.sp6 + indicator.width + Metrics.sp6
+  verticalPadding: Metrics.sp4
 
   contentItem: Text {
     text: root.displayText
+    clip: true
     font: root.font
     color: Colors.foreground.high
     verticalAlignment: Text.AlignVCenter
@@ -24,7 +25,7 @@ ComboBox {
   indicator: Image {
     anchors {
       right: parent.right
-      rightMargin: Metrics.sp12
+      rightMargin: Metrics.sp6
       verticalCenter: parent.verticalCenter
     }
 
@@ -57,13 +58,16 @@ ComboBox {
     required property int index
 
     width: ListView.view.width
-    padding: Metrics.sp8
+    implicitHeight: Metrics.h24
+    horizontalPadding: Metrics.sp6
+    verticalPadding: Metrics.sp4
 
     text: root.textAt(delegate.index)
     highlighted: root.highlightedIndex === delegate.index
 
     contentItem: Text {
       text: delegate.text
+      clip: true
       font: root.font
       color: Colors.foreground.high
       verticalAlignment: Text.AlignVCenter

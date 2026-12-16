@@ -25,6 +25,7 @@ RowLayout {
     Layout.maximumWidth: root.fixedLabelWidth ? root.labelWidth : Number.POSITIVE_INFINITY
     Layout.alignment: Qt.AlignVCenter
 
+    clip: true
     verticalAlignment: Text.AlignVCenter
     color: Colors.foreground.high
     font: Fonts.body

@@ -123,7 +123,7 @@ QxPanel {
       text: qsTr("Not available in machining")
       color: Colors.foreground.medium
       font: Fonts.caption
-      wrapMode: Text.WordWrap
+      clip: true
       // Keep this row in the layout in both modes to prevent vertical movement.
       opacity: root.mode === App.WorkspaceController.Machining ? 1 : 0
     }

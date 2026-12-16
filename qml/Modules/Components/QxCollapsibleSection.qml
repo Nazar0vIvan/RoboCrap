@@ -24,6 +24,7 @@ ColumnLayout {
       Text {
         Layout.fillWidth: true
         text: root.title
+        clip: true
         color: Colors.foreground.medium
         font: Fonts.caption
       }

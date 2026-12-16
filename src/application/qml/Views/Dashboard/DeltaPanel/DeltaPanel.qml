@@ -22,7 +22,7 @@ QxGroupBox {
   ColumnLayout {
     spacing: Metrics.sp12
 
-    // Constant text on one elided line, hidden by opacity, so connecting never resizes the window.
+    // Constant text on one clipped line, hidden by opacity, so connecting never resizes the window.
     Text {
       Layout.fillWidth: true
       Layout.preferredWidth: 0
@@ -30,7 +30,7 @@ QxGroupBox {
       text: qsTr("Connect PLC in Settings.")
       color: Colors.foreground.medium
       font: Fonts.caption
-      elide: Text.ElideRight
+      clip: true
     }
 
     RowLayout {

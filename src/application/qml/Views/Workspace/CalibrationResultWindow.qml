@@ -42,8 +42,8 @@ Window {
   component ResultText: Label {
     textFormat: Text.PlainText
     color: Colors.foreground.high
-    font.family: Fonts.body.family
-    font.pixelSize: 18
+    font: Fonts.body
+    clip: true
   }
 
   ColumnLayout {
@@ -58,8 +58,7 @@ Window {
       Layout.preferredHeight: 37
       text: root.sphere ? qsTr("%1 centre in {B}").arg(root.targetName)
                         : qsTr("%1 frame in {B}").arg(root.targetName)
-      font.bold: true
-      elide: Text.ElideMiddle
+      font: Fonts.subtitle
       Accessible.name: text
     }
 
@@ -94,8 +93,6 @@ Window {
             text: section.relative
                   ? (root.sphere ? qsTr("Displacement in {B}") : qsTr("Displacement in previous {W}"))
                   : (root.sphere ? qsTr("Fitted centre") : qsTr("Fitted frame in {B}"))
-            fontSizeMode: Text.HorizontalFit
-            minimumPixelSize: Fonts.subtitle.pixelSize
           }
 
           Repeater {
@@ -114,7 +111,7 @@ Window {
               ResultText {
                 Layout.fillWidth: true
                 rightPadding: Metrics.sp24
-                horizontalAlignment: Text.AlignRight
+                horizontalAlignment: implicitWidth > width ? Text.AlignLeft : Text.AlignRight
                 text: (axisRow.modelData >= 0 ? "+" : "") + axisRow.modelData.toFixed(4)
                       + (axisRow.index < 3 ? " mm" : "°")
               }
@@ -138,7 +135,7 @@ Window {
         id: resultRow
         required property var modelData
         width: calibrationRows.width - rowScroll.implicitWidth
-        height: Math.max(28, implicitHeight)
+        height: 28
         spacing: Metrics.sp4
 
         ResultText {
@@ -152,9 +149,6 @@ Window {
           Layout.minimumWidth: 0
           Layout.alignment: Qt.AlignBaseline
           text: resultRow.modelData.value
-          fontSizeMode: Text.HorizontalFit
-          minimumPixelSize: Fonts.title.pixelSize
-          wrapMode: Text.Wrap
         }
       }
     }
@@ -162,7 +156,8 @@ Window {
     Flickable {
       id: errorView
       Layout.fillWidth: true
-      Layout.preferredHeight: root.scan ? Metrics.h32 : Metrics.sp20
+      Layout.minimumHeight: root.scan ? Metrics.h32 : Metrics.sp20
+      Layout.maximumHeight: Layout.minimumHeight
       contentHeight: errorText.implicitHeight
       boundsBehavior: Flickable.StopAtBounds
       clip: true
@@ -183,29 +178,21 @@ Window {
     ResultText {
       Layout.fillWidth: true
       Layout.preferredHeight: root.scan ? Metrics.h24 : 2 * Metrics.h24
-      text: !root.scan ? qsTr("Reassign the ball centre, sphere centre and effective radii based on the calibration results?")
+      text: !root.scan ? qsTr("Reassign the ball centre, sphere centre and effective radii\nbased on the calibration results?")
                        : root.sphere ? qsTr("Apply this centre and recalculate affected Planar paths?")
                                      : qsTr("Apply this frame and recalculate affected Planar paths?")
-      wrapMode: Text.WordWrap
     }
 
-    RowLayout {
-      Layout.fillWidth: false
-      Layout.fillHeight: false
+    QxButton.ActionRow {
       Layout.alignment: Qt.AlignHCenter
-      Layout.topMargin: Metrics.sp16
-      spacing: Metrics.sp16
+      Layout.topMargin: Metrics.sp8
 
       QxButton {
-        Layout.preferredWidth: 96
-        Layout.preferredHeight: 39
         text: qsTr("Reassign")
         onClicked: root.reassignRequested()
       }
 
       QxButton {
-        Layout.preferredWidth: 73
-        Layout.preferredHeight: 39
         text: qsTr("Cancel")
         neutral: true
         onClicked: root.close()

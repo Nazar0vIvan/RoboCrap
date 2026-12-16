@@ -441,9 +441,11 @@ ApplicationWindow {
     Layout.fillWidth: true
     Layout.minimumWidth: 0
     Layout.preferredWidth: 0
+    Layout.preferredHeight: Metrics.h24
     text: message.replace(/[\r\n]+/g, " · ")
     textFormat: Text.PlainText
-    elide: Text.ElideRight
+    verticalAlignment: Text.AlignVCenter
+    clip: true
     font: Fonts.body
     Accessible.name: message
   }
@@ -480,14 +482,14 @@ ApplicationWindow {
         return {text: [preparation.error, interruption.text || preparation.calibrationRunError, progress].filter(Boolean).join("\n"),
                 kind: preparation.error || preparation.calibrationRunError ? App.Status.Error : interruption.kind}
       }
-      if (App.Machining.calculating || App.Calibration.calculating) return {text: qsTr("Calculating trajectory…")}
-      if (preparation.preparing) return {text: qsTr("RSI Sampling…")}
+      if (App.Machining.calculating || App.Calibration.calculating) return {text: qsTr("Calculating trajectory")}
+      if (preparation.preparing) return {text: qsTr("RSI Sampling")}
       const errors = {preparation: preparation.error, machining: App.Machining.error,
                       calibration: App.Calibration.error, edge: App.WorkspaceController.edgeError, apply: root.applyError}
       const error = statusBar.errorOrder.map(source => errors[source])
                     .filter((text, index, messages) => text && messages.indexOf(text) === index).join("\n")
       if (error) return {text: error, kind: App.Status.Error}
-      if (statusBar.sceneLoading) return {text: qsTr("Loading…")}
+      if (statusBar.sceneLoading) return {text: qsTr("Loading")}
       if (App.Playback.active && (root.measuring || root.chamferEditorOpen))
         return {text: qsTr("%1 · %2 · %3 / %4 s").arg(App.Playback.playing ? qsTr("Playing") : qsTr("Paused"))
                      .arg(App.Playback.phase).arg(App.Playback.elapsed.toFixed(2)).arg(App.Playback.duration.toFixed(2))}
@@ -562,17 +564,13 @@ ApplicationWindow {
       FooterMessage {
         id: statusMessage
         message: statusBar.message
-        // Constant room for the busy indicator, so an elided message never runs under it.
         leftPadding: busyIndicator.width + Metrics.sp6
-        horizontalAlignment: Text.AlignRight
         color: statusBar.status.kind === App.Status.Error ? Colors.maxColor
                : statusBar.status.kind === App.Status.Guidance ? Colors.minColor : Colors.foreground.medium
 
-        // Inline before the right-aligned text; not part of the layout, so nothing moves.
         QxBusyIndicator {
           id: busyIndicator
-
-          x: statusMessage.width - statusMessage.contentWidth - busyIndicator.width - Metrics.sp6
+          anchors.left: parent.left
           anchors.verticalCenter: statusMessage.verticalCenter
           diameter: Metrics.sz20
           running: statusBar.busy
@@ -584,7 +582,6 @@ ApplicationWindow {
         property App.statusMessage notice: App.MachiningPreparation.machiningArchive
         readonly property var waiting: []
         message: notice.text
-        visible: message.length > 0
         color: notice.kind === App.Status.Error ? Colors.maxColor : Colors.foreground.medium
 
         function enqueue(result) {
@@ -712,7 +709,6 @@ ApplicationWindow {
     }
 
     Item {
-      // 350 px keeps a fitted sphere center such as [1054.1403; -331.9692; 454.2727] on one line.
       SplitView.preferredWidth: 350
       SplitView.minimumWidth: 280
       SplitView.maximumWidth: 350

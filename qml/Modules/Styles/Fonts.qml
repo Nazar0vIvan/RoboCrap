@@ -18,7 +18,7 @@ QtObject {
   readonly property font body:
     Qt.font({
        "family": "Roboto",
-       "pixelSize": 13
+       "pixelSize": 14
      })
   readonly property font caption:
     Qt.font({

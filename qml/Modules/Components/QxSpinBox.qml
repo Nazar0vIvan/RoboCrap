@@ -6,9 +6,11 @@ import Styles 1.0
 SpinBox {
   id: root
 
+  implicitWidth: Metrics.w120
   implicitHeight: Metrics.h24
   leftPadding: Metrics.sp6
-  rightPadding: Metrics.sz16
+  rightPadding: Metrics.sp6 + Metrics.sz16
+  verticalPadding: Metrics.sp4
   editable: true
   font: Fonts.caption
   palette.text: Colors.foreground.high
@@ -27,11 +29,12 @@ SpinBox {
     verticalAlignment: Text.AlignVCenter
     selectByMouse: true
     clip: true
+    onTextChanged: if (!activeFocus) cursorPosition = 0
   }
   background: Rectangle {
     color: Colors.background.dp00
     radius: Metrics.r4
-    border.color: root.activeFocus ? Colors.primary.base : Colors.background.dp24
+    border.color: root.editable && root.activeFocus ? Colors.primary.base : Colors.background.dp24
   }
 
   component StepIndicator: Rectangle {

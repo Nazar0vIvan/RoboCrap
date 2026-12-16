@@ -73,8 +73,8 @@ QxPropertiesPanel {
           Label {
             Layout.fillWidth: true
             text: measurement.modelData
-            wrapMode: Text.Wrap
-            font: Fonts.caption
+            clip: true
+            font: Fonts.body
             color: Colors.foreground.medium
           }
           Label {
@@ -82,7 +82,8 @@ QxPropertiesPanel {
             text: measurement.index === 0 ? root.measuringName
                   : root.formatReal(measurement.index === 1 ? root.ballDiameter : root.stylusLength)
             textFormat: Text.PlainText
-            wrapMode: Text.Wrap
+            maximumLineCount: 1
+            clip: true
             font: Fonts.body
             color: Colors.foreground.high
           }
@@ -92,8 +93,8 @@ QxPropertiesPanel {
         Layout.fillWidth: true
         visible: !root.measuring
         text: qsTr("ER collet pose relative to flange")
-        wrapMode: Text.Wrap
-        font: Fonts.caption
+        clip: true
+        font: Fonts.body
         color: Colors.foreground.medium
       }
       Repeater {
@@ -107,11 +108,9 @@ QxPropertiesPanel {
           labelText: ["X", "Y", "Z", "A", "B", "C"][colletCoordinate.index]
           QxTextInput {
             Layout.fillWidth: true
-            Layout.preferredHeight: Metrics.h32
             Layout.minimumWidth: 0
             readOnly: true
             text: root.poseDraft(root.colletPose)[colletCoordinate.index]
-            font: Fonts.caption
             Accessible.name: qsTr("ER %1").arg(colletCoordinate.labelText)
           }
           Label {
@@ -140,8 +139,8 @@ QxPropertiesPanel {
       Label {
         Layout.fillWidth: true
         text: root.measuring ? qsTr("Ruby ball centre relative to flange") : qsTr("TCP pose relative to ER")
-        wrapMode: Text.Wrap
-        font: Fonts.caption
+        clip: true
+        font: Fonts.body
         color: Colors.foreground.medium
       }
       Repeater {
@@ -155,10 +154,8 @@ QxPropertiesPanel {
           QxTextInput {
             id: input
             Layout.fillWidth: true
-            Layout.preferredHeight: Metrics.h32
             Layout.minimumWidth: 0
             text: root.drafts[coordinate.index] ?? ""
-            font: Fonts.caption
             Accessible.name: qsTr("TCP %1").arg(coordinate.labelText)
             validator: DoubleValidator { locale: "C"; decimals: 4; notation: DoubleValidator.StandardNotation }
             onTextEdited: root.editValue(coordinate.index, input.text)
@@ -191,8 +188,7 @@ QxPropertiesPanel {
         }
         Item { Layout.fillWidth: true }
       }
-      RowLayout {
-        Layout.fillWidth: true
+      QxButton.ActionRow {
         QxButton {
           text: qsTr("Apply")
           enabled: root.applyAvailable && root.validDraft
@@ -209,6 +205,7 @@ QxPropertiesPanel {
         }
         QxButton {
           text: qsTr("Close")
+          neutral: true
           onClicked: root.closeRequested()
         }
       }

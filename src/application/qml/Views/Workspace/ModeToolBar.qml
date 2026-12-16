@@ -359,8 +359,8 @@ ToolBar {
         title: qsTr("Execution")
 
         Tool {
-          text: root.preparation.preparing ? qsTr("Sampling…") : qsTr("RSI Sampling")
-          reservedText: root.preparation.preparing ? qsTr("RSI Sampling") : qsTr("Sampling…")
+          text: root.preparation.preparing ? qsTr("Sampling") : qsTr("RSI Sampling")
+          reservedText: root.preparation.preparing ? qsTr("RSI Sampling") : qsTr("Sampling")
           iconSource: "qrc:/icons/rsi_sampling.svg"
           available: !root.editorBlocksPreparation && !root.preparation.samplingStatus.text
           onTriggered: root.preparation.prepare()

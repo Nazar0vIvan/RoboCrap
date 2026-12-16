@@ -80,6 +80,7 @@ QxPropertiesPanel {
     selectByMouse: true
     textFormat: TextEdit.PlainText
     wrapMode: TextEdit.NoWrap
+    Layout.preferredHeight: wrapMode === TextEdit.NoWrap ? Math.ceil(labelMetrics.height) : implicitHeight
     selectionColor: Colors.primary.highlight
     selectedTextColor: Colors.foreground.high
     color: Colors.foreground.high
@@ -92,16 +93,8 @@ QxPropertiesPanel {
     Layout.fillWidth: true
     labelWidth: root.labelColumnWidth
     fixedLabelWidth: true
-    labelElide: Text.ElideRight
 
-    ValueText {
-      id: valueLabel
-      Layout.minimumHeight: root.fixture ? Metrics.sz16 : 0
-      font: root.fixture && labelMetrics.advanceWidth(valueLabel.text)
-            > propertiesScroll.availableWidth - root.labelColumnWidth - Metrics.sp8
-            ? Fonts.caption : Fonts.body
-      wrapMode: root.fixture ? TextEdit.WordWrap : TextEdit.NoWrap
-    }
+    ValueText { id: valueLabel }
   }
 
   title: qsTr("Properties")
@@ -122,7 +115,7 @@ QxPropertiesPanel {
     text: qsTr("%1 objects selected.").arg(root.selectionCount)
     color: Colors.foreground.medium
     font: Fonts.body
-    wrapMode: Text.NoWrap
+    clip: true
   }
 
   ScrollView {
@@ -167,7 +160,7 @@ QxPropertiesPanel {
             textFormat: Text.RichText
             color: Colors.foreground.medium
             font: Fonts.body
-            wrapMode: Text.Wrap
+            clip: true
           }
 
           ValueText {
@@ -201,12 +194,6 @@ QxPropertiesPanel {
 
           Layout.fillWidth: true
           Layout.minimumWidth: 0
-          Layout.preferredWidth: Metrics.w120
-          clip: true
-          leftPadding: Metrics.sp6
-          rightPadding: Metrics.sp6
-          topPadding: Metrics.sp4
-          bottomPadding: Metrics.sp4
           Accessible.name: qsTr("Object name")
 
           function commit() {
@@ -253,11 +240,10 @@ QxPropertiesPanel {
         Label {
           Layout.fillWidth: true
           Layout.minimumWidth: 0
-          elide: Text.ElideRight
+          clip: true
           text: root.selectedObject ? root.typeLabel(root.selectedObject.kind) : ""
           color: Colors.foreground.high
           font: Fonts.body
-          wrapMode: Text.NoWrap
         }
       }
 
@@ -271,7 +257,7 @@ QxPropertiesPanel {
         Label {
           Layout.fillWidth: true
           Layout.minimumWidth: 0
-          elide: Text.ElideRight
+          clip: true
           text: !root.selectedObject ? ""
                 : root.selectedObject.classification === Backend.SceneObject.Rough ? qsTr("Rough")
                 : root.selectedObject.classification === Backend.SceneObject.Precise ? qsTr("Precise")
@@ -292,13 +278,7 @@ QxPropertiesPanel {
           objectName: "objectSourceField"
           Layout.fillWidth: true
           Layout.minimumWidth: 0
-          Layout.preferredWidth: Metrics.w120
-          clip: true
           readOnly: true
-          leftPadding: Metrics.sp6
-          rightPadding: Metrics.sp6
-          topPadding: Metrics.sp4
-          bottomPadding: Metrics.sp4
           text: root.selectedObject ? root.selectedObject.sourceUrl.toString() : ""
           Accessible.name: qsTr("Source JSON")
         }
@@ -385,6 +365,8 @@ QxPropertiesPanel {
           }
 
           Label {
+            Layout.fillWidth: true
+            clip: true
             visible: !!geometryRow.modelData.heading
             text: geometryRow.modelData.heading ?? ""
             color: Colors.foreground.medium

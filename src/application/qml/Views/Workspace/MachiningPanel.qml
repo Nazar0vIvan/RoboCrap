@@ -120,8 +120,8 @@ QxPropertiesPanel {
         Layout.fillWidth: true
         text: root.external ? root.coordinator.edgeName : root.inputName.length ? root.inputName : qsTr("Select one hole edge or machining path.")
         textFormat: Text.PlainText
-        elide: Text.ElideRight
-        wrapMode: root.external ? Text.NoWrap : Text.Wrap
+        maximumLineCount: 1
+        clip: true
         color: Colors.foreground.high
         font: Fonts.body
       }
@@ -131,6 +131,7 @@ QxPropertiesPanel {
         Label {
           Layout.fillWidth: true
           text: qsTr("Reverse travel direction")
+          clip: true
           color: Colors.foreground.high
           font: Fonts.body
         }
@@ -146,7 +147,7 @@ QxPropertiesPanel {
         Label {
           Layout.fillWidth: true
           text: root.external ? qsTr("Flip tool axis") : qsTr("Flip outward direction")
-          wrapMode: Text.Wrap
+          clip: true
           color: Colors.foreground.high
           font: Fonts.body
         }
@@ -171,9 +172,9 @@ QxPropertiesPanel {
           Label {
             Layout.fillWidth: true
             text: field.modelData.label
-            wrapMode: Text.Wrap
+            clip: true
             color: Colors.foreground.medium
-            font: Fonts.caption
+            font: Fonts.body
           }
           QxTextInput {
             id: editor
@@ -189,16 +190,17 @@ QxPropertiesPanel {
       }
       Label {
         Layout.fillWidth: true
-        visible: root.savedPath !== null
+        // Reserve both duration lines so the internal action row stays in place.
+        Layout.preferredHeight: Metrics.h40
         text: root.savedPath ? qsTr("Dry Run: %1 s\nCentral path: %2 s")
               .arg(root.savedPath.duration.toFixed(3)).arg(root.savedPath.centralDuration.toFixed(3)) : ""
-        wrapMode: Text.Wrap
+        clip: true
         color: Colors.foreground.medium
-        font: Fonts.caption
+        font: Fonts.body
       }
     }
   }
-  RowLayout {
+  QxButton.ActionRow {
     parent: root.external ? scroll.parent : fieldsColumn
     QxButton {
       text: qsTr("Generate")
@@ -207,7 +209,7 @@ QxPropertiesPanel {
     }
     QxButton {
       text: qsTr("Cancel")
-      neutral: root.external
+      neutral: true
       onClicked: root.cancelEditing()
     }
   }

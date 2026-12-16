@@ -419,11 +419,6 @@ QxPropertiesPanel {
           Layout.column: 1
           Layout.fillWidth: true
           Layout.minimumWidth: 0
-          Layout.preferredHeight: Metrics.h24
-          font: Fonts.caption
-          leftPadding: Metrics.sp6
-          topPadding: Metrics.sp4
-          bottomPadding: Metrics.sp4
           Accessible.name: qsTr("Group")
           model: ["G1", "G2"]
           currentIndex: 1
@@ -567,7 +562,13 @@ QxPropertiesPanel {
                 text: "(%1,%2)".arg(modelData.x).arg(modelData.y)
                       + (outOfRange ? qsTr(" · outside grid counts") : offFace ? qsTr(" · off trimmed face") : "")
                 font: Fonts.caption
-                palette.text: Colors.foreground.high
+                contentItem: Text {
+                  text: row.text
+                  font: row.font
+                  color: Colors.foreground.high
+                  verticalAlignment: Text.AlignVCenter
+                  clip: true
+                }
                 background: Rectangle {
                   color: row.index === root.activePlane.selectedSkip || row.hovered ? Colors.background.dp12 : Colors.background.dp00
                   border.color: row.visualFocus ? Colors.primary.base : color
@@ -581,12 +582,7 @@ QxPropertiesPanel {
     }
   }
 
-  RowLayout {
-    Layout.fillWidth: false
-    Layout.alignment: Qt.AlignLeft
-    Layout.leftMargin: Metrics.sp8
-    Layout.rightMargin: Metrics.sp8
-    spacing: Metrics.sp8
+  QxButton.ActionRow {
     QxButton {
       text: qsTr("Generate")
       enabled: !!root.workpiece && !App.Calibration.calculating && uDirection.acceptsInput() && vDirection.acceptsInput()

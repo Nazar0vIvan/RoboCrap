@@ -60,15 +60,15 @@ Item {
       // Edit these during Hot Reload. onColumnWidthsChanged -> forceLayout()
       // covers the case where only the array literal changes.
       property var columnWidths: [
-        194, // Device
+        210, // Device
         130, // Local Address
         90,  // Local Port
         130, // Peer Address
         90,  // Peer Port
         100, // Protocol
         100, // Open Mode
-        150, // Status
-        100  // Action
+        170, // Status
+        110  // Action
       ]
 
       property int rowHeight: Metrics.h40
@@ -129,6 +129,7 @@ Item {
               : qsTr("Connecting / closing")
 
           readOnly: true
+          onTextChanged: cursorPosition = 0
           selectByMouse: true
           clip: true
 
@@ -150,10 +151,6 @@ Item {
           sourceComponent: QxButton {
             readonly property var profile: root.model.device(cell.row)
 
-            leftPadding: Metrics.sp8
-            rightPadding: Metrics.sp8
-            topPadding: Metrics.sp4
-            bottomPadding: Metrics.sp4
             checked: cell.connected
             text: checked ? qsTr("Disconnect") : qsTr("Connect")
             reservedText: qsTr("Disconnect")

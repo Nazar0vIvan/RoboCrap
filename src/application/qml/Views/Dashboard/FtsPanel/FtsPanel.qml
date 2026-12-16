@@ -29,7 +29,9 @@ QxGroupBox {
       text: recordingError || qsTr("Connect FTS in Settings.")
       color: recordingError ? Colors.maxColor : Colors.foreground.medium
       font: Fonts.caption
-      elide: Text.ElideRight
+      clip: true
+      textFormat: Text.PlainText
+      maximumLineCount: 1
     }
 
     FtsBars {
@@ -58,15 +60,15 @@ QxGroupBox {
       QxButton {
         enabled: root.connected && (root.fts?.data.canRecord ?? false)
         checked: root.recording
-        text: root.recording ? qsTr("Recording…") : qsTr("Record")
-        reservedText: qsTr("Recording…")
+        text: root.recording ? qsTr("Recording") : qsTr("Record")
+        reservedText: qsTr("Recording")
         onClicked: root.fts.invoke("startLogRecording")
       }
 
       QxButton {
         enabled: root.connected && (root.fts?.data.canSave ?? false)
-        text: root.saving ? qsTr("Saving…") : qsTr("Save")
-        reservedText: qsTr("Saving…")
+        text: root.saving ? qsTr("Saving") : qsTr("Save")
+        reservedText: qsTr("Saving")
         onClicked: root.fts.invoke("saveLogToDefaultFile")
       }
     }

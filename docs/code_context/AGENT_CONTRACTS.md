@@ -594,11 +594,23 @@ registration, module names or resources.
   margins, panel, header and all rows. Use the same column widths and row height for layout
   and content size. A left tap on text, the indicator or blank cell space highlights one row;
   exclude the Action button bounds. Preserve mouse selection and copying. Reserve Disconnect
-  for both captions and use 8 px horizontal and 4 px vertical padding on the row button.
+  for both captions and use the shared QxButton dimensions for Connect and Disconnect.
 - Reuse qml/Modules/Components controls and Styles Colors/Fonts/Metrics. No explanatory/tutorial
   labels: concise field names, units, statuses and actionable errors; explanations go to docs/chat.
+- QxButton uses Fonts.body with 8 px horizontal and 6 px vertical padding. Reserve changing
+  captions; distinguish normal, hover, pressed and disabled states without resizing. Use
+  QxButton.ActionRow for compact affirmative and neutral Cancel/Close pairs with the Planar
+  8 px gap and side margins. Align left in panels and center in modal footers.
+- QxTextInput, QxSpinBox and QxComboBox use Metrics.h24, Fonts.caption (Roboto 12 px),
+  6 px horizontal and 4 px vertical padding plus indicator space. Keep validation and caret
+  behavior. Show newly assigned paths from the beginning without shortening the data.
+- Keep fixed fonts and stable layout through state, selection, playback and message changes.
+  Clip ordinary text on the right without ellipses, shrinking or wrapping. Preserve selection
+  and copying. Allow wrapping for the full-width red STEP diagnostic under Geometry (path once)
+  and inside fixed-height scrollable result errors. Keep the Calibration confirmation on fixed lines.
 - Panels in the right-hand Properties area inherit QxPropertiesPanel. It sets the QxPanel body to
-  Colors.background.dp01 and the header to Colors.background.dp08. Keep informational values compact, bright and unframed.
+  Colors.background.dp01 and the header to Colors.background.dp08. Use Fonts.body (Roboto 14 px)
+  for ordinary labels and informational values. Keep values bright and unframed, including Last calibration.
 - Enabled editable QxTextInput fields use Colors.background.dp00, Colors.foreground.high text and a
   Colors.background.dp12 border that changes to Colors.primary.base on focus. Enabled read-only fields
   use Colors.background.dp04, Colors.foreground.medium text and a Colors.background.dp24 border even
@@ -702,7 +714,7 @@ registration, module names or resources.
   the Chamfer archive folder, job ID and archive or installation status. Start Machining availability reads the cached path status, installed operation/ID and current PLC readiness. Installation confirmation and Start check the current source and live file digest. The same toolbar slot shows a disabled Stop during execution and enables Release when recovery permits it. After capture and release, outstanding Machining writes gate neither Sampling nor Start. Report each original job, execution UUID and saved folder or error in the fixed footer independently of the current selection and run; no Machining archive retry.
   Report Generate failures even after an earlier preparation error. Keep distinct cleanup
   failures visible. Queue actual TCP recalculation outcomes and Machining archive notices
-  separately from current-job text. Fixed-height elided labels expose their full accessible names.
+  separately from current-job text. Fixed-height clipped labels expose their full accessible names.
   When connected, the label also shows the controller state. WorkspaceController signals an effective measuring workspace change before switching the displayed tool.
 - Keep selected input, captured Generate source and active playback separate; UI drafts, focus, panel
   visibility and group expansion stay in QML. Cached renderer replay already restores selection.

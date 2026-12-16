@@ -157,7 +157,7 @@ QxPanel {
                 text: group.name
                 color: Colors.foreground.high
                 font: Fonts.caption
-                elide: Text.ElideRight
+                clip: true
               }
             }
 
@@ -231,7 +231,6 @@ QxPanel {
                     bottomPadding: Metrics.sp0
                     Accessible.name: objectRow.modelData.name
                     Accessible.selected: objectRow.selected
-                    text: objectRow.editing ? "" : objectRow.modelData.name
                     font: Fonts.caption
                     spacing: Metrics.sp8
                     display: AbstractButton.TextBesideIcon
@@ -242,21 +241,28 @@ QxPanel {
                     icon.color: objectRow.modelData.kind === Backend.SceneObject.Sphere ? "transparent" : objectRow.iconColor
                     palette.text: objectRow.modelData.visible ? Colors.foreground.high : Colors.foreground.disabled
 
+                    Label {
+                      id: nameLabel
+                      anchors.left: parent.left
+                      anchors.leftMargin: objectButton.leftPadding + objectButton.icon.width + objectButton.spacing
+                      anchors.right: parent.right
+                      anchors.rightMargin: objectButton.rightPadding
+                      anchors.verticalCenter: parent.verticalCenter
+                      height: nameEditor.implicitHeight
+                      text: objectRow.editing ? "" : objectRow.modelData.name
+                      textFormat: Text.PlainText
+                      font: objectButton.font
+                      color: objectButton.palette.text
+                      verticalAlignment: Text.AlignVCenter
+                      clip: true
+                    }
+
                     QxTextInput {
                       id: nameEditor
                       objectName: "sceneNameEditor"
 
-                      anchors.left: parent.left
-                      anchors.leftMargin: objectButton.leftPadding + Metrics.sz16 + objectButton.spacing
-                      anchors.right: parent.right
-                      anchors.rightMargin: objectButton.rightPadding
-                      anchors.verticalCenter: parent.verticalCenter
+                      anchors.fill: nameLabel
                       visible: objectRow.editing
-                      leftPadding: Metrics.sp4
-                      rightPadding: Metrics.sp4
-                      topPadding: Metrics.sp4
-                      bottomPadding: Metrics.sp4
-                      font: Fonts.caption
                       onAccepted: {
                         objectRow.finishRename()
                         objectButton.forceActiveFocus()

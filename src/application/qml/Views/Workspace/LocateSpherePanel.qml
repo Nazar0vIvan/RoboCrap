@@ -68,7 +68,7 @@ QxPropertiesPanel {
       Layout.fillWidth: true
       Layout.minimumWidth: 0
       readOnly: true
-      text: root.workpiece ? field.path.substring(field.path.lastIndexOf("/") + 1) : field.path
+      text: field.path
       Accessible.name: field.label
     }
     QxToolButton {
@@ -95,9 +95,23 @@ QxPropertiesPanel {
       Layout.preferredHeight: Metrics.sz16
       fillMode: Image.PreserveAspectFit
     }
-    Label { text: row.label; font: Fonts.body; color: Colors.foreground.high }
-    Item { Layout.fillWidth: true }
-    Label { text: row.value; font: Fonts.caption; color: Colors.foreground.medium }
+    Label {
+      Layout.fillWidth: true
+      Layout.preferredWidth: 1
+      text: row.label
+      clip: true
+      font: Fonts.body
+      color: Colors.foreground.high
+    }
+    Label {
+      Layout.fillWidth: true
+      Layout.preferredWidth: 1
+      text: row.value
+      clip: true
+      horizontalAlignment: implicitWidth > width ? Text.AlignLeft : Text.AlignRight
+      font: Fonts.body
+      color: Colors.foreground.medium
+    }
   }
   Repeater {
     model: root.threePlanes ? ["XPlane", "YPlane", "ZPlane"] : []
@@ -152,14 +166,13 @@ QxPropertiesPanel {
     Layout.preferredHeight: metrics.height
     FontMetrics { id: metrics; font: Fonts.caption }
     text: root.error
+    textFormat: Text.PlainText
     color: Colors.maxColor
     font: Fonts.caption
-    elide: Text.ElideRight
+    clip: true
   }
-  RowLayout {
-    Layout.fillWidth: true
+  QxButton.ActionRow {
     QxButton {
-      Layout.fillWidth: true
       text: qsTr("Apply")
       enabled: root.threePlanes ? !!root.preview.ready : !!root.preview.count
       onClicked: {
@@ -169,21 +182,8 @@ QxPropertiesPanel {
       }
     }
     QxButton {
-      Layout.fillWidth: true
-      id: cancelButton
       text: qsTr("Cancel")
-      background: Rectangle {
-        radius: Metrics.r6
-        color: cancelButton.down ? Colors.background.dp04 : Colors.background.dp01
-        border.color: cancelButton.visualFocus ? Colors.primary.light : Colors.background.dp24
-      }
-      contentItem: Label {
-        text: cancelButton.text
-        font: cancelButton.font
-        color: Colors.foreground.high
-        horizontalAlignment: Text.AlignHCenter
-        verticalAlignment: Text.AlignVCenter
-      }
+      neutral: true
       onClicked: root.closed()
     }
   }

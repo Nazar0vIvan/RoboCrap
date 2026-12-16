@@ -19,19 +19,6 @@ QxPropertiesPanel {
   component Field: QxTextInput {
     Layout.fillWidth: true
     Layout.minimumWidth: 0
-    Layout.preferredHeight: Metrics.h24
-    font: Fonts.caption
-    leftPadding: Metrics.sp6
-    rightPadding: Metrics.sp6
-    topPadding: Metrics.sp4
-    bottomPadding: Metrics.sp4
-  }
-
-  component PanelButton: QxButton {
-    leftPadding: Metrics.sp8
-    rightPadding: Metrics.sp8
-    topPadding: Metrics.sp6
-    bottomPadding: Metrics.sp6
   }
 
   component FieldLabel: Label {
@@ -111,15 +98,13 @@ QxPropertiesPanel {
       Accessible.name: qsTr("Group")
     }
   }
-  RowLayout {
-    Layout.topMargin: Metrics.sp6
-    spacing: Metrics.sp12
-    PanelButton {
+  QxButton.ActionRow {
+    QxButton {
       text: qsTr("Generate")
       enabled: root.generationAvailable && scanFields.feedAcceptable && isFinite(scanFields.feedValue) && scanFields.feedValue > 0
       onClicked: root.generateRequested(scanFields.feedValue)
     }
-    PanelButton {
+    QxButton {
       text: qsTr("Cancel")
       neutral: true
       onClicked: root.cancelRequested()
