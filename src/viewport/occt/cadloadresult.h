@@ -1,7 +1,7 @@
 #pragma once
 
-#include "geometry/endgaugefit.h"
-#include "geometry/straightedge.h"
+#include "geometry/threeplanefit.h"
+#include "geometry/nativechamferedge.h"
 #include <variant>
 #include <QByteArray>
 #include <QList>

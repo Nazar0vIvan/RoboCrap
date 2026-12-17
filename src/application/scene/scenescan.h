@@ -9,9 +9,9 @@
 #include <QMap>
 #include <variant>
 
-class SceneCalibration;
+class SceneMeasuring;
 class SessionRecorder;
-class ProbeRun;
+class RobotProgramRun;
 
 struct ProbeSamplingSource
 {
@@ -28,7 +28,7 @@ class SceneScan final : public QObject
   Q_OBJECT
 
 public:
-  SceneScan(SceneCalibration* calibration, SceneModel* scene);
+  SceneScan(SceneMeasuring* measuring, SceneModel* scene);
   void generate(quint32 target, const QJsonObject& draft);
   bool generating() const { return m_pending.has_value(); }
   void finishGeneration(ProbeTouchMotionResult result, bool current);
@@ -36,12 +36,12 @@ public:
   void placementChanged(quint32 target);
   StatusMessage routeStatus(const SceneTouchPath& path) const;
   std::variant<ProbeSamplingSource, QString> samplingSource(const SceneObject& object) const;
-  bool watchSource(const RefineScanSource& source);
+  bool watchSource(const ScanPathSource& source);
   QString sourceError(const ProbeSamplingSource& source) const;
-  void attachRecorder(SessionRecorder* recorder, ProbeRun* run);
+  void attachRecorder(SessionRecorder* recorder, RobotProgramRun* run);
   void stopReviewNotifications();
   void finishMeasurements(const ProbeSamplingSource& source);
-  bool holdsRunOrReview() const;
+  bool attemptActiveOrScanReviewPending() const;
   bool reviewing() const { return m_candidate.has_value(); }
   bool resultArchived() const { return m_candidate && !m_candidate->folder.isEmpty(); }
   bool archiveFailed() const { return m_candidate && m_candidate->archiveFailed; }
@@ -55,18 +55,18 @@ public:
 
 signals:
   void availabilityChanged();
-  void generated(quint32 id);
+  void generatedPathSelected(quint32 id);
   void resultChanged();
   void diagnostic(const QString& error);
 
 private:
   struct Candidate
   {
-    ProbeAttempt attempt;
+    ControllerJobIdentity attempt;
     ProbeSamplingSource probe;
     quint32 target;
     QString targetName;
-    std::variant<SceneSphere, SceneWorkpiece> result;
+    std::variant<SceneSphere, SceneCadOwner> result;
     QString folder;
     bool archiveFailed = false;
   };
@@ -74,20 +74,20 @@ private:
   QJsonObject finishPlanarMeasurements(const ProbeSamplingSource& source, const QVector<ProbeScanObservation>& rows);
   QJsonObject finishSphereMeasurements(const ProbeSamplingSource& source, const QVector<ProbeScanObservation>& rows);
   enum class Origin { Editor, Restore, UpdatedTcp };
-  bool hasGaugeCalibration() const;
+  bool hasAppliedCombinedCalibration() const;
   void queuePlanar(quint32 target, Origin origin);
   void recalculateNext();
-  QString startPlanar(RefineScanSource source, Origin origin);
+  QString startPlanar(ScanPathSource source, Origin origin);
   void cadChanged(const QString& path);
   void updateCadWatches();
   bool reviewReady() const;
   void onRunReleased();
   void onArchiveWritten(const RecordWriteResult& result);
-  SceneCalibration* m_calibration;
+  SceneMeasuring* m_measuring;
   SceneModel* m_scene;
   SessionRecorder* m_recorder = nullptr;
-  ProbeRun* m_run = nullptr;
-  std::optional<RefineScanSource> m_pending;
+  RobotProgramRun* m_run = nullptr;
+  std::optional<ScanPathSource> m_pending;
   Origin m_origin = Origin::Editor;
   QMap<quint32, Origin> m_queue;
   QFileSystemWatcher m_scanCad;

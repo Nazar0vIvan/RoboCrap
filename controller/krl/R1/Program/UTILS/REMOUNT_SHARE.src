@@ -6,21 +6,136 @@
 DEFFCT BOOL REMOUNT_SHARE()
    DECL STATE_T State
    DECL MODUS_T Mode
+   DECL BOOL NotMounted
 
    Mode=#SYNC
    CWRITE($FCT_CALL,State,Mode,"krl_fclose_all",-99)
    IF State.RET1<>#DATA_OK THEN
-      JOB_IO_STATUS({KRLMSG_T: MSG_TXT[] "krl_fclose_all"},State,FALSE)
+      JOB_IO_STATUS({KRLMSG_T: MSG_TXT[] "krl_fclose_all"},State)
       RETURN FALSE
    ENDIF
+   State.MSG_NO=0
    CWRITE($FCT_CALL,State,Mode,"krl_unmount","/RoboCrapJobs")
-   IF (State.RET1<>#DATA_OK) AND (State.MSG_NO<>-2) THEN
-      JOB_IO_STATUS({KRLMSG_T: MSG_TXT[] "krl_unmount"},State,FALSE)
-      RETURN FALSE
+   IF State.RET1<>#DATA_OK THEN
+      NotMounted=FALSE
+      IF VARSTATE("STATE.MSG_NO")==#INITIALIZED THEN
+         NotMounted=(State.MSG_NO==-2)
+      ENDIF
+      IF NOT NotMounted THEN
+         JOB_IO_STATUS({KRLMSG_T: MSG_TXT[] "krl_unmount"},State)
+         RETURN FALSE
+      ENDIF
    ENDIF
+   State.MSG_NO=0
    CWRITE($FCT_CALL,State,Mode,"krl_mount","/RoboCrapJobs","//192.168.2.100/RoboCrapJobs","KrcReader","04295B098DFC11F0CCF6838B721AD0EA99")
    IF State.RET1<>#DATA_OK THEN
-      JOB_IO_STATUS({KRLMSG_T: MSG_TXT[] "krl_mount"},State,FALSE)
+      JOB_IO_STATUS({KRLMSG_T: MSG_TXT[] "krl_mount"},State)
    ENDIF
    RETURN State.RET1==#DATA_OK
 ENDFCT
+
+; Exclusive use only: REMOUNT_SHARE closes files in both interpreters.
+GLOBAL DEFFCT BOOL OPEN_JOB(File:OUT)
+   DECL INT File
+   DECL STATE_T State
+   DECL MODUS_T Mode
+
+   IF NOT REMOUNT_SHARE() THEN
+      RETURN FALSE
+   ENDIF
+   Mode=#SYNC
+   File=0
+   CWRITE($FCT_CALL,State,Mode,"krl_fopen","/RoboCrapJobs/shared_data.txt","rb",File)
+   IF State.RET1<>#DATA_OK THEN
+      JOB_IO_STATUS({KRLMSG_T: MSG_TXT[] "krl_fopen shared_data"},State)
+      RETURN FALSE
+   ENDIF
+   RETURN TRUE
+ENDFCT
+
+GLOBAL DEFFCT BOOL JOB_HEADER(File:IN,Operation:IN)
+   DECL INT File, Operation, Expected[3], I
+   DECL CHAR Actual
+   DECL STATE_T State
+   DECL MODUS_T Mode
+
+   ; ASCII digit, CR, LF.
+   Expected[1]=48+Operation
+   Expected[2]=13
+   Expected[3]=10
+   Mode=#SYNC
+   FOR I=1 TO 3
+      Actual=" "
+      State.MSG_NO=0
+      CWRITE($FCT_CALL,State,Mode,"krl_fgetc",File,Actual)
+      IF State.RET1<>#DATA_OK THEN
+         JOB_IO_STATUS({KRLMSG_T: MSG_TXT[] "header krl_fgetc"},State)
+         JOB_NOTIFY({KRLMSG_T: MSG_TXT[] "Expected operation %1 CR LF, missing byte %2"},Operation,I)
+         RETURN FALSE
+      ENDIF
+      IF Actual<>Expected[I] THEN
+         JOB_IO_STATUS({KRLMSG_T: MSG_TXT[] "header krl_fgetc"},State)
+         JOB_NOTIFY({KRLMSG_T: MSG_TXT[] "Expected operation %1 CR LF, wrong byte %2"},Operation,I)
+         BAD_JOB_BYTE(Actual)
+         RETURN FALSE
+      ENDIF
+   ENDFOR
+   RETURN TRUE
+ENDFCT
+
+GLOBAL DEFFCT BOOL CLOSE_JOB(File:IN,Ok:IN)
+   DECL INT File
+   DECL BOOL Ok
+   DECL CHAR Tail
+   DECL STATE_T State
+   DECL MODUS_T Mode
+
+   Mode=#SYNC
+   WHILE Ok
+      Tail=" "
+      State.MSG_NO=0
+      CWRITE($FCT_CALL,State,Mode,"krl_fgetc",File,Tail)
+      IF State.RET1<>#DATA_OK THEN
+         IF VARSTATE("STATE.MSG_NO")==#INITIALIZED THEN
+            IF State.MSG_NO==-4 THEN
+               EXIT
+            ENDIF
+         ENDIF
+         JOB_IO_STATUS({KRLMSG_T: MSG_TXT[] "tail krl_fgetc expected EOF"},State)
+         Ok=FALSE
+         EXIT
+      ENDIF
+      Ok=(Tail==13) OR (Tail==10)
+      IF NOT Ok THEN
+         JOB_IO_STATUS({KRLMSG_T: MSG_TXT[] "tail krl_fgetc needs CR/LF"},State)
+         BAD_JOB_BYTE(Tail)
+      ENDIF
+   ENDWHILE
+   State.MSG_NO=0
+   CWRITE($FCT_CALL,State,Mode,"krl_fclose",File)
+   IF State.RET1<>#DATA_OK THEN
+      IF Ok THEN
+         JOB_IO_STATUS({KRLMSG_T: MSG_TXT[] "final krl_fclose"},State)
+      ELSE
+         JOB_IO_STATUS({KRLMSG_T: MSG_TXT[] "cleanup krl_fclose"},State)
+      ENDIF
+      RETURN FALSE
+   ENDIF
+   RETURN Ok
+ENDFCT
+
+DEF BAD_JOB_BYTE(Actual:IN)
+   DECL CHAR Actual
+   DECL KrlMsg_T Report
+   DECL STATE_T FormatState
+   DECL INT Offset
+
+   CLEAR_JOB_TEXT(Report.Msg_txt[])
+   Offset=0
+   SWRITE(Report.Msg_txt[],FormatState,Offset,"Unexpected character code %d",Actual)
+   IF FormatState.RET1==#CMD_OK THEN
+      JOB_NOTIFY(Report,0,0)
+   ELSE
+      JOB_NOTIFY({KRLMSG_T: MSG_TXT[] "Job byte formatting failed"},0,0)
+   ENDIF
+END

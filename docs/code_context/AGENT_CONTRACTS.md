@@ -34,17 +34,17 @@ in [ARCHITECTURE.md](ARCHITECTURE.md); this file states only constraints.
   and reruns the POST_BUILD deployment. No STEP file is deployed.
 - Viewport privately links TKPrim, TKBO and TKOffset for native extrusion/revolution, strip coverage and fixed-binormal bevel sweeps. Include these toolkits among the deployment roots.
 - Trajectories publishes the central-motion, arc-length and path values held by saved motions.
-  chamferpath.h exposes the shared hole and External CAD path factory, phase bounds and entry/exit staging poses.
+  chamferpath.h exposes the shared path factory for ellipses and native CAD edges, phase bounds and entry/exit staging poses.
 - Preserve URIs robocrap_qml_module, RoboCrap.Viewport3D, Components and Styles. The retired
   RoboCrap.Backend element names are registered by Application's backendqmltypes.h. Main uses App;
   other QML may keep Backend as the application-URI alias. RDTResponse stays the same queued
   Q_GADGET, with rdtResponse registered by an Application foreign wrapper.
-- Application singletons (Machining, MachiningPreparation, Playback, Calibration, EndEffectors, Scene,
+- Application singletons (Machining, JobController, Playback, Measuring, EndEffectors, Scene,
   Hub, WorkspaceController) return main()-owned instances through create() and claimQmlSingleton:
   qFatal on a null instance, wrong thread or second live engine, then CppOwnership.
   QQmlEngine::setExternalSingletonInstance (Qt 6.12) is unavailable at the Qt 6.8 minimum.
   RobotController is not a QML type. main constructs ScenePlayback after the document and before
-  machining and calibration, and the workspace after its document, machining and end-effector owners.
+  machining and measuring, and the workspace after its document, machining and end-effector owners.
   Add no diagnostic context properties.
 - Both hot-reload branches declare the same application module; QML_OPTIONS holds build flags only.
   Application QML/config live in src/application/qml; paths relative to Application keep the qml/...
@@ -57,8 +57,8 @@ in [ARCHITECTURE.md](ARCHITECTURE.md); this file states only constraints.
   root owns deployment setup and installation. Deployed CAD/resources stay beside the executable.
   File/type moves require owning source-list/import updates; asset moves require resource-URL updates.
 - Source layout: resources/qrc/ holds the compiled resources (icons.qrc → qrc:/icons/, fonts.qrc →
-  qrc:/fonts/). Post-build and install copy `resources/qrc/config/db.json` beside the executable
-  only if absent; never compile it into the application. resources/deploy/ holds what deployment copies
+  qrc:/fonts/). Post-build and install copy `resources/deploy/config/devices.json` beside the executable
+  only if `devices.json` is absent there; never compile it into the application. resources/deploy/ holds what deployment copies
   beside the executable (cad/robot/kr10 BREPs, cad/**/*.stp converted to BREP); controller/
   holds KR C4 files (krl/R1/cell.src, krl/R1/Program/RSI/ programs, krl/R1/Program/UTILS/ helpers, templates/, rsi_config/, read-only
   snapshots/<date>/ copies of controller files); data/ holds input data that the application does not
@@ -86,8 +86,8 @@ in [ARCHITECTURE.md](ARCHITECTURE.md); this file states only constraints.
   re-applies selection after insert/remove/visibility changes. Replay follows stable ID order, restores
   visibility/diagnostics/selection/draft axis, never reallocates IDs, and needs no application QObject
   pointer, curve resampling or FK.
-- RobotController supplies DrawingPose with BASE-relative link, tool (spindle model), measuringTool
-  (probe model) and composed TCP/collet matrices;
+- RobotController supplies DrawingPose with BASE-relative links, spindleModelInBase, probeModelInBase
+  and the optional spindleTcpInBase and erInBase matrices;
   renderer axis setters take those absolute frames and compose no tool transforms. OccRobotAdapter
   converts matrices to gp_Trsf; OccScene/OccPart keep OCCT types. OccPart applies style/transform at
   creation and keeps its AIS shape/selection/topmost state. World/TCP/ER axes are separate
@@ -151,7 +151,7 @@ in [ARCHITECTURE.md](ARCHITECTURE.md); this file states only constraints.
 - Index edges, their distinct incident faces and vertices on the loaded CAD shape. Before accepting an
   edge verify the instance, native shape and source file digest. Return its curve type, trimmed curve length,
   adjacent face indices and available native endpoints with the instance, revision and placement. Replay
-  the selected owner on that instance. External admission requires distinct native endpoints, two oriented manifold supports and inside/outside material classification.
+  the selected owner on that instance. CAD-edge admission requires distinct native endpoints, two oriented manifold supports and inside/outside material classification.
   A line needs two planes; a circular trim needs its plane and coaxial cylindrical wall. For a planar spline, coincident areas of the wall and a normal extrusion must cover the sharp edge. Check curved trims against both face parameterizations.
   The native solid stays with the CAD owner; workers evaluate a detached OCCT curve over its directed trim. Serialize access to its geometric evaluator; no shared topology adaptor. The absolute dot product must
   be at most 1e-9 for both the pair of outward unit normals and the pair of inward section directions. Resolve the saved index
@@ -189,7 +189,8 @@ src/application/main.cpp; for QML registration also Build and modules.
   QML-facing models only on their owning thread.
 - Log device diagnostics with qInfo().noquote() on the device thread with category label, device name
   and text; main.cpp configures timestamps. No logging singleton, message type or GUI-thread relay.
-- `DeviceProfileModel` reads only the deployed `db.json`. Show endpoints read-only. Left-click
+- `DeviceProfileModel` reads only `devices.json` beside the executable. The seed contains
+  `plc` (AS332T-A), `rsi` (RSI 3.3) and `fts` (SI-660-60). Show endpoints read-only. Left-click
   selection affects only the row highlight. Each Action button uses its own row's validated
   `device(row)` and runner, never the selection. Disable invalid or unsupported rows and
   transitional states; allow Connect when disconnected and Disconnect when connected or bound.
@@ -215,7 +216,7 @@ src/application/main.cpp; for QML registration also Build and modules.
   SET_VAR and SNAPSHOT requests; writeMessage is private. The IO change frame and the SNAPSHOT reply both
   use protocol v1 and carry X1, Y1, X2, Y2, start-sequence step, program and result. Match the
   version-1 framing of `isp/RoboCrapPLC/`, exported per `isp/ISPSoft.md`.
-  `onLostConnection` calls `FB_RunShutdown`, which clears Y2.0 and discards pending requests on every disconnected scan before reopening the socket.
+  `WhileDisconnected` calls `FB_HandleDisconnected`, which clears Y2.0 and discards pending requests on every disconnected scan before reopening the socket.
   Start and probe Resume repeat the applicable checks in FB_RunSetVar. The panel never drives module 1 or starts a program.
   Start, Resume and spindle ON carry the GUI's local PLC state stamp through queued dispatch.
   Match SET_VAR by transaction, variable and attribute, and spindle WRITE_IO by transaction, device Y, module 2 and bit 0.
@@ -225,7 +226,9 @@ src/application/main.cpp; for QML registration also Build and modules.
   transaction ID and the same 1 s reply timeout. Append the retry if a spindle or ROBOT_ABORT request heads the queue, otherwise prepend it. A valid I/O change frame or matched SNAPSHOT success
   restores freshness and resets the retry allowance. The first stale frame before confirmed completion fails programs 1–3 and revokes corrections. Fresh feedback cannot revive the attempt. A second failure without intervening valid I/O
   disconnects the PLC. All Start actions and probe Resume require current I/O. SET_VAR commands are never retried.
-- RSI: the typed sampled job selects Calibration (1), Scan (2) or Chamfer (3). Calibration and Scan profile tables and Chamfer stream zero enter Prepared on installation. Program 3 requires the matching execution and installed External job. At Start verify the current source and live file digest against the sampled job. Hold the stream cursor at zero until the matched spindle ON confirmation. Send entry zero on the first eligible RSI request after confirmation. The selected Lead-in parameters must allow the spindle to reach operating speed before first possible material contact.
+- RSI: the typed sampled job selects Calibration (1), Scan (2) or Chamfer (3). Calibration and Scan profile tables and Chamfer stream zero enter Prepared on installation. Program 3 requires the matching execution and installed Chamfer job. At Start verify the current source and live file digest against the sampled job. Hold the stream cursor at zero until the matched spindle ON confirmation. Send entry zero on the first eligible RSI request after confirmation. The selected Lead-in parameters must allow the spindle to reach operating speed before first possible material contact.
+  Queue `ControllerJobIdentity` with a null execution UUID for installation. Match `rsiOperation` and
+  `rsiJobId` to the submitted kind and job ID. Only `SessionRecorder::openAttempt` assigns a fresh execution UUID.
   A malformed payload clears the installed ID and enters Revoked. A Start-high request in Prepared
   or Revoked receives zero corrections and Result 0. Stop is 1 unless a machining Result may already be held. In that case revoke corrections and wait for a fresh zero echo before the failure Stop. Only permission for the installed ID on a
   bound socket can admit a prepared table. Bind this permission to the recorder's execution UUID.
@@ -233,7 +236,7 @@ src/application/main.cpp; for QML registration also Build and modules.
   With permission, `RsiDevice` evaluates `profiles[TouchIndex - 1]` from the first Start = 1
   request after Idle; a Start = 1 request with another TouchIndex while not Idle first ends the run
   as Start = 0 does (consecutive searches may send no Start = 0 packet). Shared live packets require one numeric Operation equal to the installed and PLC-admitted job, a positive index for a probe or zero for Chamfer, and one binary Touch. Invalid fields during an admitted Search revoke permission. Only a numbered Search with Start high, Touch high and six finite actual axes emits
-  `touchDetected(diagnosticId, attempt, detection)` after the send attempt and capture bookkeeping.
+  `touchDetected(jobId, attempt, detection)` after the send attempt and capture bookkeeping.
   For numbered jobs snapshot the detecting request's IPOC, joints, touch-local progress and preceding
   commanded interval before processing any later request. Only a full cruise interval on consecutive
   IPOCs with a known preceding write qualifies. Preserve unqualified observations on failure. `RsiDevice` stores
@@ -261,7 +264,7 @@ producer/consumer; for OCCT adapters or robot presentation also Viewport and CAD
   checks and derive the accepted configuration from those frames. IkSolution has no FK frames; there
   is no angles-only checked IK; callers carry the accepted IkSolution as seed.
 - SceneEndEffectors owns accepted tool XYZABC and its optional reconstructed transform on the GUI
-  thread. Robot presentation and hole IK reuse spindleTcpFrame. External IK uses the product of the accepted ER/TCP pair.
+  thread. Robot presentation and ellipse-path IK reuse spindleTcpFrame. Native-edge IK uses the product of the accepted ER/TCP pair.
   Generate snapshots both tool matrices in the path. Reconstruct spindleTcpFrame from accepted coordinates,
   not the raw Apply product or rounded display values; compose FLANGE_ER * ER_TCP in that order.
   Commit coupled list/frame values before notifications; unchanged values must not invalidate paths;
@@ -270,7 +273,7 @@ producer/consumer; for OCCT adapters or robot presentation also Viewport and CAD
 - SceneModel owns SceneObject; QML changes scene state through model methods. SceneObject holds a
   plane, cylinder, intersection edge (with its two source IDs), EG22 or external STEP placement, calibration sphere or generated probe path
   (the shared immutable ProbeTouchMotion) by value in a std::variant; only a machining path has a child
-  QObject (exposed as geometry). Its properties list supplies the {label, value} rows of the
+  QObject (exposed as machiningPathData). Its properties list supplies the {label, value} rows of the
   Properties panel. Preserve stable scene-allocated IDs (0 = none), shared references and GUI-thread
   mutations. Numerical fitting/intersection belongs to Geometry; OCCT presentation to adapters.
   Decorative points/normals/axes take no part in picking or fit bounds. The sphere stand
@@ -307,11 +310,11 @@ producer/consumer; for OCCT adapters or robot presentation also Viewport and CAD
   input use whole-object IDs. An ordinary miss or Esc clears selection. Ctrl+click toggles the whole
   object in multiple selection. Selecting a tree row restores whole-object selection. An actual edge
   inspection error preserves the preceding selection. Analytical intersection Edges remain scene objects.
-  Machining receives the edge binding alongside the ordinary input ID. Saved External paths pin the binding,
+  Machining receives the edge binding alongside the ordinary input ID. Saved CAD-edge paths pin the binding,
   native end and face data, placement record, measured ER and manual TCP with the numerical motion.
-  The two native face indices in increasing order define the unflipped tool-axis sign. A saved External
+  The two native face indices in increasing order define the unflipped tool-axis sign. A saved CAD-edge
   motion requires its original instance, file digest, imported topology revision, accepted measured Precise placement
-  revision and BASE transform. At Generate add the live revision to the submitted placement copy for source checks and the External archive, not to installation state. Regeneration after a placement change copies the binding with the current
+  revision and BASE transform. At Generate add the live revision to the submitted placement copy for source checks and the Chamfer archive, not to installation state. Regeneration after a placement change copies the binding with the current
   accepted transform and resolves the original native index on the verified solid. A changed CAD file
   or topology requires a fresh edge selection.
 - Native XYZ is shared by EG22 and the machining workpiece. Read the outward sides of the
@@ -325,7 +328,7 @@ producer/consumer; for OCCT adapters or robot presentation also Viewport and CAD
   Apply the measured frame times inverse native frame. Check EG22 extents inward from the
   corner; preserve Combined Calibration geometry. Draw the gauge solid and native axes without a stand.
   Fit new Locate and Scan measurements against signed datums once. On restore decode the accepted rigid four-row transform matrix directly, using the same layout as archives. No unsigned or signed restart fit. Hold EG22 until matching BREP completion; missing STEP retains the owner and matrix without motion.
-  Match ProbeGaugeMount by physical owner, positive session-local placement revision, CAD revision and pose, never an observation digest. First placement and restore start at 1. Check the live predecessor and advance once per new placement, including an equal pose, but not on unchanged Rough Apply. Verify the scene target, mounted drawing, STEP import where applicable and current CAD bytes independently. Stage before saving and roll back drawing failures without publishing the replacement.
+  Match CadMount by physical owner, positive session-local placement revision, CAD revision and pose, never an observation digest. First placement and restore start at 1. Check the live predecessor and advance once per new placement, including an equal pose, but not on unchanged Rough Apply. Verify the scene target, mounted drawing, STEP import where applicable and current CAD bytes independently. Stage before saving and roll back drawing failures without publishing the replacement.
 
 ## Machining and playback
 
@@ -345,18 +348,18 @@ Apply Geometry and scene to numerical changes.
   different data.
 - For each of LeadIn, Machining and LeadOut, pass progress from 0 through 1 to the path's
   evaluatePhase and phaseArcDifferential. Progress 1 evaluates that phase's own endpoint.
-  Request stagingPose separately for entry and exit. The hole geometry owns the angular wrap,
-  ellipse and lead calculations, and coincident staging origins. Historical v2 jobs take both staging origins from the entry row.
+  Request stagingPose separately for entry and exit. The intersection path owns the angular wrap,
+  ellipse and lead calculations, and coincident staging origins.
   Straight phases extend the trimmed line by independent mm spans at fixed orientation with zero curvature.
   Arc cuts turn the section through the actual native sweep, with TCP length equal to midpoint radius times sweep in radians.
-  External leads translate along the endpoint tangent only. Hold the analytical TCP orientation and radial normal at the directed cut start throughout Lead-in and at the directed cut end throughout Lead-out. Match the complete pose, not necessarily angular velocity, at each junction.
+  Native-edge leads translate along the endpoint tangent only. Hold the analytical TCP orientation and radial normal at the directed cut start throughout Lead-in and at the directed cut end throughout Lead-out. Match the complete pose, not necessarily angular velocity, at each junction.
   Within the spline cut, preserve tangent and signed frame rotation per millimetre across knots. Use native one-sided derivatives in the same cut distance map. Bound signed curvature over full spans and reject a folded or self-intersecting setback band.
   At both free ends check the nominal cylindrical cutting band over the whole staging LIN against the mounted solid. This is not a shank, fixture or robot collision check.
   Apply the same finite, nonnegative setback to both incident faces. For a positive setback the TCP
   follows the midpoint between shoulders of the 45° bevel. At zero it follows the original CAD edge.
   In both cases, orient ER Y before flipping along the higher-index face's inward direction minus the
   lower-index face's inward direction. Point the TCP radial direction opposite the
-  outward normal. Offset each free end outward for its own staging pose. V3 External Sampling reads each saved staging TCP and its own joints.
+  outward normal. Offset each free end outward for its own staging pose. Chamfer Sampling reads each saved staging TCP and its own joints.
 - Lead evaluation may skip overwritten machining transform composition only after the existing
   axis-sign/basis, positive-depth and finite-position checks. Preserve the final lead basis checks and
   exact complete junction poses. Fixed chamfer trigonometry belongs to each immutable path; keep
@@ -369,17 +372,17 @@ Apply Geometry and scene to numerical changes.
 - Fix central points/times before IK using the path's three finite nonnegative curvature bounds
   (1/mm, in ChamferPhases order). At zero curvature, constant feed gives one geometric interval.
   During a ramp the tangential acceleration still determines the count at the 0.01 mm chord tolerance.
-  For External lead-in, cut and lead-out preview spans, also require at least ceil(peak speed in mm/s
+  For native-edge lead-in, cut and lead-out preview spans, also require at least ceil(peak speed in mm/s
   × span duration in s / 4 mm) intervals. Space times evenly within each span and share its exact
-  endpoints with adjacent spans. On a curved External cut, bound the absolute tangent rotation in each time interval to a quadrant, including across inflections. Hole previews and staging LIN transfers use their existing schedules.
+  endpoints with adjacent spans. On a curved CAD-edge cut, bound the absolute tangent rotation in each time interval to a quadrant, including across inflections. Ellipse previews and staging LIN transfers use their existing schedules.
   Keep the positive arc-speed, duration, time-resolution and point-count checks. Within one Generate worker share three
   central arc-length maps, timing and schedule, constructed only when a candidate reaches the curve
   (ChamferCentralPreparation::prepare). Cache analytical targets/failures only at reached scheduled
   indices (CentralPath::target); solve/check joints anew for each seed.
 - MotionBuilder builds every motion from HOME with appendPtp (joint steps ≤ 2°, ptpDuration, quintic
-  smoothstep) and appendPath for a TimedPath (LinearPath for LIN/CIRC, CentralPath for the chamfer
+  smoothstep) and appendPath for a TimedPath (TransferPath for LIN/CIRC, CentralPath for the chamfer
   curve). appendPath checks in order: path start against the preceding stored TCP (0.0001 mm,
-  0.000001 rotation entries); per scheduled point seeded ChamferTcpSolver::solveTcp and the new
+  0.000001 rotation entries); per scheduled point seeded TcpSolver::solveTcp and the new
   interval's joint speed; the grouped rate inspection (secants ≥ 1e-4 s from rest to rest: grouped
   joint speeds, XYZ acceleration of prescribed targets, the stop at the segment end); the segment's
   spline. A segment is stored only after all checks pass. Errors read
@@ -420,7 +423,7 @@ Apply Geometry and scene to numerical changes.
 - Rated joint speeds come from the robot model (equal to KR C4 machine data), without simulation caps.
   ChamferMotion::create and ProbeTouchMotion::create take model/tool/timing once through
   ratedRobotSetup and resolve jointSpeed before IK or splines; inner candidates reuse that setup. Path
-  and RSI speeds share chamferJointSpeedError. The grouped inspection skips adjacent speed comparisons
+  and RSI speeds share jointSpeedError. The grouped inspection skips adjacent speed comparisons
   already accepted while appending but rechecks grouped intervals. The XYZ bound defaults to
   $ACC_MA.CP = 10000 mm/s² (KSS ceiling for programmed CP acceleration; not monitored for RSI). The
   controller has no fixed joint-acceleration value (dynamic model), so joint-acceleration magnitude
@@ -434,21 +437,21 @@ Apply Geometry and scene to numerical changes.
   browsing and closing its editor do not invalidate them. Select the result only without a later
   operator selection action. Internal row pruning is not such an action. A successful Machining
   replacement retires the previous path even when generated from a different edge.
-  Recheck the accepted placement in memory and current CAD bytes before accepting an External motion and
+  Recheck the accepted placement in memory and current CAD bytes before accepting a CAD-edge motion and
   before starting or resuming its Dry Run. Watch the external CAD file for changes and end an invalidated
-  External motion through its playback owner. Removing or relocating a workpiece removes its dependent motion.
+  CAD-edge motion through its playback owner. Removing or relocating a workpiece removes its dependent motion.
 - Saved paths own immutable geometry/model/TCP/settings snapshots; workpiece-bound motion does not survive replacement of its placement. Robot
   model or TCP changes invalidate playback until regeneration; a sphere replacement, measuring TCP
   change or robot model change removes the calibration path. Preserve pause/resume, Stop-to-HOME,
   completion at HOME and cleanup on readiness loss, mode change or path deletion. Selection cannot
   replace running motion; block generation during playback.
 - Generate has no profiling command or statistics output. After a worker finishes, SceneMachining logs
-  one line (point count and movement seconds, or the error); SceneCalibration logs calibration and
+  one line (point count and movement seconds, or the error); SceneMeasuring logs calibration and
   verification touch counts, points, movement seconds and minimum transfer/strut clearances, or the
   error. The candidate's last error
   string remains the UI error. MotionBuilder, the chamfer start search and RSI sampling share
-  ChamferTcpSolver::solveTcp.
-- Calibration Generate calls createProbeTouchPlan with the sphere parameters alone to retain the Calibration and Verification passes.
+  TcpSolver::solveTcp.
+- Calibration Generate calls createSphereTouchPlan with the sphere parameters alone to retain the Calibration and Verification passes.
   The combined plan stores one finite positive Search feed (default 1.0 mm/s) for every Calibration, Verification and Gauge touch.
   The sphere centre, radii, strut and placed gauge define the geometry.
   Each pass keeps a fixed probe orientation. G1 is stylus down
@@ -465,7 +468,7 @@ Apply Geometry and scene to numerical changes.
   Calibration Generate sets non-search LIN/CIRC limits on its own robot setup (15 mm/s, 100 mm/s²).
   Both Scan branches use the shared setup defaults (10 mm/s, 20 mm/s²). Calibration RSI Sampling
   takes the plan and transfer limits from the saved ProbeTouchMotion for the job file and session record.
-  Calibration requires the placed gauge. Its single Generate Path appends eight four-point gauge passes after sphere verification. Each probe orientation (G2 then G1) visits A, B, B reversed and A reversed.
+  Combined Calibration requires the placed gauge. Generate appends eight four-point gauge passes after sphere verification. Each probe orientation (G2 then G1) visits A, B, B reversed and A reversed.
   Stage face or orientation changes through exit and entry. Each motion step carries its own
   movement kind. Gauge transfers are straight and sphere transfers are circular. Draw and play
   the saved timed joints with the same ScenePlayback and robot as Calibration. Both orientation-change
@@ -475,7 +478,7 @@ Apply Geometry and scene to numerical changes.
   and EG22 identity, pose, placement revision and CAD revision. Replacing either fixture or the measuring TCP invalidates the combined path.
 - RSI: before edits read the Chamfer contract ([Program 3 in AUT EXT](../controller/RSI_Chamfer_CONTRACT.md#program-3-in-aut-ext), frames, signals, offset reconstruction, diagnostics and the job reader).
   For numbered jobs also read the applicable [Calibration](../controller/RSI_Probe_Calibration_CONTRACT.md) or
-  [Scan](../controller/RSI_Probe_Scan_CONTRACT.md) contract for search streams, job files, KRL flow and records. Then read chamferrsistream, probersistream, scenemachiningpreparation
+  [Scan](../controller/RSI_Probe_Scan_CONTRACT.md) contract for search streams, job files, KRL flow and records. Then read chamferrsistream, probersistream, scenejobcontroller
   and devices/rsi/rsidevice. The constraints below are not repeated there:
   - Sampling success, a bound socket or a delivered reply is not controller readiness and never grants
     permission to move the robot. No operation archives a disconnected sample.
@@ -484,15 +487,21 @@ Apply Geometry and scene to numerical changes.
     interval being ≥ 4 ms. Keep composed TCP feedback separate from FK residual checking.
   - ChamferMotion::create rejects transfer speed above $VEL_MA.CP and acceleration above
     cartesianAcceleration. The Chamfer reader checks both positive values against the live KRL limits before the first HOME.
-  - SceneMachiningPreparation admits one selected generated path. Refusal preserves the previous live job.
+  - SceneJobController admits one selected generated path. Refusal preserves the previous live job.
     Once admitted, retire the outgoing table synchronously on ControlIO, then remove the working and legacy files.
     Pin the submitted path ID, name and immutable motion/setup independently of tree selection. Playing or paused
     preview excludes Sampling; Sampling excludes starting or resuming Dry Run through installation and archive commit.
     Keep the first observed source/device failure even if conditions recover while the worker is running.
-  - Require a connected RSI socket for all routes. External Chamfer also requires continuous idle PLC/RSI feedback,
-    the accepted measured Precise placement, actual CAD binding and the saved tool/model revision. Internal and
-    intersection-derived paths are preview-only. Classify each rounded staging/lead target using its saved joints.
+  - Require a connected RSI socket for all routes. Chamfer also requires continuous idle PLC/RSI feedback,
+    the accepted measured Precise placement, actual CAD binding and the saved tool/model revision.
+    Intersection-derived paths support Generate and Dry Run only. Classify each rounded staging/lead target using its saved joints.
     Generate still captures the full ER-in-flange and TCP-in-ER transforms for both geometries.
+  - Row 1 of `shared_data.txt` is one ASCII SessionKind digit followed by CRLF: Combined Calibration 1,
+    Sphere or Planar Scan 2, eligible CAD-edge Chamfer 3. No version or compatibility reader.
+    Require that exact row before the payload, independent full PsIn and PsOut for Chamfer, and
+    validated command order for probes. Reject failed reads, invalid poses, out-of-range CP rates,
+    non-CR/LF tails, non-EOF errors and failed close. Never use partial data. Follow the
+    [reader-only checks and paired deployment](../WORKFLOW_VALIDATION.md#shared-job-readers-and-deployment).
   - Write the exact shared_data.txt atomically; queue the typed table without permission. Wait up to two seconds
     for ControlIO's matching operation, job ID and acceptance, not controller motion or KRL file-read acknowledgement.
     Recheck the bound source and live digest; only then publish the staged sampled folder and arm the recorder.
@@ -502,7 +511,7 @@ Apply Geometry and scene to numerical changes.
   - Planar RSI Sampling accepts the saved three-face motion after checking its accepted definition, mounted
     CAD and placement revisions, native face planes, signed approach sides and included material points.
     The shared probe sampler numbers each Approach once for plan.csv and the profile table. Scan Path Properties shows the sampled job ID.
-    The sampled archive contains the confirmed shared_data.txt (first row `4;2`) and its `inputs.shared_data_sha256`.
+    The sampled archive contains the confirmed shared_data.txt (first row `2`) and its `inputs.shared_data_sha256`.
     Physical Scan requires the complete applied Combined result and matching TCP. Bind the applied source and EG22 pair, not calibration contact distances. No historical fallback. A changed source or pair invalidates Sampling even at unchanged TCP.
     For either Planar owner take the selected group's EG22 radius for plane offsets. Optional live sphere and strut geometry supplies clearance only.
     Sphere Sampling binds the original SPH25 scene ID and accepted placement. Add each effective radius to the current nominal sphere radius for the fixed G1 and G2 distances. No mounted EG22 or grid is required.
@@ -551,9 +560,9 @@ Apply Geometry and scene to numerical changes.
     The worker discards each checked increment. ControlIO evaluates the same profile on each moving reply.
     Recheck the submitted motion, measuring setup, accepted sphere placement,
     and current EG22 mounting, placement record and CAD. Use the common confirmation and archive sequence
-    for the numbered profiles and shared_data.txt (first row `4;1`). Calibration and Scan share session opening
+    for the numbered profiles and shared_data.txt (first row `1`). Calibration and Scan share session opening
     and live file checks before sending the selected program.
-  - ProbeRun owns one selected program, sampled job and execution UUID. Programs 1 and 2 retain the sampled probe motion through final capture. Program 3 uses the same recorder and PLC handover with spindle OFF and a completed RSI exchange. Program 3 cannot enter Resume or dispatch probe measurements.
+  - RobotProgramRun owns one selected program, sampled job and execution UUID. Programs 1 and 2 retain the sampled probe motion through final capture. Program 3 uses the same recorder and PLC handover with spindle OFF and a completed RSI exchange. Program 3 cannot enter Resume or dispatch probe measurements.
     Start requires step IDLE, X1.0 and X1.7 on and X1.6 off. DeviceRunner::dataUpdated delivers the
     matched PLC reply and fresh I/O. After observing the requested program's non-idle start sequence,
     grant correction permission only with the reply accepted, APPL_RUN on, PGNO_REQ off and execution
@@ -564,8 +573,8 @@ Apply Geometry and scene to numerical changes.
     All three programs require the PC to observe X1.1 low during the acknowledged application, then high and still high at CELL handover. Resume reports program 0 and retains the original probe identity and observations locally. Freeze terminal evidence before recovery.
     A failed start, disconnect, invalidation or leaving AUT EXT revokes permission and requests final capture.
     A failed attempt holds its job through capture closure and the recovery conditions for its operation.
-    Every released job requires fresh Sampling. resumeCalibration sends PLC
-    resumeRobot only when canResumeCalibration holds (program interrupted, step IDLE, X1.0, X1.2, X1.6 on,
+    Every released job requires fresh Sampling. resumeProbeAttempt sends PLC
+    resumeRobot only when canResumeProbeAttempt holds (program interrupted, step IDLE, X1.0, X1.2, X1.6 on,
     X1.4 and X1.3 off). After a Passive STOP the operator acknowledges the message on the smartPAD
     before Resume. An observed resume sequence returning to IDLE without success keeps the same run
     and shows its error. Only a matched Resume, non-idle step and RESUMED with running feedback and X1.3 clear restore motion. From takeover, loss of X1.2 or unexplained APPL_RUN loss fails the attempt and requires T1 recovery.
@@ -573,14 +582,14 @@ Apply Geometry and scene to numerical changes.
     even on failure. A final capture matching both the job ID and execution UUID seals touch admission
     after earlier queued detections. With current sampled sources and all expected finite, ordered detections, fitProbeCalibration
     runs on the GUI thread while SessionRecorder still owns the session. A missing flush, absent RSI data or dropped rows fail the record.
-    A fit supplies `residual_sets.csv` and the execution's `result`, including contact distances and verification. Preparation holds the full-precision changes, attempt and sampled source through archive Retry/Cancel, blocking Start and job replacement. Hardware release follows capture closure.
-    Only matching writer success supplies the actual execution folder basename to SceneCalibration::recordCalibrationResult. Keep job ID and UUID for live matching and records, not in application state.
+    A fit supplies `residual_sets.csv` and the execution's `result`, including contact distances and verification. SceneJobController holds the full-precision changes, attempt and sampled source through archive Retry/Cancel, blocking Start and job replacement. Hardware release follows capture closure.
+    Only matching writer success supplies the actual execution folder basename to SceneMeasuring::recordCalibrationResult. Keep job ID and UUID for live matching and records, not in application state.
     Reassign rechecks both Precise fixtures, mounting, CAD and probe setup. Commit the primary ball and sphere centres, both EG22 effective radii, length and source, matching statistics and folder ID together before publishing. Preserve ABC. Never substitute the Verification centre or rounded archive values. A failed write retains the old values and review. Success removes the calibration path, not sampling records.
   - ControlIO timestamps and stores requests, decodes them for the live protocol, and encodes the
     reply. File formatting, disk writes and waiting for writers stay off the receive path. Replacing
     a table flushes its capture before installing the new table. The recorder associates captures
     by job ID and execution UUID with the open session. No unsolicited pendant capture creates a record.
-    Keep the PLC history boundary on table retirement. On shutdown preparation retains the
+    Keep the PLC history boundary on table retirement. On shutdown SceneJobController retains the
     job until the recorder drains queued captures after DeviceHub::stopAll. A worker decodes the
     stored XML for both RSI tables and commits the session files individually, `session.json` last.
 
@@ -616,7 +625,7 @@ registration, module names or resources.
   use Colors.background.dp04, Colors.foreground.medium text and a Colors.background.dp24 border even
   on focus. Preserve field dimensions, mouse selection and copying, including for ER coordinates.
   Disabled fields retain a transparent fill.
-- Measuring EE/Machining EE settings open in the right Properties area; Close restores object
+- Measuring EE/Spindle EE settings open in the right Properties area; Close restores object
   properties. Measuring EE edits the ruby ball centre TCP with Apply. End-effector numeric fields show
   four decimals and accept at most four fractional digits. Apply passes the original TCP coordinate
   whenever the entry equals its displayed numeric value. The read-only ER pose retains full precision.
@@ -638,10 +647,11 @@ registration, module names or resources.
   the target's current placement is Precise from an accepted Scan. For non-CAD inputs, retain the
   nonzero input ID check so intersection-derived edges can generate offline.
   On invocation, retain backend CAD edge admission and report any rejection in the fixed footer.
-  The External chamfer editor shows a read-only 45° angle in Properties. Internal chamfer retains its editable angle.
+  Choose the `Chamfer` editor fields by `hasCadEdge` (CAD edge binding), never by `cadEdgeLabel` or Generate availability.
+  A CAD binding selects a read-only 45° angle; intersection paths retain an editable angle. Neither source identifies the tool arrangement.
   Keep the selected CAD edge highlighted. Show both travel and ER Y arrows on open, reverse each with its own switch
   and remove both on close. Generate and Cancel stay below the scrolling fields.
-  On a saved External path, show the nominal cutter radius as “Cutter radius, mm” and its signed surface
+  On a saved CAD-edge path, show the nominal cutter radius as “Cutter radius, mm” and its signed surface
   separation as “Surface offset, mm”. Size the label column from the displayed labels and reserve room for values.
 - The existing Properties panel displays read-only CAD-edge rows for the workpiece name and ID, curve type,
   edge index, length in mm, adjacent face indices and start/end coordinates in CAD and BASE in mm.
@@ -687,24 +697,24 @@ registration, module names or resources.
 - Both measuring workspaces expose Create Scan, Start Scan and Resume. The selected generated path chooses Dry Run
   and RSI Sampling. Paused playback retains its owner. Physical Resume uses the interrupted job independently of selection.
   Start Calibration reflects admission for the selected combined path. The existing status line reports the confirmed job and actual archive folder, or the preparation error. In Calibration, Generate Path with an empty selection
-  or the combined path selected opens the shared editor titled Calibration Path. The target is fixed at SPH25 + EG22,
+  or the combined path selected opens the Combined Calibration editor (title: Calibration Path). The target is fixed at SPH25 + EG22,
   Group is hidden and Search feed is the only editable field. Cancel discards the draft. Failure retains the draft and previous path for retry.
   Successful generation closes the editor and selects the replacement if no later selection intervened. An incompatible selection, workspace change or another editor closes the draft.
-  Sphere Scan opens that editor for SPH25 and G1 + G2 with only the search feed editable.
+  Sphere Scan uses the same panel (title: Scan Path) for SPH25 and G1 + G2 with only the search feed editable.
   Fixture Properties: Name, State, Visible, Show Points, Geometry. Points counts all active readings; Show Points draws markers from the same list. No workpiece Scan point display. EG22 shows nominal length, BASE origin and native axes. SPH25 shows nominal dimensions and one BASE origin.
   Rough JOG and Sphere Scan centres show stored Fit RMS, radius/diameter pairs and independent Ball-center and Compensated switches. JOG uses one shell and its radius minus the Rough ruby radius. Scan uses one switch for both saved G1/G2 shells and the nominal sphere for compensation. Calibration centres show only nominal geometry, without fit rows or switches. Keep Points and Show Points for the accepted Scan. Preserve fixture visibility and switches across staged replacement.
   Delete in Calibration is restricted to Scan Paths.
   The status bar keeps a fixed "AUT EXT" indicator after the mode label (green while the PLC is
-  connected and X1.0 is on, gray otherwise) and shows the calibration run progress
+  connected and X1.0 is on, gray otherwise) and shows the machining status or probe attempt progress
   first in its existing label in every mode. The condition that supplies the displayed text also determines its color.
   Use `Colors.maxColor` for errors (including invalid input, incompatible paths and E-STOP),
   `Colors.minColor` for operator guidance, and `Colors.foreground.medium` for normal information and progress.
   An interruption or grid error displayed alongside progress or a picking prompt determines the line color.
-  After matching archive success, calibrationRunFinished opens CalibrationResultWindow. Main restores pending reviews on component recreation; snapshot Scan values before opening. Use fixed application-modal bodies: Calibration 514 × 415, Sphere 514 × 322, Planar 514 × 406 pixels. Reserve error space and a fixed footer. Keep the dark neutral Cancel style here, on Scan Path and in the Planar editor.
+  For Combined, calibrationOutcomeReady reports an attempt failure or opens MeasurementResultWindow after matching archive success and review preparation. Main restores pending reviews on component recreation; snapshot Scan values before opening. Use fixed application-modal bodies: Calibration 514 × 415, Sphere 514 × 322, Planar 514 × 406 pixels. Reserve error space and a fixed footer. Keep the dark neutral Cancel style here, on Scan Path and in the Planar editor.
   Calibration review and Last calibration share nine rows: local Date from folder prefix, flange ball centre, calibration-time BASE sphere centre, G1 and G2 effective radii separately, EG22 reference, quantile, repeatability with subscript and sets outside bound out of total. Render trusted labels separately from plain values. lastCalibrationChanged refreshes accepted rows only.
   Scan complete names the original target. Show equal columns for absolute fit in BASE and signed displacement, four decimals in mm and degrees. Sphere: XYZ fitted minus sampled in BASE. Planar: XYZABC from the fitted matrix and from inverse sampled matrix times fitted matrix in the previous object frame, using principal angles. Confirm affected Planar recalculation before Reassign.
   Retain the OK-only Calibration failed dialog for capture or fit errors and native archive Retry/Cancel for either route. Keep failed commits retryable with inline errors. Cancel or native close leaves the archive and accepted values intact. Combined result errors also use
-  the native “Probe settings” dialog. Parameter Apply errors belong in the Status Bar.
+  the native “Calibration result” dialog. Parameter Apply errors belong in the Status Bar.
   With nothing selected,
   Properties shows the last calibration rows (muted label above each bright, unframed value) or "No calibration result." in
   Measuring / Calibration and stays empty in other modes. Otherwise the label shows the playback status while calibration

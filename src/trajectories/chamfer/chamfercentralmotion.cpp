@@ -64,7 +64,7 @@ DistanceState leadOutState(const ChamferCentralProfile& profile, double seconds)
 
 ChamferCentralMotion::ChamferCentralMotion(const ChamferPath& path,
                                          std::array<ChamferArcLength, 3> lengths,
-                                         const ChamferTimingParameters& timing)
+                                         const MotionTimingParameters& timing)
   : m_path(path), m_lengths(std::move(lengths))
 {
   for (std::size_t index = 0; index < m_profiles.size(); ++index) {
@@ -107,7 +107,7 @@ QString ChamferCentralMotion::initializeTiming(double fraction)
 }
 
 ChamferCentralMotionResult ChamferCentralMotion::create(const ChamferPath& path,
-                                                       const ChamferTimingParameters& timing)
+                                                       const MotionTimingParameters& timing)
 {
   if (!positiveFinite(timing.machiningFeed))
     return {{}, QStringLiteral("Machining speed must be finite and positive.")};

@@ -67,7 +67,7 @@ private:
 class TouchMotionBuilder
 {
 public:
-  TouchMotionBuilder(const ProbeTouchPlan& plan, const ChamferRobotSetup& robot)
+  TouchMotionBuilder(const ProbeTouchPlan& plan, const MotionRobotSetup& robot)
     : m_plan(plan), m_robot(robot), m_motion(robot) {}
 
   BuildResult build()
@@ -112,7 +112,7 @@ private:
     if (profile && step.kind == ProbeRsiStepKind::Circ)
       profile = circularProfile(*profile, m_plan.sphere->sphereCentre);
     if (!profile) return QStringLiteral("Invalid or degenerate LIN or CIRC profile.");
-    return m_motion.appendPath(LinearPath(*profile, label), MotionInterpolation::Spline);
+    return m_motion.appendPath(TransferPath(*profile, label), MotionInterpolation::Spline);
   }
 
   // PTP traverses a straight line in joint coordinates. Over one stored interval, using joint
@@ -158,7 +158,7 @@ private:
   }
 
   const ProbeTouchPlan& m_plan;
-  const ChamferRobotSetup& m_robot;
+  const MotionRobotSetup& m_robot;
   MotionBuilder m_motion;
   ProbeClearances m_clearances;
 };
@@ -213,12 +213,12 @@ QVector<ProbeMotionStep> probeMotionSteps(const ProbeTouchPlan& plan)
     if (!previous || pass.group != previous->group || pass.face != previous->face || pass.sourceFace != previous->sourceFace) {
       if (previous)
         steps.append(ProbeMotionStep{{index - 1, 0, ProbeSegment::Retreat}, ProbeRsiStepKind::Lin, previous->exit});
-      const auto toEntry = previous && pass.face == ProbeFace::Refine
+      const auto toEntry = previous && pass.face == ProbeFace::PlanarDatum
           ? ProbeRsiStepKind::Lin : ProbeRsiStepKind::Ptp;
       const ProbeMotionPhase entryPhase{index, 0, ProbeSegment::ToEntry};
-      const bool betweenRefineFaces = previous && pass.face == ProbeFace::Refine
+      const bool betweenPlanarFaces = previous && pass.face == ProbeFace::PlanarDatum
           && previous->face == pass.face && previous->group == pass.group;
-      if (betweenRefineFaces) {
+      if (betweenPlanarFaces) {
         const V3d& normal = previous->touches.back().normal;
         const V3d entryToExit = (previous->exit - pass.entry).topRightCorner<3, 1>();
         M4d intermediate = pass.entry;
@@ -226,7 +226,7 @@ QVector<ProbeMotionStep> probeMotionSteps(const ProbeTouchPlan& plan)
         if (!samePose(previous->exit, intermediate) && !samePose(intermediate, pass.entry))
           steps.append(ProbeMotionStep{entryPhase, ProbeRsiStepKind::Lin, intermediate});
       }
-      if (!betweenRefineFaces || !samePose(steps.constLast().target, pass.entry))
+      if (!betweenPlanarFaces || !samePose(steps.constLast().target, pass.entry))
         steps.append(ProbeMotionStep{entryPhase, toEntry, pass.entry});
       steps.append(ProbeMotionStep{{index, 0, ProbeSegment::Descend}, ProbeRsiStepKind::Lin, first});
     } else if (first != previous->touches.back().start) {
@@ -251,10 +251,10 @@ QString ProbeMotionPhase::text(const ProbeTouchPlan& plan) const
   static const std::array<const char*, 7> names{"to entry", "descend", "transfer", "approach", "retract",
                                                 "retreat", "return HOME"};
   const QString name = QString::fromLatin1(names[static_cast<std::size_t>(segment)]);
-  if (pass < 0 && (plan.passes.isEmpty() || plan.passes.back().face != ProbeFace::Refine))
+  if (pass < 0 && (plan.passes.isEmpty() || plan.passes.back().face != ProbeFace::PlanarDatum))
     return QStringLiteral("Exit: ") + name;
   const ProbeTouchPass& owner = pass < 0 ? plan.passes.back() : plan.passes[pass];
-  if (owner.face == ProbeFace::Refine) {
+  if (owner.face == ProbeFace::PlanarDatum) {
     const bool leaving = segment == ProbeSegment::Retreat || segment == ProbeSegment::ReturnHome;
     const auto cell = touch > 0 ? owner.touches[touch - 1].cell : (leaving ? owner.touches.back() : owner.touches.front()).cell;
     return QStringLiteral("%1 (%2,%3): %4").arg(owner.label()).arg(cell.x()).arg(cell.y()).arg(name);
@@ -269,7 +269,7 @@ QString ProbeMotionPhase::text(const ProbeTouchPlan& plan) const
 std::variant<M4d, QString> ProbeTouchMotion::measuredTcp(const V6d& joints) const
 {
   const auto& setup = robot();
-  const auto error = chamferJointPositionError(joints, setup.model);
+  const auto error = jointPositionError(joints, setup.model);
   if (!error.isEmpty()) return error;
   const M4d tcp = Kr10Kinematics(setup.model).solveFK(joints).back() * setup.flangeToTcp;
   if (!tcp.allFinite()) return QStringLiteral("Measured TCP pose is not finite.");
@@ -324,7 +324,7 @@ QVector<ProbeScanObservation> ProbeTouchMotion::acquireScan(const QVector<Sample
   return rows;
 }
 
-ProbeTouchMotionResult ProbeTouchMotion::create(const ProbeTouchPlan& plan, const ChamferRobotSetup& robot)
+ProbeTouchMotionResult ProbeTouchMotion::create(const ProbeTouchPlan& plan, const MotionRobotSetup& robot)
 {
   const auto rated = ratedRobotSetup(robot);
   if (!rated.robot) return {{}, rated.error};

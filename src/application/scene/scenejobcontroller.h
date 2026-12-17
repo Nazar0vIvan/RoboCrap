@@ -1,7 +1,7 @@
 #pragma once
 
-#include "proberun.h"
-#include "scenecalibration.h"
+#include "robotprogramrun.h"
+#include "scenemeasuring.h"
 #include "scenemachining.h"
 
 #include <QTimer>
@@ -13,8 +13,8 @@
 class DeviceRunner;
 class SessionRecorder;
 
-// Owns preparation from admission through confirmed installation and sampled archive commit.
-class SceneMachiningPreparation final : public QObject
+// Coordinates Sampling and execution of one Combined, Scan or Chamfer job.
+class SceneJobController final : public QObject
 {
   Q_OBJECT
   Q_PROPERTY(StatusMessage dryRunStatus READ dryRunStatus NOTIFY availabilityChanged FINAL)
@@ -35,18 +35,18 @@ class SceneMachiningPreparation final : public QObject
   Q_PROPERTY(QVariantList scanDisplacement READ scanDisplacement NOTIFY scanResultChanged FINAL)
   Q_PROPERTY(bool scanArchiveFailed READ scanArchiveFailed NOTIFY scanResultChanged FINAL)
   Q_PROPERTY(QString calibrationArchiveError READ calibrationArchiveError NOTIFY calibrationArchiveErrorChanged FINAL)
-  Q_PROPERTY(bool canResumeCalibration READ canResumeCalibration NOTIFY availabilityChanged FINAL)
+  Q_PROPERTY(bool canResumeProbeAttempt READ canResumeProbeAttempt NOTIFY availabilityChanged FINAL)
   Q_PROPERTY(StatusMessage interruptionStatus READ interruptionStatus NOTIFY availabilityChanged FINAL)
-  Q_PROPERTY(bool calibrationRunning READ calibrationRunning NOTIFY calibrationRunChanged FINAL)
-  Q_PROPERTY(int calibrationDetected READ calibrationDetected NOTIFY calibrationRunChanged FINAL)
-  Q_PROPERTY(int calibrationTouchCount READ calibrationTouchCount NOTIFY preparedChanged FINAL)
-  Q_PROPERTY(QString calibrationRunError READ calibrationRunError NOTIFY calibrationRunChanged FINAL)
+  Q_PROPERTY(bool attemptActive READ attemptActive NOTIFY attemptChanged FINAL)
+  Q_PROPERTY(int detectedTouchCount READ detectedTouchCount NOTIFY attemptChanged FINAL)
+  Q_PROPERTY(int plannedTouchCount READ plannedTouchCount NOTIFY preparedChanged FINAL)
+  Q_PROPERTY(QString attemptError READ attemptError NOTIFY attemptChanged FINAL)
 
 public:
   enum MachiningCommand { StartMachining, StopMachining, ReleaseMachining };
   Q_ENUM(MachiningCommand)
-  SceneMachiningPreparation(WorkspaceController* workspace, SceneMachining* machining, SceneCalibration* calibration);
-  ~SceneMachiningPreparation() override;
+  SceneJobController(WorkspaceController* workspace, SceneMachining* machining, SceneMeasuring* measuring);
+  ~SceneJobController() override;
   StatusMessage dryRunStatus() const;
   Q_INVOKABLE void dryRun();
   StatusMessage samplingStatus() const;
@@ -64,10 +64,10 @@ public:
   Q_INVOKABLE void prepare();
   void shutdown();
   // GUI-thread runners supply the current controller program and RSI exchange state.
-  void attachPlc(DeviceRunner* plc, DeviceRunner* rsi = nullptr);
+  void attachControllers(DeviceRunner* plc, DeviceRunner* rsi = nullptr);
   // The recorder for sampled plans and executed sessions, attached once after construction.
   void attachRecorder(SessionRecorder* recorder);
-  void confirmInstallation(const ProbeAttempt& table, bool accepted);
+  void confirmInstallation(const ControllerJobIdentity& table, bool accepted);
   bool scanRunning() const { return m_run.scan(); }
   QVariantList scanFittedCentre() const { return m_scan.fittedCentre(); }
   QVariantList scanFittedFrame() const { return m_scan.fittedFrame(); }
@@ -80,14 +80,13 @@ public:
   QString calibrationArchiveError() const { return m_candidate ? m_candidate->archiveError : QString{}; }
   Q_INVOKABLE void retryCalibrationArchive();
   Q_INVOKABLE void discardCalibrationArchive();
-  bool calibrationRunning() const { return m_run.active(); }
-  int calibrationDetected() const { return static_cast<int>(m_run.detections().size()); }
-  int calibrationTouchCount() const;
-  QString calibrationRunError() const { return m_run.statusError(); }
-  // This run's program is interrupted by the smartPAD STOP key and its message acknowledged.
-  bool canResumeCalibration() const;
-  // Continues the interrupted program 1 through the PLC.
-  Q_INVOKABLE void resumeCalibration();
+  bool attemptActive() const { return m_run.active(); }
+  int detectedTouchCount() const { return static_cast<int>(m_run.detections().size()); }
+  int plannedTouchCount() const;
+  QString attemptError() const { return m_run.statusError(); }
+  // Resume keeps the interrupted Combined or Scan attempt, regardless of selection.
+  bool canResumeProbeAttempt() const;
+  Q_INVOKABLE void resumeProbeAttempt();
   // Status-bar line while this run's program is interrupted or resuming; empty otherwise.
   StatusMessage interruptionStatus() const;
 
@@ -99,24 +98,24 @@ signals:
   void errorChanged();
   bool retireCorrections();
   // Install numbered Search profiles or stream zero with the job ID.
-  void correctionsReady(const QVector<QVector<V6d>>& streams, const ProbeAttempt& job,
+  void correctionsReady(const QVector<QVector<V6d>>& streams, const ControllerJobIdentity& job,
                         const QVector<ProbeSearchProfile>& profiles = {});
-  void motionPermission(const ProbeAttempt& attempt, bool paused);
+  void motionPermission(const ControllerJobIdentity& attempt, bool paused);
   void scanResultChanged();
-  void calibrationRunChanged();
+  void attemptChanged();
   void calibrationArchiveErrorChanged();
-  // A capture failed, or its archived fit is ready for review.
-  void calibrationRunFinished(const QString& error);
+  // The Combined attempt failed, or its archived fit is ready for review.
+  void calibrationOutcomeReady(const QString& error);
 
 private:
   struct CalibrationCandidate
   {
-    ProbeAttempt attempt;
+    ControllerJobIdentity attempt;
     QJsonObject changes;
     ProbeSamplingSource source;
     QString archiveError;
   };
-  void onCalibrationArchiveWritten(const RecordWriteResult& result);
+  void onExecutionArchiveWritten(const RecordWriteResult& result);
   struct SampledJob
   {
     SessionJob record;
@@ -150,7 +149,7 @@ private:
   WorkspaceController* m_workspace;
   ScenePlayback& m_playback;
   SceneMachining* m_machining;
-  SceneCalibration* m_calibration;
+  SceneMeasuring* m_measuring;
   SceneScan& m_scan;
   QTimer m_timer;
   std::future<SamplingResult> m_future;
@@ -165,5 +164,5 @@ private:
   bool m_shuttingDown = false;
   SessionRecorder* m_recorder = nullptr;
   std::optional<CalibrationCandidate> m_candidate;
-  ProbeRun m_run;
+  RobotProgramRun m_run;
 };

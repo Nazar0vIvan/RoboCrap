@@ -327,7 +327,7 @@ ProbeCalibrationFitResult fitProbeCalibration(const ProbeTouchMotion& motion,
   const QVector<FitTouch> verification = selectTouches(*touches.touches, ProbeTouchPurpose::Verification);
 
   // Start values of method section 5.2: the measuring TCP, the sphere of the manual touches, L.
-  const ProbeTouchPlanParameters& parameters = *motion.plan().sphere;
+  const SphereTouchParameters& parameters = *motion.plan().sphere;
   const FitModel start{V3d(motion.robot().flangeToTcp.block<3, 1>(0, 3)), parameters.sphereCentre,
                        parameters.contactDistance(), parameters.contactDistance()};
   const SolveResult estimate = solve(calibration, start, ProbeTouchPurpose::Calibration);

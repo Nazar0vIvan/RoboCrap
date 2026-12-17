@@ -131,66 +131,93 @@ GLOBAL DEFFCT INT PROBE_SEARCH(Touch:IN,Operation:IN)
 ENDFCT
 
 DEFFCT BOOL READ_JOB()
-   DECL STATE_T State
-   DECL MODUS_T Mode
    DECL INT File
-   DECL INT Version, Operation
-   DECL INT Step
-   DECL INT NextTouch
    DECL BOOL Ok
 
+   IF NOT OPEN_JOB(File) THEN
+      RETURN FALSE
+   ENDIF
+   Ok=JOB_HEADER(File,1)
+   IF Ok THEN
+      ToolFrame=READ_FRAME(File,Ok)
+   ENDIF
+   IF Ok THEN
+      Ok=READ_JOB_RATES(File,TransferVelocity,TransferAcceleration)
+   ENDIF
+   IF Ok THEN
+      Ok=READ_PROBE_STEPS(File,1,StepCount,StepKind[],StepTouch[],StepAux[],StepTarget[])
+   ENDIF
+   RETURN CLOSE_JOB(File,Ok)
+ENDFCT
+
+; Both probe DATs supply their own four 600-element arrays.
+GLOBAL DEFFCT BOOL READ_PROBE_STEPS(File:IN,Minimum:IN,Count:OUT,Kinds[]:OUT,Touches[]:OUT,Aux[]:OUT,Targets[]:OUT)
+   DECL INT File, Minimum, Count, Kinds[], Touches[]
+   DECL POS Aux[], Targets[]
+   DECL INT Index, NextTouch, ExpectedTouch
+   DECL BOOL Ok
+   DECL STATE_T State
+   DECL MODUS_T Mode
+
    Mode=#SYNC
-   File=0
-   Version=0
-   Operation=0
-   StepCount=0
-   IF NOT REMOUNT_SHARE() THEN
-      RETURN FALSE
-   ENDIF
-   CWRITE($FCT_CALL,State,Mode,"krl_fopen","/RoboCrapJobs/shared_data.txt","r",File)
+   Count=0
+   CWRITE($FCT_CALL,State,Mode,"krl_fscanf",File,"%d",Count)
    IF State.RET1<>#DATA_OK THEN
+      JOB_IO_STATUS({KRLMSG_T: MSG_TXT[] "krl_fscanf StepCount"},State)
       RETURN FALSE
    ENDIF
-   CWRITE($FCT_CALL,State,Mode,"krl_fscanf",File,"%d;%d",Version,Operation)
-   Ok=(State.RET1==#DATA_OK) AND (Version==4) AND (Operation==1)
-   IF NOT Ok THEN
-      CWRITE($FCT_CALL,State,Mode,"krl_fclose",File)
+   IF (Count<Minimum) OR (Count>600) THEN
+      JOB_IO_STATUS({KRLMSG_T: MSG_TXT[] "krl_fscanf StepCount"},State)
+      JOB_NOTIFY({KRLMSG_T: MSG_TXT[] "StepCount=%1 requires %2..600"},Count,Minimum)
       RETURN FALSE
    ENDIF
-   ToolFrame=READ_FRAME(File,Ok)
-   CWRITE($FCT_CALL,State,Mode,"krl_fscanf",File,"%f",TransferVelocity)
-   Ok=Ok AND (State.RET1==#DATA_OK)
-   CWRITE($FCT_CALL,State,Mode,"krl_fscanf",File,"%f",TransferAcceleration)
-   Ok=Ok AND (State.RET1==#DATA_OK)
-   CWRITE($FCT_CALL,State,Mode,"krl_fscanf",File,"%d",StepCount)
-   Ok=Ok AND (State.RET1==#DATA_OK) AND (StepCount>=1) AND (StepCount<=600)
-   Step=1
    NextTouch=1
-   WHILE Ok AND (Step<=StepCount)
-      ; Reset first: values left from a previous job must not survive a partial conversion.
-      StepKind[Step]=0
-      StepTouch[Step]=-1
-      CWRITE($FCT_CALL,State,Mode,"krl_fscanf",File,"%d;%d",StepKind[Step],StepTouch[Step])
-      Ok=(State.RET1==#DATA_OK) AND (StepKind[Step]>=1) AND (StepKind[Step]<=5)
-      IF Step==StepCount THEN
-         Ok=Ok AND (StepKind[Step]==5)
-      ELSE
-         Ok=Ok AND (StepKind[Step]<>5)
+   FOR Index=1 TO Count
+      Kinds[Index]=0
+      Touches[Index]=-1
+      State.MSG_NO=0
+      CWRITE($FCT_CALL,State,Mode,"krl_fscanf",File,"%d;%d",Kinds[Index],Touches[Index])
+      Ok=(State.RET1==#DATA_OK)
+      IF NOT Ok THEN
+         JOB_IO_STATUS({KRLMSG_T: MSG_TXT[] "krl_fscanf kind;touch"},State)
+         JOB_NOTIFY({KRLMSG_T: MSG_TXT[] "Step %1 requires kind;touch"},Index,0)
+         RETURN FALSE
       ENDIF
-      IF StepKind[Step]==4 THEN
-         Ok=Ok AND (StepTouch[Step]==NextTouch)
+      IF (Kinds[Index]<1) OR (Kinds[Index]>5) THEN
+         JOB_IO_STATUS({KRLMSG_T: MSG_TXT[] "krl_fscanf kind;touch"},State)
+         JOB_NOTIFY({KRLMSG_T: MSG_TXT[] "Step %1 kind=%2 requires 1..5"},Index,Kinds[Index])
+         RETURN FALSE
+      ENDIF
+      IF (Kinds[Index]==5) EXOR (Index==Count) THEN
+         JOB_IO_STATUS({KRLMSG_T: MSG_TXT[] "krl_fscanf kind;touch"},State)
+         JOB_NOTIFY({KRLMSG_T: MSG_TXT[] "Step %1 kind=%2: HOME required only at last step"},Index,Kinds[Index])
+         RETURN FALSE
+      ENDIF
+      ExpectedTouch=0
+      IF Kinds[Index]==4 THEN
+         ExpectedTouch=NextTouch
          NextTouch=NextTouch+1
-      ELSE
-         Ok=Ok AND (StepTouch[Step]==0)
       ENDIF
-      IF Ok AND (StepKind[Step]==3) THEN
-         StepAux[Step]=READ_POS(File,Ok)
+      IF Touches[Index]<>ExpectedTouch THEN
+         JOB_IO_STATUS({KRLMSG_T: MSG_TXT[] "krl_fscanf kind;touch"},State)
+         JOB_NOTIFY({KRLMSG_T: MSG_TXT[] "Step %1 expected touch %2"},Index,ExpectedTouch)
+         JOB_NOTIFY({KRLMSG_T: MSG_TXT[] "Read kind=%1 touch=%2"},Kinds[Index],Touches[Index])
+         RETURN FALSE
       ENDIF
-      IF Ok AND (StepKind[Step]<=3) THEN
-         StepTarget[Step]=READ_POS(File,Ok)
+      IF Kinds[Index]==3 THEN
+         Aux[Index]=READ_POS(File,Ok)
+         IF NOT Ok THEN
+            JOB_NOTIFY({KRLMSG_T: MSG_TXT[] "Step %1 auxiliary pose failed"},Index,0)
+            RETURN FALSE
+         ENDIF
       ENDIF
-      Step=Step+1
-   ENDWHILE
-   CWRITE($FCT_CALL,State,Mode,"krl_fclose",File)
-   RETURN Ok AND (State.RET1==#DATA_OK)
+      IF Kinds[Index]<=3 THEN
+         Targets[Index]=READ_POS(File,Ok)
+         IF NOT Ok THEN
+            JOB_NOTIFY({KRLMSG_T: MSG_TXT[] "Step %1 target pose failed"},Index,0)
+            RETURN FALSE
+         ENDIF
+      ENDIF
+   ENDFOR
+   RETURN TRUE
 ENDFCT

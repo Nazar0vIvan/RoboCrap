@@ -52,15 +52,15 @@ DEF  CELL ( )
 
     CASE 0
       P00 (#EXT_PGNO,#PGNO_ACKN,DMY[],0 ) ; Reset Progr.No.-Request
-      RSI_Probe_Calibration ( ) ; program 1: probe sphere calibration
+      RSI_Probe_Calibration ( ) ; program 1: Combined Calibration (SPH25 + EG22)
 
     CASE 1
       P00 (#EXT_PGNO,#PGNO_ACKN,DMY[],0 ) ; Reset Progr.No.-Request
-      RSI_Probe_Scan ( ) ; program 2: EG22 probe scan
+      RSI_Probe_Scan ( ) ; program 2: Sphere or Planar Scan (SPH25, EG22 or workpiece)
 
     CASE 2
       P00 (#EXT_PGNO,#PGNO_ACKN,DMY[],0 ) ; Reset Progr.No.-Request
-      RSI_Chamfer ( ) ; program 3: external straight edge
+      RSI_Chamfer ( ) ; program 3: Chamfer (straight, arc or spline)
 
     CASE 3
       P00 (#EXT_PGNO,#PGNO_ACKN,DMY[],0 ) ; Reset Progr.No.-Request

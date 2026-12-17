@@ -3,19 +3,19 @@ qt_add_library(RoboCrapGeometry STATIC
   boundedplane.cpp
   include/geometry/boundedcylinder.h
   boundedcylinder.cpp
-  include/geometry/straightedge.h
+  include/geometry/nativechamferedge.h
   include/geometry/surfaceintersection.h
   surfaceintersection.cpp
   include/geometry/plane.h
   plane.cpp
   include/geometry/spherefit.h
   spherefit.cpp
-  include/geometry/endgaugefit.h
-  endgaugefit.cpp
+  include/geometry/threeplanefit.h
+  threeplanefit.cpp
   include/geometry/mathtypes.h
   include/geometry/searchprofile.h
   searchprofile.cpp
-  include/geometry/refinecontacts.h
+  include/geometry/planarcontacts.h
   include/geometry/utils.h
   utils.cpp
 )

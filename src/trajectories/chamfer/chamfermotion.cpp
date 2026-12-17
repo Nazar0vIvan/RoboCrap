@@ -8,8 +8,8 @@ namespace {
 
 using namespace RoboCrap3D;
 
-std::optional<LinearProfile> transferProfile(const ChamferPath& path, ChamferPhase side,
-                                            const ChamferTimingParameters& timing)
+std::optional<TransferProfile> transferProfile(const ChamferPath& path, ChamferPhase side,
+                                              const MotionTimingParameters& timing)
 {
   const bool entering = side == ChamferPhase::LeadIn;
   const auto staging = path.stagingPose(side);
@@ -29,7 +29,7 @@ struct CompiledMotion
 class MotionCompiler
 {
 public:
-  MotionCompiler(const ChamferPath& path, const ChamferRobotSetup& robot)
+  MotionCompiler(const ChamferPath& path, const MotionRobotSetup& robot)
     : m_path(path), m_robot(robot), m_solver(robot), m_central(path, robot.timing) {}
 
   QVector<Kr10Kinematics::IkSolution> starts()
@@ -112,7 +112,7 @@ private:
   {
     const auto profile = transferProfile(m_path, side, m_robot.timing);
     if (!profile) return label + QStringLiteral(": Invalid or degenerate staging transfer profile.");
-    return m_motion->appendPath(LinearPath(*profile, label), MotionInterpolation::Spline);
+    return m_motion->appendPath(TransferPath(*profile, label), MotionInterpolation::Spline);
   }
 
   // The seed is the start (checked by the start search) or the last solveTcp solution.
@@ -124,8 +124,8 @@ private:
   }
 
   const ChamferPath& m_path;
-  const ChamferRobotSetup& m_robot;
-  ChamferTcpSolver m_solver;
+  const MotionRobotSetup& m_robot;
+  TcpSolver m_solver;
   ChamferCentralPreparation m_central;
   QVector<Kr10Kinematics::IkSolution> m_starts;
   std::optional<MotionBuilder> m_motion; // The candidate being compiled.
@@ -137,11 +137,11 @@ ChamferMotion::ChamferMotion(TimedMotion timed, const std::array<qsizetype, Cham
                              ChamferCentralMotion central)
   : m_timed(std::move(timed)), m_boundaries(boundaries), m_centralMotion(std::move(central)) {}
 
-ChamferMotionResult ChamferMotion::create(const ChamferPath& path, const ChamferRobotSetup& robot)
+ChamferMotionResult ChamferMotion::create(const ChamferPath& path, const MotionRobotSetup& robot)
 {
   const auto rated = ratedRobotSetup(robot);
   if (!rated.robot) return {{}, rated.error};
-  const ChamferRobotSetup& boundedRobot = *rated.robot;
+  const MotionRobotSetup& boundedRobot = *rated.robot;
   MotionCompiler compiler(path, boundedRobot);
   QString error = QStringLiteral("No IK solution for the approach P_s pose in the searched configurations.");
   for (const auto& start : compiler.starts()) {

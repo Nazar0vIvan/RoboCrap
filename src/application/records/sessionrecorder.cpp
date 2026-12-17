@@ -43,7 +43,7 @@ void SessionRecorder::onTableRetired(const QString&, qint64 endNs)
   if (discard) m_plcRows.remove(0, discard);
 }
 
-std::optional<ProbeAttempt> SessionRecorder::openAttempt()
+std::optional<ControllerJobIdentity> SessionRecorder::openAttempt()
 {
   if (!m_job || m_session) return std::nullopt;
   m_session = createSession(*m_job, recordClockNs());
@@ -51,7 +51,7 @@ std::optional<ProbeAttempt> SessionRecorder::openAttempt()
   m_closingAttempt = {};
   m_rsiDrained = false;
   m_plcDrained = false;
-  if (m_job->kind == SessionKind::Chamfer) emit machiningCaptureRequested(m_session->attempt);
+  if (m_job->kind == SessionKind::Chamfer) emit armChamferCaptureRequested(m_session->attempt);
   return m_session->attempt;
 }
 
@@ -75,7 +75,7 @@ void SessionRecorder::closeAttempt(const QString& error)
   m_plcDrained = m_closingAttempt.kind != SessionKind::Chamfer;
   m_timer.start();
   if (!m_plcDrained) emit plcCaptureRequested(m_closingAttempt.jobId, m_closingAttempt.executionId);
-  emit captureRequested(m_closingAttempt.jobId, m_closingAttempt.executionId);
+  emit rsiFlushRequested(m_closingAttempt.jobId, m_closingAttempt.executionId);
 }
 
 void SessionRecorder::shutdown()
@@ -100,14 +100,14 @@ void SessionRecorder::addRsiCapture(const RsiCapture& capture)
 {
   if (m_rsiDrained) return;
   if (capture.finalFlush) {
-    if (!matchesClosingAttempt(capture.diagnosticId, capture.executionId)) return;
+    if (!matchesClosingAttempt(capture.jobId, capture.executionId)) return;
     m_rsiDrained = true;
     if (!m_session) {
       emit acquisitionDrainChanged();
       return;
     }
   } else if (!m_session || m_session->state == CaptureState::Finalizing
-             || capture.diagnosticId != m_session->job.jobId || capture.executionId != m_session->attempt.executionId) return;
+             || capture.jobId != m_session->job.jobId || capture.executionId != m_session->attempt.executionId) return;
   if (!capture.records.isEmpty() || capture.dropped > 0) m_session->captures.append(capture);
   if (m_rsiDrained && m_plcDrained) writeAttempt({});
 }
@@ -237,14 +237,14 @@ void SessionRecorder::writeSession(const SessionRecord& record)
   m_timer.start();
 }
 
-void SessionRecorder::retryProbeArchive(const ProbeAttempt& attempt)
+void SessionRecorder::retryProbeArchive(const ControllerJobIdentity& attempt)
 {
   const auto archive = m_archives.constFind(attempt.executionId);
   if (archive == m_archives.cend() || !(archive->attempt == attempt)) return;
   writeSession(*archive);
 }
 
-void SessionRecorder::discardProbeArchive(const ProbeAttempt& attempt)
+void SessionRecorder::discardProbeArchive(const ControllerJobIdentity& attempt)
 {
   m_archives.remove(attempt.executionId);
 }
@@ -254,34 +254,34 @@ void SessionRecorder::writeAttempt(const QString& note)
   if (m_session->state == CaptureState::Finalizing) return;
   m_session->state = CaptureState::Finalizing;
   if (!note.isEmpty()) m_session->error = m_session->error.isEmpty() ? note : m_session->error + QLatin1Char(' ') + note;
-  if (m_session->captures.isEmpty()) failProbe(tr("No RSI capture."));
+  if (m_session->captures.isEmpty()) failAttempt(tr("No RSI capture."));
   for (const auto& capture : std::as_const(m_session->captures))
-    if (capture.dropped) { failProbe(tr("Incomplete RSI capture.")); break; }
+    if (capture.dropped) { failAttempt(tr("Incomplete RSI capture.")); break; }
   if (m_session->job.kind == SessionKind::Chamfer && m_session->error.isEmpty()) {
     qsizetype entries = 0;
     bool exited = false;
     for (const auto& capture : std::as_const(m_session->captures)) {
-      exited |= capture.completed;
+      exited |= capture.streamCompletionConfirmed;
       for (const auto& row : capture.records) {
         if (row.streamIndex < 0) continue;
-        if (!row.writeOk || row.streamIndex != entries) failProbe(tr("Incomplete machining increment sequence."));
+        if (!row.writeOk || row.streamIndex != entries) failAttempt(tr("Incomplete machining increment sequence."));
         ++entries;
       }
     }
     if (!exited || entries != m_session->job.inputs.value("stream_entries").toInteger()
-        || plcRows(*m_session).isEmpty()) failProbe(tr("Missing machining stream, RSI exit or PLC evidence."));
+        || plcRows(*m_session).isEmpty()) failAttempt(tr("Missing machining stream, RSI exit or PLC evidence."));
   }
-  emit probeClosing(m_session->job.jobId, m_session->error);
+  emit captureFinalizing(m_session->job.jobId, m_session->error);
   const bool failed = !m_session->error.isEmpty();
   const auto record = recordFor(*m_session, failed ? QStringLiteral("failed") : QStringLiteral("ok"));
-  if (!failed && record.attempt.numbered() && !m_session->result.isEmpty())
+  if (!failed && record.attempt.usesNumberedSearches() && !m_session->result.isEmpty())
     m_archives.insert(record.attempt.executionId, record);
   m_session.reset();
   writeSession(record);
-  emit probeClosed(record.attempt.jobId);
+  emit captureClosed(record.attempt.jobId);
 }
 
-void SessionRecorder::failProbe(const QString& error)
+void SessionRecorder::failAttempt(const QString& error)
 {
   if (m_session && m_session->error.isEmpty())
     m_session->error = error;
@@ -313,10 +313,10 @@ void SessionRecorder::reportWrites(bool wait)
     const auto result = std::move(pending);
     m_writes.erase(m_writes.begin() + index);
     if (!result.error.isEmpty()) qInfo().noquote() << "[ERROR] Records:" << result.attempt.jobId << result.attempt.executionId << result.error;
-    if (result.attempt.numbered()) {
+    if (result.attempt.usesNumberedSearches()) {
       if (!m_archives.contains(result.attempt.executionId)) continue;
       if (result.error.isEmpty()) m_archives.remove(result.attempt.executionId);
     }
-    emit probeArchiveWritten(result);
+    emit executionArchiveWritten(result);
   }
 }

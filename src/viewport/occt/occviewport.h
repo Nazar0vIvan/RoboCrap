@@ -48,7 +48,7 @@ public:
   ViewportOperationResult setObjectDiagnostics(quint32 id, const DrawingDiagnostics& diagnostics);
   ViewportOperationResult setSelection();
   QPoint pickedGridPoint(QPoint pos) const;
-  std::pair<int, QString> pickedPlane(quint32 objectId) const;
+  std::pair<int, QString> pickedFaceIndex(quint32 objectId) const;
   EdgePick pickedEdge(quint32 target) const;
   ViewportOperationResult setDraftAxis(const std::optional<DrawingAxis>& axis);
   void setExposed(bool exposed);

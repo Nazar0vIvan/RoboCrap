@@ -60,7 +60,7 @@ constexpr RoboCrap3D::DrawingStyle PtpStroke{{90, 65, 130}, 2.0};
 constexpr RoboCrap3D::DrawingStyle TransferStroke{{0, 100, 210}, 2.0};
 
 // TCP positions of points[first..last], without repeated positions.
-QList<V3d> tcpPolyline(const QVector<ChamferJointPoint>& points, qsizetype first, qsizetype last)
+QList<V3d> tcpPolyline(const QVector<TimedJointPoint>& points, qsizetype first, qsizetype last)
 {
   QList<V3d> positions;
   for (qsizetype i = first; i <= last; ++i) {
@@ -78,14 +78,14 @@ SceneObject::SceneObject(quint32 objectId, const Description& description, QObje
     m_classification(description.classification), m_sourceUrl(description.sourceUrl)
 {}
 
-QString SceneWorkpiece::endGaugeCadPath()
+QString SceneCadOwner::endGaugeCadPath()
 {
   return QDir(RoboCrap3D::ViewportAssets::applicationAssets().cadDirectory).filePath(QStringLiteral("EG22.brep"));
 }
 
 void SceneObject::setWorkpieceError(const QString& error)
 {
-  if (auto* mount = std::get_if<SceneWorkpiece>(&m_shape)) {
+  if (auto* mount = std::get_if<SceneCadOwner>(&m_shape)) {
     mount->data.emplace<RoboCrap3D::StepImport>().datums.error = error;
     emit propertiesChanged();
   }
@@ -126,7 +126,7 @@ QVariantList SceneObject::edgeProperties(const RoboCrap3D::DrawingEdge& edge) co
 const QList<V3d>* SceneObject::fixturePoints() const
 {
   if (const auto* ball = sphere()) return &ball->points;
-  if (const auto* gauge = workpiece(); gauge && kind() == EndGauge)
+  if (const auto* gauge = cadOwner(); gauge && kind() == EndGauge)
     return std::get_if<QList<V3d>>(&gauge->data);
   return nullptr;
 }
@@ -139,12 +139,12 @@ int SceneObject::fixturePointCount() const
 
 QVariantList SceneObject::properties() const
 {
-  if (const auto* motion = machiningPath(); motion && motion->parameters().external) {
+  if (const auto* motion = machiningPath(); motion && motion->parameters().native) {
     const auto& path = motion->parameters();
     return {propertyRow(tr("Cutter radius, mm"), formatReal(ChamferPathParameters::NominalRadiusMm)),
             propertyRow(tr("Surface offset, mm"), formatReal(path.nominalSeparationMm()))};
   }
-  if (const auto* path = touchPath(); path && isRefineScan()) {
+  if (const auto* path = touchPath(); path && isScanPath()) {
     const auto& plan = path->motion->plan();
     QVariantList rows{propertyRow(tr("Included contacts"), QString::number(plan.touchCount(ProbeTouchPurpose::Scan))),
             propertyRow(tr("Probe orientation"), path->source.sphereScan() ? QStringLiteral("G1 + G2")
@@ -171,11 +171,11 @@ QVariantList SceneObject::properties() const
             propertyRow(tr("Points"), QString::number(value->points().size()))};
   }
   QVariantList rows;
-  if (const auto* gauge = workpiece()) {
-    const bool external = gauge->external();
-    if (external && !gauge->step().source)
-      return {QVariantMap{{QStringLiteral("message"), gauge->step().datums.error}}};
-    const auto& frame = gauge->workpieceInBase;
+  if (const auto* cadOwner = this->cadOwner()) {
+    const bool external = cadOwner->isWorkpiece();
+    if (external && !cadOwner->step().source)
+      return {QVariantMap{{QStringLiteral("message"), cadOwner->step().datums.error}}};
+    const auto& frame = cadOwner->workpieceInBase;
     rows = {propertyRow(tr("Origin in {B}, mm"), formatVector(toArray(frame.col(3).head<3>()))),
             propertyRow(tr("X of {W} in {B}"), formatVector(toArray(frame.col(0).head<3>()))),
             propertyRow(tr("Y of {W} in {B}"), formatVector(toArray(frame.col(1).head<3>()))),
@@ -270,12 +270,12 @@ std::optional<RoboCrap3D::DrawingObject> SceneObject::drawing(bool placementPrev
       result.parts.append({DrawingSphere{value->center, value->radius}, {}});
     }
     result.parts.append(calibrationStand(QStringLiteral("CALIBRATION_STAND_SPH25.brep"), value->center));
-  } else if (const auto* gauge = workpiece()) {
-    const auto& frame = gauge->workpieceInBase;
-    if (gauge->external() && !gauge->step().source) return std::nullopt;
-    const QString& model = gauge->modelPath;
-    result.parts.append({DrawingModel{model, frame, placementPreview ? QString{} : gauge->workpieceId,
-                                      gauge->external() ? gauge->step().source : CadSource{}}, {{160, 165, 170}}});
+  } else if (const auto* cadOwner = this->cadOwner()) {
+    const auto& frame = cadOwner->workpieceInBase;
+    if (cadOwner->isWorkpiece() && !cadOwner->step().source) return std::nullopt;
+    const QString& model = cadOwner->modelPath;
+    result.parts.append({DrawingModel{model, frame, placementPreview ? QString{} : cadOwner->cadOwnerId,
+                                      cadOwner->isWorkpiece() ? cadOwner->step().source : CadSource{}}, {{160, 165, 170}}});
     constexpr DrawingStyle axes[] = {{{255, 0, 0}, 2.0, true}, {{0, 180, 0}, 2.0, true}, {{0, 0, 255}, 2.0, true}};
     const V3d origin = frame.col(3).head<3>();
     for (int axis = 0; axis < 3; ++axis) {

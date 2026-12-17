@@ -36,7 +36,7 @@ std::array<double, 2> quadraticUnitRoots(double quadratic, double linear, double
 }
 
 QString jointSplineIntervalError(const std::array<V6d, 4>& coefficients, double seconds,
-                                 const ChamferRobotSetup& robot)
+                                 const MotionRobotSetup& robot)
 {
   for (const auto& coefficient : coefficients)
     if (!coefficient.allFinite()) return QStringLiteral("Nonfinite joint spline coefficient.");
@@ -82,7 +82,7 @@ bool rigid(const M4d& transform)
           <= GeomConst::Eps;
 }
 
-QString chamferJointPositionError(const V6d& joints, const Kr10KinematicModel& model)
+QString jointPositionError(const V6d& joints, const Kr10KinematicModel& model)
 {
   if (!joints.allFinite()) return QStringLiteral("Nonfinite joint coordinates.");
   for (std::size_t axis = 0; axis < DofCount; ++axis) {
@@ -96,12 +96,12 @@ QString chamferJointPositionError(const V6d& joints, const Kr10KinematicModel& m
 
 bool withinLimits(const V6d& joints, const Kr10KinematicModel& model)
 {
-  return chamferJointPositionError(joints, model).isEmpty();
+  return jointPositionError(joints, model).isEmpty();
 }
 
 namespace {
 
-bool validRobot(const ChamferRobotSetup& robot)
+bool validRobot(const MotionRobotSetup& robot)
 {
   const auto& model = robot.model;
   if (!rigid(robot.flangeToTcp) || !model.qHome.allFinite()) return false;
@@ -122,7 +122,7 @@ bool validRobot(const ChamferRobotSetup& robot)
   return withinLimits(model.qHome, model) && Kr10Kinematics(model).isValid();
 }
 
-bool validTiming(const ChamferTimingParameters& timing)
+bool validTiming(const MotionTimingParameters& timing)
 {
   return std::isfinite(timing.machiningFeed) && timing.machiningFeed > 0.0
       && std::isfinite(timing.accelerationDistanceFraction) && timing.accelerationDistanceFraction > 0.0
@@ -132,12 +132,12 @@ bool validTiming(const ChamferTimingParameters& timing)
       && std::isfinite(timing.cartesianAcceleration) && timing.cartesianAcceleration > 0.0
       && timing.jointSpeed.allFinite() && timing.jointSpeed.minCoeff() > 0.0
       && timing.jointAcceleration.allFinite() && timing.jointAcceleration.minCoeff() > 0.0
-      && std::isfinite(timing.auxiliaryScale) && timing.auxiliaryScale > 0.0
-      && timing.auxiliaryScale <= 1.0;
+      && std::isfinite(timing.ptpPreviewScale) && timing.ptpPreviewScale > 0.0
+      && timing.ptpPreviewScale <= 1.0;
 }
 
 // Peak speed, ramps and cruise of a profile whose poses, limits and path length are set.
-std::optional<LinearProfile> timedProfile(LinearProfile result)
+std::optional<TransferProfile> timedProfile(TransferProfile result)
 {
   const LinearLimits& limits = result.limits;
   if (!std::isfinite(result.length) || result.length <= GeomConst::Eps) return std::nullopt;
@@ -146,7 +146,7 @@ std::optional<LinearProfile> timedProfile(LinearProfile result)
     result.ramp = 0.0;
     result.cruise = result.length / limits.feed;
     const bool valid = std::isfinite(result.peak) && result.peak > 0.0 && std::isfinite(result.cruise) && result.cruise > 0.0;
-    return valid ? std::optional<LinearProfile>{result} : std::nullopt;
+    return valid ? std::optional<TransferProfile>{result} : std::nullopt;
   }
   // Compare requested ramp distance before multiplying acceleration by length.
   const double requestedRamp = limits.feed / limits.acceleration;
@@ -172,10 +172,10 @@ std::optional<LinearProfile> timedProfile(LinearProfile result)
 
 } // namespace
 
-RobotSetupResult ratedRobotSetup(const ChamferRobotSetup& robot)
+RobotSetupResult ratedRobotSetup(const MotionRobotSetup& robot)
 {
   if (!validRobot(robot)) return {{}, QStringLiteral("Invalid robot model, rated joint speeds, HOME limits or flange-to-TCP transform.")};
-  ChamferRobotSetup rated = robot;
+  MotionRobotSetup rated = robot;
   // The model is authoritative, including regeneration of paths saved with the old cap.
   for (std::size_t joint = 0; joint < DofCount; ++joint)
     rated.timing.jointSpeed[joint] = robot.model.joints[joint].ratedPayloadSpeedDegreesPerSecond;
@@ -207,22 +207,22 @@ double inverseProgress(double progress)
   return 0.5 * (low + high);
 }
 
-double ptpDuration(const V6d& delta, const ChamferTimingParameters& timing)
+double ptpDuration(const V6d& delta, const MotionTimingParameters& timing)
 {
   // Quintic synchronized progress: max s'=1.875, max |s''|=10/sqrt(3).
   double duration = 0.001; // A coincident HOME endpoint retains a finite phase.
   for (int joint = 0; joint < 6; ++joint) {
     duration = std::max(duration, 1.875 * std::abs(delta[joint])
-        / (timing.jointSpeed[joint] * timing.auxiliaryScale));
+        / (timing.jointSpeed[joint] * timing.ptpPreviewScale));
     duration = std::max(duration, std::sqrt((10.0 / std::sqrt(3.0)) * std::abs(delta[joint])
-        / (timing.jointAcceleration[joint] * timing.auxiliaryScale)));
+        / (timing.jointAcceleration[joint] * timing.ptpPreviewScale)));
   }
   return duration;
 }
 
-std::optional<LinearProfile> linearProfile(const M4d& first, const M4d& last, const LinearLimits& limits)
+std::optional<TransferProfile> linearProfile(const M4d& first, const M4d& last, const LinearLimits& limits)
 {
-  LinearProfile result;
+  TransferProfile result;
   result.first = first;
   result.last = last;
   result.limits = limits;
@@ -233,7 +233,7 @@ std::optional<LinearProfile> linearProfile(const M4d& first, const M4d& last, co
   return timedProfile(std::move(result));
 }
 
-std::optional<LinearProfile> circularProfile(const LinearProfile& chord, const V3d& centre)
+std::optional<TransferProfile> circularProfile(const TransferProfile& chord, const V3d& centre)
 {
   const V3d from = chord.first.block<3, 1>(0, 3) - centre;
   const V3d to = chord.last.block<3, 1>(0, 3) - centre;
@@ -243,7 +243,7 @@ std::optional<LinearProfile> circularProfile(const LinearProfile& chord, const V
       || std::abs(to.stableNorm() - radius) > TransferPositionTolerance
       || !(normal.stableNorm() > 1e-6 * radius * radius))
     return std::nullopt;
-  LinearProfile result = chord;
+  TransferProfile result = chord;
   result.centre = centre;
   result.axis = normal.normalized();
   result.angle = std::atan2(normal.stableNorm(), from.dot(to));
@@ -251,7 +251,7 @@ std::optional<LinearProfile> circularProfile(const LinearProfile& chord, const V
   return timedProfile(std::move(result));
 }
 
-LinearSchedule linearSchedule(const LinearProfile& profile)
+TransferSchedule transferSchedule(const TransferProfile& profile)
 {
   const std::array<double, 4> stops{0.0, profile.ramp, profile.ramp + profile.cruise, profile.duration()};
   std::array<int, 3> intervals{};
@@ -278,7 +278,7 @@ LinearSchedule linearSchedule(const LinearProfile& profile)
     intervals[stage] = static_cast<int>(count);
     plannedPoints += intervals[stage];
   }
-  LinearSchedule result;
+  TransferSchedule result;
   result.localTimes.reserve(plannedPoints - 1);
   for (std::size_t stage = 0; stage < intervals.size(); ++stage)
     for (int index = 1; index <= intervals[stage]; ++index)
@@ -288,7 +288,7 @@ LinearSchedule linearSchedule(const LinearProfile& profile)
   return result;
 }
 
-JointSplineResult clampedJointSpline(const QVector<ChamferJointPoint>& points, const ChamferRobotSetup& robot)
+JointSplineResult clampedJointSpline(const QVector<TimedJointPoint>& points, const MotionRobotSetup& robot)
 {
   const qsizetype count = points.size();
   if (count < 2) return {{}, QStringLiteral("Missing joint spline points.")};

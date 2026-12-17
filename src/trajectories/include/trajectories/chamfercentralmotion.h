@@ -4,7 +4,7 @@
 
 #include <array>
 
-struct ChamferTimingParameters;
+struct MotionTimingParameters;
 
 struct ChamferCentralProfile
 {
@@ -38,7 +38,7 @@ class ChamferCentralMotion
 public:
   // Only machiningFeed and accelerationDistanceFraction define central timing.
   static ChamferCentralMotionResult create(const ChamferPath& path,
-                                          const ChamferTimingParameters& timing);
+                                          const MotionTimingParameters& timing);
 
   const ChamferPath& path() const { return m_path; }
   const std::array<double, 4>& phaseTimes() const { return m_phaseTimes; }
@@ -53,7 +53,7 @@ public:
 
 private:
   ChamferCentralMotion(const ChamferPath& path, std::array<ChamferArcLength, 3> lengths,
-                       const ChamferTimingParameters& timing);
+                       const MotionTimingParameters& timing);
   QString initializeTiming(double fraction);
 
   ChamferPath m_path;

@@ -9,9 +9,9 @@
 #include "scene/scenegeometry.h"
 #include "scene/sceneendeffectors.h"
 #include "scene/scenemachining.h"
-#include "scene/scenemachiningpreparation.h"
+#include "scene/scenejobcontroller.h"
 #include "scene/sceneplayback.h"
-#include "scene/scenecalibration.h"
+#include "scene/scenemeasuring.h"
 
 #include <QJSEngine>
 #include <QPointer>
@@ -55,28 +55,28 @@ public:
   { return static_cast<ScenePlayback*>(claimQmlSingleton(s_inst, engine)); }
 };
 
-struct SceneCalibrationQml
+struct SceneMeasuringQml
 {
   Q_GADGET
-  QML_FOREIGN(SceneCalibration)
-  QML_NAMED_ELEMENT(Calibration)
+  QML_FOREIGN(SceneMeasuring)
+  QML_NAMED_ELEMENT(Measuring)
   QML_SINGLETON
 public:
-  inline static SceneCalibration* s_inst = nullptr;
-  static SceneCalibration* create(QQmlEngine*, QJSEngine* engine)
-  { return static_cast<SceneCalibration*>(claimQmlSingleton(s_inst, engine)); }
+  inline static SceneMeasuring* s_inst = nullptr;
+  static SceneMeasuring* create(QQmlEngine*, QJSEngine* engine)
+  { return static_cast<SceneMeasuring*>(claimQmlSingleton(s_inst, engine)); }
 };
 
-struct SceneMachiningPreparationQml
+struct SceneJobControllerQml
 {
   Q_GADGET
-  QML_FOREIGN(SceneMachiningPreparation)
-  QML_NAMED_ELEMENT(MachiningPreparation)
+  QML_FOREIGN(SceneJobController)
+  QML_NAMED_ELEMENT(JobController)
   QML_SINGLETON
 public:
-  inline static SceneMachiningPreparation* s_inst = nullptr;
-  static SceneMachiningPreparation* create(QQmlEngine*, QJSEngine* engine)
-  { return static_cast<SceneMachiningPreparation*>(claimQmlSingleton(s_inst, engine)); }
+  inline static SceneJobController* s_inst = nullptr;
+  static SceneJobController* create(QQmlEngine*, QJSEngine* engine)
+  { return static_cast<SceneJobController*>(claimQmlSingleton(s_inst, engine)); }
 };
 
 struct SceneMachiningSettingsQml
@@ -138,7 +138,7 @@ struct SceneSurfaceImporterQml
 {
   Q_GADGET
   QML_FOREIGN(SceneSurfaceImporter)
-  QML_NAMED_ELEMENT(PlaneImporter)
+  QML_NAMED_ELEMENT(SurfaceImporter)
 };
 
 struct DeviceRunnerQml

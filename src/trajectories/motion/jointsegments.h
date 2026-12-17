@@ -25,26 +25,26 @@ inline bool samePose(const M4d& first, const M4d& second)
       && (first.block<3, 3>(0, 0) - second.block<3, 3>(0, 0)).cwiseAbs().maxCoeff() <= RoboCrap3D::Kr10RotEps;
 }
 // The one joint-position rule: empty for finite joints within [qMin, qMax], otherwise the error text.
-QString chamferJointPositionError(const V6d& joints, const RoboCrap3D::Kr10KinematicModel& model);
+QString jointPositionError(const V6d& joints, const RoboCrap3D::Kr10KinematicModel& model);
 bool withinLimits(const V6d& joints, const RoboCrap3D::Kr10KinematicModel& model);
 
 struct RobotSetupResult
 {
-  std::optional<ChamferRobotSetup> robot;
+  std::optional<MotionRobotSetup> robot;
   QString error;
 };
 
 // The setup with the model's rated joint speeds after the model, timing and $VEL_MA.CP/$ACC_MA.CP
 // checks shared by the generated motions.
-RobotSetupResult ratedRobotSetup(const ChamferRobotSetup& robot);
+RobotSetupResult ratedRobotSetup(const MotionRobotSetup& robot);
 
 // Quintic smoothstep s(u) = 10u^3 - 15u^4 + 6u^5 and its inverse.
 double smoothProgress(double u);
 double inverseProgress(double progress);
 
 // Synchronized PTP duration for the joint difference: rated joint speeds and configured
-// joint accelerations, both scaled by auxiliaryScale.
-double ptpDuration(const V6d& delta, const ChamferTimingParameters& timing);
+// joint accelerations, both scaled by ptpPreviewScale.
+double ptpDuration(const V6d& delta, const MotionTimingParameters& timing);
 
 // $VEL.CP/$ACC.CP-style limits of one straight TCP transfer.
 struct LinearLimits
@@ -54,7 +54,7 @@ struct LinearLimits
 };
 
 // Timed straight LIN, or CIRC on the arc around centre when angle is nonzero.
-struct LinearProfile : DistanceProfile
+struct TransferProfile : DistanceProfile
 {
   M4d first = M4d::Identity();
   M4d last = M4d::Identity();
@@ -82,19 +82,19 @@ struct LinearProfile : DistanceProfile
 
 // Trapezoidal speed profile, triangular when the ramps meet, constant without acceleration;
 // empty for invalid poses or limits.
-std::optional<LinearProfile> linearProfile(const M4d& first, const M4d& last, const LinearLimits& limits);
+std::optional<TransferProfile> linearProfile(const M4d& first, const M4d& last, const LinearLimits& limits);
 // The CIRC between the end poses of chord around centre, with the limits of chord; empty when the
 // end radii differ by more than TransferPositionTolerance or the end directions are (anti)parallel.
-std::optional<LinearProfile> circularProfile(const LinearProfile& chord, const V3d& centre);
+std::optional<TransferProfile> circularProfile(const TransferProfile& chord, const V3d& centre);
 
-struct LinearSchedule
+struct TransferSchedule
 {
   QVector<double> localTimes; // Seconds from the path start, one per point after the start.
   QString error;
 };
 
 // Fixes every LIN/CIRC point time before IK from the chord criterion of each constant-acceleration span.
-LinearSchedule linearSchedule(const LinearProfile& profile);
+TransferSchedule transferSchedule(const TransferProfile& profile);
 
 struct JointSplineResult
 {
@@ -104,4 +104,4 @@ struct JointSplineResult
 
 // Clamped cubic joint spline with zero end velocities through timed points of one range,
 // with joint position and speed checks of every interval.
-JointSplineResult clampedJointSpline(const QVector<ChamferJointPoint>& points, const ChamferRobotSetup& robot);
+JointSplineResult clampedJointSpline(const QVector<TimedJointPoint>& points, const MotionRobotSetup& robot);

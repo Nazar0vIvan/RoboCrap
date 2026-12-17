@@ -71,12 +71,12 @@ DrawingPose RobotController::drawingPose(const QList<M4d>& links, const std::opt
   DrawingPose result{links, links.back(), {}, {}, links.back() * makeTranslation(offset)};
   if (m_endEffectors->activeTool() != SceneEndEffectors::Spindle) return result;
   if (m_viewport->showSpindleTcp()) {
-    if (checkedTcp) result.tcp = checkedTcp;
+    if (checkedTcp) result.spindleTcpInBase = checkedTcp;
     else if (m_endEffectors->spindleTcpFrame())
-      result.tcp = (result.tool * *m_endEffectors->spindleTcpFrame()).eval();
+      result.spindleTcpInBase = (result.spindleModelInBase * *m_endEffectors->spindleTcpFrame()).eval();
   }
   if (m_viewport->showSpindleCollet() && m_endEffectors->spindleColletFrame())
-    result.collet = (result.tool * *m_endEffectors->spindleColletFrame()).eval();
+    result.erInBase = (result.spindleModelInBase * *m_endEffectors->spindleColletFrame()).eval();
   return result;
 }
 
@@ -86,7 +86,7 @@ void RobotController::synchronizeTools()
   m_viewport->setActiveTool(spindle ? RobotTool::Spindle : RobotTool::Measuring);
   if (!m_pose && !m_initialPose) return;
   const auto drawing = drawingPose(m_pose ? *m_pose : *m_initialPose);
-  m_viewport->setSpindleFrames(drawing.tcp, drawing.collet);
+  m_viewport->setSpindleFrames(drawing.spindleTcpInBase, drawing.erInBase);
 }
 
 void RobotController::synchronizeMeasuringTool()

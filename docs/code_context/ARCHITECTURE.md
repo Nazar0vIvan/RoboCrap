@@ -15,14 +15,14 @@ Supplied by the user unless a source is named.
 | Device | Model | Code entry point | Transport |
 |---|---|---|---|
 | Robot | KUKA KR10 R1420, KR C4 smallsize-2, KSS 8.3.31, RSI 3.3 | `RsiDevice`, key `rsi` | XML over UDP, local 172.31.1.47:5555 |
-| PLC | Delta AS332T with AS16AP11P-A and AS16AP11T-A | `PlcDevice`, key `plc` | Custom binary over TCP to 192.168.1.2:5051, fixed source port 1234 |
+| PLC | Delta AS332T-A with AS16AP11P-A and AS16AP11T-A | `PlcDevice`, key `plc` | Custom binary over TCP to 192.168.1.2:5051, fixed source port 1234 |
 | Force/torque sensor | Schunk Delta IP68 SI-660-60 (ATI Net F/T electronics) | `FtsDevice`, key `fts` | ATI RDT over UDP, peer 192.168.1.3:49152 |
 | Spindle | GDZ-65-800A on an H100-1.5S2-1B frequency inverter (VFD) | none | Started through PLC output Y2.0 |
 | Touch probe | WP-500 V6 | none | Workpiece probe data enters as JSON point files; calibration touches as the application's touch file with the actual joint angles at detection ([RSI_Probe_Calibration_CONTRACT.md](../controller/RSI_Probe_Calibration_CONTRACT.md)) |
 | Calibration sphere | ⌀25 mm bearing ball, grade G40, ISO 3290 | none | The vertical strut is 10 mm in diameter, with a 1.044 mm recess for the sphere. Installation state supplies `sphere.strutRadiusMm` and `sphere.strutRecessMm` alongside `sphere.radiusMm`. The stand CAD `resources/deploy/cad/fixtures/CALIBRATION_STAND_SPH25.stp` has its origin at the sphere centre. |
 | Work table | Horizontal rectangular top | none | The installation state table locates the centre and X/Y extents in robot base coordinates. The sphere centre was measured 170.5 mm above the top on 2026-10-29. |
 | EtherCAT I/O | Beckhoff EK1100 coupler, EL1809 (16 DI), EL2809 (16 DO) on the KR C4 | none | Automatic External interface and probe signal to/from the PLC (wiring below); no PC code addresses them |
-| Network switch | D-Link DGS-1005P (5 Gigabit ports, 4 PoE, unmanaged) | none | Connects the PC to the PLC, sensor and VFD |
+| Network switch | D-Link DGS-1005P (5 Gigabit ports, 4 PoE, unmanaged) | none | Connects the PC to the PLC and sensor |
 
 ### Network
 
@@ -30,9 +30,9 @@ Since 2026-10-23 the PC uses two adapters with separate subnets:
 
 | PC adapter (Windows name) | PC address | Peer |
 |---|---|---|
-| ASIX AX88179 USB ("KRC4-Direct"), cabled directly to the KR C4 KLI | 172.31.1.47/24 | KR C4 RSI interface 172.31.1.147 (`db.json` RSI endpoint) |
+| ASIX AX88179 USB ("KRC4-Direct"), cabled directly to the KR C4 KLI | 172.31.1.47/24 | KR C4 RSI interface 172.31.1.147 (`devices.json` RSI endpoint) |
 | same adapter | 192.168.2.100/24 | KR C4 Windows interface 192.168.2.200, through which KRL mounts the `RoboCrapJobs` share |
-| Intel I219-V ("Devices-Switch"), through the DGS-1005P | 192.168.1.100/24 | PLC 192.168.1.2, sensor 192.168.1.3, VFD 192.168.1.4 |
+| Intel I219-V ("Devices-Switch"), through the DGS-1005P | 192.168.1.100/24 | PLC 192.168.1.2, sensor 192.168.1.3 |
 
 RSI bypasses the switch: through the DGS-1005P (store-and-forward, 802.3az EEE, 802.3x flow
 control, 802.1p QoS per D-Link's B1 datasheet) KR C4 requests sometimes arrived up to 19 ms late and
@@ -117,7 +117,7 @@ assignments, `CELL.SRC` (override 100 %, PTP velocity by operating mode through 
 PC power settings that RSI needs are in [HARDWARE_SETUP.md](../hardware_context/HARDWARE_SETUP.md).
 
 For Automatic External, export the native project per [ISPSoft.md](../../isp/ISPSoft.md).
-Within the export workspace, `src/Sections/TASK.txt` orders PCHandler, onLostConnection, ProbeMap, RobotIo and RobotHandler.
+Within the export workspace, `src/Sections/TASK.txt` orders PCHandler, WhileDisconnected, ProbeMap, RobotIo and RobotHandler.
 Running, finished and interrupted are derived on the
 PC from X1; the PLC does not supervise a running program (`$MOVE_ENABLE` and `$DRIVES_OFF` stay on
 `$IN[1025]`).
@@ -149,8 +149,8 @@ AGENT_CONTRACTS.md. `old_imp/` is not built; `python/` holds analysis scripts.
 - `SceneSurfaceImporter` imports JSON planes and cylinders synchronously with probe compensation;
   the import blocks the GUI thread for the duration of the call; a private flag rejects re-entrant
   imports.
-- `SceneMachining::generate` requires the analytical edge’s source plane and cylinder for a new hole path.
-  External chamfer admission resolves the bound instance and accepts a convex line between perpendicular planes, an open arc with its coaxial cylindrical wall, or an open planar spline supported by a plane and perpendicular wall.
+- `SceneMachining::generate` requires the analytical edge’s source plane and cylinder for a new intersection-derived path (Generate and Dry Run only).
+  CAD-edge admission resolves the bound instance and accepts a convex line between perpendicular planes, an open arc with its coaxial cylindrical wall, or an open planar spline supported by a plane and perpendicular wall.
   Generate uses one setback for both shoulders of the 45° bevel and passes the detached native trim and numerical tool setup to the same worker; topology and solid clearance checks stay with the CAD owner.
 - `PlcDevice`: `disconnectDevice` sets `SO_LINGER` {1, 0} and aborts, so the close sends RST and the
   fixed source port has no TIME_WAIT that would make the next connect fail with "The bound address is
@@ -172,17 +172,17 @@ AGENT_CONTRACTS.md. `old_imp/` is not built; `python/` holds analysis scripts.
 | GUI | `QApplication`, `DeviceHub`, `DeviceRunner`s, scene classes, `OccController`/`OccViewWindow`, OCCT rendering and QML engine. Owns job exports, `SessionRecorder`, JSON import, `ChamferPath::create` and the Dry Run timer | `main()` stack |
 | `ControlIO` | `FtsDevice`, `RsiDevice`, their sockets/timers | `DeviceHub` |
 | `GeneralIO` | `PlcDevice`, its socket | `DeviceHub` |
-| Generate (`std::async`) | `ChamferMotion::create` on a copied `ChamferPath` + `ChamferRobotSetup`; 30 ms GUI poll | `SceneMachining::generate` |
-| Probe generation (`std::async`) | Combined calibration, SPH25 scan or planar `RefineScan::solve` on copied inputs. All share one future and a 30 ms GUI poll | `SceneCalibration::generate` or `SceneScan::generate` |
-| RSI sampling (`std::async`) | The worker samples the submitted motion, not the current selection. The GUI rechecks its source, writes the live file, confirms the matching unpermitted table on ControlIO, then commits the sampled archive | `SceneMachiningPreparation` |
+| Generate (`std::async`) | `ChamferMotion::create` on a copied `ChamferPath` + `MotionRobotSetup`; 30 ms GUI poll | `SceneMachining::generate` |
+| Probe generation (`std::async`) | Combined calibration, SPH25 scan or Planar Scan (`PlanarScan::solve`) on copied inputs. All share one future and a 30 ms GUI poll | `SceneMeasuring::generateCombinedCalibration` or `SceneScan::generate` |
+| RSI sampling (`std::async`) | The worker samples the submitted motion, not the current selection. The GUI rechecks its source, writes the live file, confirms the matching unpermitted table on ControlIO, then commits the sampled archive | `SceneJobController` |
 | Records write (`std::async`) | `writeSessionFolder` reads a session snapshot, decodes stored request XML, writes the data files and commits `session.json` last | `SessionRecorder::writeSession` |
 | FTS save (`std::async`) | JSON write of a copied buffer | `FtsDevice` |
 | CAD (`QThread` subclasses) | Robot job (seven links, two tools) and `DrawingModel` jobs; reads serialized by a static mutex | `OccController` |
 
-- ProbeRun owns the selected operation, sampled job ID and recorder execution UUID on the GUI thread. Typed table installation queues to ControlIO. PLC program, application takeover and the matched Start reply control the separate permission signal. ControlIO stamps ordinary and final capture chunks with the acquisition UUID. Unsolicited captures do not create an attempt.
+- RobotProgramRun owns the selected operation, sampled job ID and recorder execution UUID on the GUI thread. Typed table installation queues to ControlIO. PLC program, application takeover and the matched Start reply control the separate permission signal. ControlIO stamps ordinary and final capture chunks with the acquisition UUID. Unsolicited captures do not create an attempt.
 - For program 3, ControlIO owns the 4 ms cursor, spindle wait phases and Result/Stop exchange. GeneralIO owns the masked WRITE_IO. Its matched reply must report the requested Y2.0 bit. The GUI correlates the reply with the active execution. SessionRecorder waits for a drain from each producer before publishing the terminal record.
 - On the GUI thread, SessionRecorder retains the completed probe acquisition for archive retry.
-  SceneScan or SceneMachiningPreparation holds the corresponding fit. The writer returns the kind,
+  SceneScan or SceneJobController holds the corresponding fit. The writer returns the kind,
   job ID and execution UUID with its folder or error. The GUI requests the final ControlIO capture with the
   job ID and execution UUID. Its reply follows earlier touch events on the recorder queue.
   Capture closure releases a successful probe job. Failed attempts retain ownership until idle PLC/RSI recovery.
@@ -195,7 +195,7 @@ AGENT_CONTRACTS.md. `old_imp/` is not built; `python/` holds analysis scripts.
 - A `SceneObject` is a `SceneModel` child; removal emits `objectRemoved`, then `deleteLater`.
 - Workers and the GUI share immutable `ChamferMotion`, `ProbeTouchMotion`, their aliased `TimedMotion` and
   `CadLoadResult` through `shared_ptr<const ...>`. The queued RSI installation carries the job ID with
-  stream-zero data for External Chamfer or numbered Search profiles for probe jobs.
+  stream-zero data for Chamfer or numbered Search profiles for probe jobs.
   All three routes retire the previous table on ControlIO before changing live files. The recorder owns the
   only ready record after confirmation and archive publication. Shutdown joins a pending worker before cleanup.
   ControlIO owns the attempt-bound Search cursor and commits movement or settle entries after successful
@@ -204,18 +204,18 @@ AGENT_CONTRACTS.md. `old_imp/` is not built; `python/` holds analysis scripts.
 
 ## 5. Shutdown
 
-1. `aboutToQuit` first calls `ScenePlayback::end`, then `SceneMachiningPreparation::shutdown`.
-   Preparation stops Scan and Calibration result notifications, waits for sampling and requests closure of an active
-   probe attempt. It clears released exports and tables. The recorder retains the armed job for final
-   captures. SceneCalibration stops the generation timer and joins the shared probe worker before devices stop.
+1. `aboutToQuit` first calls `ScenePlayback::end`, then `SceneJobController::shutdown`.
+   SceneJobController stops Scan and Calibration result notifications, waits for sampling and requests closure of an active
+   robot attempt. It clears released exports and tables. The recorder retains the armed job for final
+   captures. SceneMeasuring stops the generation timer and joins the shared probe worker before devices stop.
 2. `DeviceHub::stopAll` invokes each device's stop with a blocking queued connection, then quits
    and joins the I/O threads. A queued table clear reaches `RsiDevice` before its stop.
    `FtsDevice::stopDevice` waits for its own saves.
 3. `SessionRecorder::shutdown` delivers pending queued calls to itself, including final RSI and PLC
    records. It closes any outstanding attempt with a missing-capture error and joins its writers.
 4. After `app.exec()`, stack destruction starts with the QML engine. Robot and viewport controllers
-   release scene resources, and `OccController` waits for its CAD workers. Preparation and recorder
-   are destroyed before calibration and machining. The device hub is destroyed before `QApplication`.
+   release scene resources, and `OccController` waits for its CAD workers. SceneJobController and SessionRecorder
+   are destroyed before measuring and machining. The device hub is destroyed before `QApplication`.
 
 ## 6. External-library boundaries
 
@@ -230,8 +230,6 @@ Controller-side RSI items are listed in the RSI contracts.
   bias, UDP 49152, internal 7000 Hz with RDT output 1–7000 Hz, and calibration-defined counts per
   unit. Unverified: the configured RDT rate (code assumes 7000 Hz) and counts (hard-coded 1e6).
 - **PLC change frames.** Historical logs sometimes missed the DRIVES_ON pulse after a reply. A later SNAPSHOT restores current levels but cannot recover a missed transition. Delivery and latency with the installed PLC revision remain unverified.
-- **VFD endpoint.** `db.json` names the 192.168.1.4 device "VFD ATV320U40N4C" (`driver: "vfd"`,
-  Modbus TCP) with no device class, while the spindle inverter is the H100-1.5S2-1B.
 - **Not exercised at runtime:** binding notification for every key of
   `QQmlPropertyMap::insert(QVariantHash)`; ControlIO latency with RSI and FTS sharing one event loop;
   shutdown blocking durations (Generate, sampling, BREP reads); Felgo hot reload with the one-engine
@@ -242,7 +240,7 @@ Controller-side RSI items are listed in the RSI contracts.
 - **Data and units.** Imported files carry no validated unit; coordinates and probe radius must be mm.
   Startup requires both ER-in-flange and TCP-in-ER poses from installation state. A missing
   or invalid pair stops startup rather than supplying a fallback transform.
-  External chamfers assume coincident spindle mounting and robot flanges and a nominal 3 mm cylindrical radius
+  The current External tool arrangement for CAD-edge paths assumes coincident spindle mounting and robot flanges and a nominal 3 mm cylindrical radius
   concentric with ER Y. The manual TCP fixes contact and radial roll. Its ER radius minus 3 mm gives the signed
   nominal surface separation. Usable axial cutting length is unknown.
   Link BREPs have no STEP sources; OCCT compatibility is checked only by `BRepTools::Read`. End-effector STEP files must be in

@@ -1,5 +1,5 @@
 #include "scenemodel.h"
-#include "probesettingsio.h"
+#include "jsondocumentio.h"
 #include <QFileInfo>
 #include "viewport/occcontroller.h"
 
@@ -34,7 +34,7 @@ QString SceneModel::commitSections(const QJsonObject& changes)
   auto candidate = m_state;
   for (auto it = changes.begin(); it != changes.end(); ++it) candidate.insert(it.key(), it.value());
   if (candidate == m_state) return {};
-  const auto error = ProbeSettingsIo::writeSettingsDocument(StatePath, candidate);
+  const auto error = JsonDocumentIo::writeObjectFile(StatePath, candidate);
   if (error.isEmpty()) m_state = std::move(candidate);
   return error;
 }
@@ -56,9 +56,9 @@ QString SceneModel::installTable()
 {
   if (m_tableTop) return {};
   const auto root = section("table");
-  const auto center = ProbeSettingsIo::vectorValue(root.value("centerB"));
-  const auto length = ProbeSettingsIo::positiveNumber(root, QStringLiteral("lengthX"));
-  const auto width = ProbeSettingsIo::positiveNumber(root, QStringLiteral("widthY"));
+  const auto center = JsonDocumentIo::vectorValue(root.value("centerB"));
+  const auto length = JsonDocumentIo::positiveNumber(root, QStringLiteral("lengthX"));
+  const auto width = JsonDocumentIo::positiveNumber(root, QStringLiteral("widthY"));
   if (!center || !length || !width) return tr("table requires finite centerB and positive lengthX and widthY.");
   const V3d halfSize(*length / 2, *width / 2, 0);
   const Eigen::AlignedBox3d bounds(*center - halfSize, *center + halfSize);
@@ -126,7 +126,7 @@ bool SceneModel::ownsInput(quint32 id) const
         (object && ((object->sphere() && probe->motion->plan().sphere) ||
                     (object->kind() == SceneObject::EndGauge && m_ownedPath->kind() == SceneObject::CalibrationPath)));
   }
-  const auto* chamfer = qobject_cast<const SceneMachiningPath*>(m_ownedPath->geometry());
+  const auto* chamfer = qobject_cast<const SceneMachiningPath*>(m_ownedPath->machiningPathData());
   return chamfer && chamfer->data().cadEdge && id == chamfer->data().cadEdge->target;
 }
 
@@ -138,10 +138,10 @@ void SceneModel::deleteObjects(const QList<quint32>& ids)
     const auto* object = findObject(id);
     if (!object) continue;
     if (object->kind() == SceneObject::Workpiece) changes.insert("workpiece", QJsonValue::Null);
-    else if (object->isRefineScan() && !object->touchPath()->source.sphereScan()) {
+    else if (object->isScanPath() && !object->touchPath()->source.sphereScan()) {
       const auto* target = findObject(object->touchPath()->source.target);
-      if (!target || !target->workpiece()) continue;
-      const auto name = target->workpiece()->sectionName();
+      if (!target || !target->cadOwner()) continue;
+      const auto name = target->cadOwner()->sectionName();
       if (changes.contains(name)) continue;
       auto owner = section(name);
       owner.remove("planar");
@@ -164,7 +164,7 @@ void SceneModel::removeObjects(const QList<quint32>& ids)
   for (quint32 id : ids) {
     SceneObject* object = findObject(id);
     if (!object) continue;
-    if (object->workpiece()) removePlacementPaths(id);
+    if (object->cadOwner()) removePlacementPaths(id);
     m_objectsById.remove(id);
     m_objects.removeOne(object);
     disconnect(object, nullptr, this, nullptr);
@@ -220,19 +220,19 @@ SceneObject* SceneModel::createObject(SceneObject::Description description)
   return new SceneObject(m_nextId++, description, this);
 }
 
-QList<quint32> SceneModel::refinePathIds(quint32 target) const
+QList<quint32> SceneModel::scanPathIds(quint32 target) const
 {
   QList<quint32> ids;
   for (const auto* object : m_objects)
-    if (object->isRefineScan() && (!target || object->touchPath()->source.target == target)) ids.append(object->objectId());
+    if (object->isScanPath() && (!target || object->touchPath()->source.target == target)) ids.append(object->objectId());
   return ids;
 }
 
 void SceneModel::removePlacementPaths(quint32 target)
 {
-  auto ids = refinePathIds(target);
+  auto ids = scanPathIds(target);
   for (const auto* row : m_objects) {
-    const auto* path = qobject_cast<const SceneMachiningPath*>(row->geometry());
+    const auto* path = qobject_cast<const SceneMachiningPath*>(row->machiningPathData());
     if (path && path->data().cadEdge && path->data().cadEdge->target == target) ids.append(row->objectId());
   }
   removeObjects(ids);
@@ -241,37 +241,37 @@ void SceneModel::removePlacementPaths(quint32 target)
 QJsonObject SceneModel::planarDefinition(quint32 target) const
 {
   const auto* object = findObject(target);
-  if (!object || !object->workpiece()) return {};
-  return section(object->workpiece()->sectionName()).value("planar").toObject();
+  if (!object || !object->cadOwner()) return {};
+  return section(object->cadOwner()->sectionName()).value("planar").toObject();
 }
 
-QString SceneModel::refineScanError(quint32 id, const ProbeTouchPlan& plan) const
+QString SceneModel::planarMountError(quint32 id, const ProbeTouchPlan& plan) const
 {
   const auto* target = findObject(id);
-  const auto* mount = target ? target->workpiece() : nullptr;
-  if (!mount || !plan.gauge || !(*mount == *plan.gauge) || !m_viewport)
+  const auto* mount = target ? target->cadOwner() : nullptr;
+  if (!mount || !plan.cadMount || !(*mount == *plan.cadMount) || !m_viewport)
     return tr("The submitted physical placement changed. Generate again.");
-  return workpieceRevisionError(id, mount->modelSha256);
+  return cadBindingError(id, mount->modelSha256);
 }
 
-QString SceneModel::workpieceRevisionError(quint32 target, const QString& expected) const
+QString SceneModel::cadBindingError(quint32 target, const QString& expected) const
 {
-  const auto* drawing = m_viewport ? m_viewport->workpieceModel(target) : nullptr;
+  const auto* drawing = m_viewport ? m_viewport->cadOwnerModel(target) : nullptr;
   const auto* object = findObject(target);
-  const auto* value = object ? object->workpiece() : nullptr;
-  if (!drawing || !value || drawing->workpieceId != value->workpieceId || drawing->path != value->modelPath
-      || drawing->modelInBase != value->workpieceInBase || (value->external() && drawing->imported != value->step().source))
+  const auto* value = object ? object->cadOwner() : nullptr;
+  if (!drawing || !value || drawing->cadOwnerId != value->cadOwnerId || drawing->path != value->modelPath
+      || drawing->modelInBase != value->workpieceInBase || (value->isWorkpiece() && drawing->imported != value->step().source))
     return tr("The mounted CAD drawing is unavailable or has changed.");
-  return m_viewport->workpieceRevisionError(target, expected, tr("The workpiece model has changed. Reassign the three faces."));
+  return m_viewport->cadSourceError(target, expected, tr("The workpiece model has changed. Reassign the three faces."));
 }
 
-std::pair<quint32, QString> SceneModel::publishRefineScan(const RefineScanSource& source, ProbeTouchMotion motion, bool fromSaved)
+std::pair<quint32, QString> SceneModel::publishScanPath(const ScanPathSource& source, ProbeTouchMotion motion, bool fromSaved)
 {
   const auto* target = findObject(source.target);
   if (!target || ownsInput(source.target)) return {0, tr("The scan target is unavailable or owned by a robot attempt.")};
   if (fromSaved && planarDefinition(source.target) != source.definition)
     return {0, tr("The accepted Planar definition was deleted or replaced.")};
-  const auto oldIds = refinePathIds(source.target);
+  const auto oldIds = scanPathIds(source.target);
   if (oldIds.value(0) != source.predecessor) return {0, tr("The submitted Scan Path was deleted or replaced.")};
   const auto* old = findObject(source.predecessor);
   const auto name = old ? old->name() : tr("Scan Path · %1").arg(target->name());
@@ -284,7 +284,7 @@ std::pair<quint32, QString> SceneModel::publishRefineScan(const RefineScanSource
   const auto installed = m_viewport->insertObject(*drawing);
   if (!installed.accepted) { delete path; return {0, installed.error}; }
   if (!source.sphereScan() && !fromSaved) {
-    const auto sectionName = target->workpiece()->sectionName();
+    const auto sectionName = target->cadOwner()->sectionName();
     auto owner = section(sectionName);
     owner.insert("planar", source.definition);
     if (const auto error = commitSections({{sectionName, owner}}); !error.isEmpty()) {
@@ -298,7 +298,7 @@ std::pair<quint32, QString> SceneModel::publishRefineScan(const RefineScanSource
   return {path->objectId(), {}};
 }
 
-bool SceneModel::calibrationObject(SceneObject* object) const
+bool SceneModel::belongsToCalibrationWorkspace(SceneObject* object) const
 {
   if (!object) return false;
   if (object->kind() == SceneObject::ScanPath) {
@@ -336,7 +336,7 @@ SceneObject* SceneModel::appendObject(SceneObject* object)
 SceneObject* SceneModel::publishObject(SceneObject* object)
 {
   QJSEngine::setObjectOwnership(object, QJSEngine::CppOwnership);
-  if (object->geometry()) QJSEngine::setObjectOwnership(object->geometry(), QJSEngine::CppOwnership);
+  if (auto* path = object->machiningPathData()) QJSEngine::setObjectOwnership(path, QJSEngine::CppOwnership);
   m_objects.append(object);
   m_objectsById.insert(object->objectId(), object);
   connect(object, &SceneObject::visibleChanged, this, &SceneModel::onObjectVisibilityChanged);
@@ -366,20 +366,12 @@ SceneObject* SceneModel::addBoundedCylinder(const QUrl& sourceUrl, const QString
   return appendObject(object);
 }
 
-SceneObject* SceneModel::addCalibrationObject(SceneObject::Shape shape, const QString& name)
+SceneObject* SceneModel::addCombinedCalibrationPath(SceneTouchPath path, const QString& name)
 {
-  SceneObject::Kind kind;
-  if (std::holds_alternative<SceneSphere>(shape)) kind = SceneObject::Sphere;
-  else if (const auto* path = std::get_if<SceneTouchPath>(&shape)) {
-    if (!path->motion) return nullptr;
-    kind = path->source.target || path->motion->plan().passes.front().purpose == ProbeTouchPurpose::Gauge
-        ? SceneObject::ScanPath : SceneObject::CalibrationPath;
-  } else if (const auto* mount = std::get_if<SceneWorkpiece>(&shape)) {
-    kind = mount->external() ? SceneObject::Workpiece : SceneObject::EndGauge;
-  } else return nullptr;
-  auto* object = createObject({name, kind, SceneObject::Unclassified, {}});
+  if (!path.motion) return nullptr;
+  auto* object = createObject({name, SceneObject::CalibrationPath, SceneObject::Unclassified, {}});
   if (!object) return nullptr;
-  object->setShape(std::move(shape));
+  object->setShape(std::move(path));
   return appendObject(object);
 }
 
@@ -415,7 +407,7 @@ quint64 SceneModel::requestStep(const QString& path)
   return m_viewport->requestStep(path);
 }
 
-SceneObject* SceneModel::addUnavailableWorkpiece(SceneWorkpiece mount)
+SceneObject* SceneModel::addUnavailableWorkpiece(SceneCadOwner mount)
 {
   auto* object = createObject({QFileInfo(mount.modelPath).completeBaseName(), SceneObject::Workpiece, SceneObject::Rough, {}});
   if (!object) return nullptr;
@@ -427,11 +419,11 @@ QString SceneModel::stagePlacement(quint32 target, SceneObject::Shape shape, boo
 {
   if (ownsInput(target)) return tr("The current robot attempt owns this placement.");
   const bool sphere = std::holds_alternative<SceneSphere>(shape);
-  const auto* mount = std::get_if<SceneWorkpiece>(&shape);
+  const auto* mount = std::get_if<SceneCadOwner>(&shape);
   if (!sphere && !mount) return tr("Invalid placement geometry.");
-  const auto kind = sphere ? SceneObject::Sphere : mount->external() ? SceneObject::Workpiece : SceneObject::EndGauge;
+  const auto kind = sphere ? SceneObject::Sphere : mount->isWorkpiece() ? SceneObject::Workpiece : SceneObject::EndGauge;
   if (kind == SceneObject::Workpiece && !mount->step().source) return tr("The STEP solid is unavailable.");
-  const auto& key = sphere ? SceneSphere::PlacementKey : mount->workpieceId;
+  const auto& key = sphere ? SceneSphere::PlacementKey : mount->cadOwnerId;
   const auto* current = findObject(target);
   if (!m_viewport || (target && (!current || current->kind() != kind))) return tr("Placement target is unavailable.");
   auto& staged = m_staged[key];

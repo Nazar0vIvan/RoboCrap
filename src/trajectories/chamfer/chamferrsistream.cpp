@@ -62,7 +62,7 @@ public:
     m_seed = kinematics.configuration(startJoints, kinematics.solveFK(startJoints));
     m_stream.duration = duration;
     m_stream.increments.reserve(count + RsiSettleCycles);
-    m_stream.diagnosticId = QStringLiteral("chamfer_") + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    m_stream.jobId = QStringLiteral("chamfer_") + QUuid::createUuid().toString(QUuid::WithoutBraces);
     m_stream.plan = "time_s;target_x_mm;target_y_mm;target_z_mm;target_a_deg;target_b_deg;target_c_deg;"
                     "a1_deg;a2_deg;a3_deg;a4_deg;a5_deg;a6_deg;increment_x_mm;increment_y_mm;increment_z_mm;"
                     "increment_a_deg;increment_b_deg;increment_c_deg\n";
@@ -133,7 +133,7 @@ private:
       return QStringLiteral("Rounded RSI offsets exceed the TCP reconstruction tolerance.");
     const auto inverse = m_solver.solveTcp(reconstructed, m_seed);
     if (!inverse.solution) return inverse.error;
-    const QString speedError = chamferJointSpeedError(
+    const QString speedError = jointSpeedError(
         (inverse.solution->q - m_seed.q) / RsiCyclePeriod, m_motion.robot().timing.jointSpeed);
     if (!speedError.isEmpty()) return speedError;
     const V3d velocity = (reconstructedPosition - m_reconstructedTcp.block<3, 1>(0, 3)) / RsiCyclePeriod;
@@ -175,7 +175,7 @@ private:
   }
 
   const ChamferMotion& m_motion;
-  ChamferTcpSolver m_solver;
+  TcpSolver m_solver;
   ChamferRsiStream m_stream;
   Kr10Kinematics::IkSolution m_seed;
   M4d m_reconstructedTcp = M4d::Identity(); // Pose after the rounded offsets already appended.

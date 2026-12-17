@@ -14,7 +14,7 @@
 #include <optional>
 #include <utility>
 
-namespace ProbeSettingsIo {
+namespace JsonDocumentIo {
 
 inline std::pair<QJsonObject, QString> readObjectFile(const QString& path)
 {
@@ -80,8 +80,8 @@ inline std::optional<double> positiveNumber(const QJsonObject& root, const QStri
   return value.toDouble();
 }
 
-// Atomically replaces the settings file; empty on success.
-inline QString writeSettingsDocument(const QString& path, const QJsonObject& root)
+// Atomically replaces the JSON object file; empty on success.
+inline QString writeObjectFile(const QString& path, const QJsonObject& root)
 {
   const QByteArray contents = QJsonDocument(root).toJson(QJsonDocument::Compact);
   QSaveFile file(path);
@@ -90,4 +90,4 @@ inline QString writeSettingsDocument(const QString& path, const QJsonObject& roo
   return {};
 }
 
-} // namespace ProbeSettingsIo
+} // namespace JsonDocumentIo

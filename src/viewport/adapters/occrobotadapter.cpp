@@ -90,11 +90,11 @@ ViewportOperationResult OccRobotAdapter::applyTransforms(const DrawingPose& pose
     operation = QStringLiteral("tool transform");
     for (qsizetype i = linkCount; i < m_partIds.size(); ++i) {
       const bool measuring = i - linkCount == static_cast<qsizetype>(RobotTool::Measuring);
-      if (!m_scene.setPartTransform(m_partIds[i], toOccTransform(measuring ? pose.measuringTool : pose.tool)))
+      if (!m_scene.setPartTransform(m_partIds[i], toOccTransform(measuring ? pose.probeModelInBase : pose.spindleModelInBase)))
         return {false, operation + QStringLiteral(" rejected")};
     }
-    m_spindleTcpFrame = pose.tcp;
-    m_spindleColletFrame = pose.collet;
+    m_spindleTcpFrame = pose.spindleTcpInBase;
+    m_spindleColletFrame = pose.erInBase;
     operation = QStringLiteral("tool axes");
     synchronizeSpindleFrames();
   } catch (const Standard_Failure& failure) {

@@ -267,7 +267,7 @@ void PlcDevice::sendNext()
   }
 }
 
-void PlcDevice::abortRobot(const QVariantMap& args)
+void PlcDevice::cancelStartSequence(const QVariantMap& args)
 {
   m_logged.remove("plcCommandStamp");
   m_queue.clear(); // Retire unsent Start, Resume and ON. An in-flight write must finish first.
@@ -349,8 +349,6 @@ void PlcDevice::publishProgramReply(const QVariantMap& request, const QVariant& 
     recordIo(QStringLiteral("program %1 Start %2").arg(program).arg(!accepted.isValid() ? "unknown" : accepted.toBool() ? "accepted" : "refused"));
     QVariantHash reply{{"startProgram", program}, {"programStartReply", accepted}, {"executionId", request.value("executionId")},
                        {"jobId", request.value("jobId")}};
-    if (program == 1) reply.insert("calibrationStartReply", accepted);
-    if (program == 2) reply.insert("scanStartReply", accepted);
     emit stateReady(reply);
   } else if (var == PlcMessageManager::ROBOT_RESUME)
     emit stateReady({{"resumeReply", accepted}, {"executionId", request.value("executionId")}, {"jobId", request.value("jobId")}});
@@ -358,7 +356,8 @@ void PlcDevice::publishProgramReply(const QVariantMap& request, const QVariant& 
     recordIo(accepted.toBool() ? QStringLiteral("start sequence abort accepted") : QStringLiteral("start sequence abort unconfirmed"));
     m_logged.remove("plcCommandStamp");
     emit stateReady({{"plcIoCurrent", false}}); // Recovery requires inputs newer than the abort.
-    emit stateReady({{"abortReply", accepted}, {"executionId", request.value("executionId")}, {"jobId", request.value("jobId")}});
+    emit stateReady({{"cancelStartSequenceReply", accepted}, {"executionId", request.value("executionId")},
+                     {"jobId", request.value("jobId")}});
   }
 }
 

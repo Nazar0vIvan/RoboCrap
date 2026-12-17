@@ -9,8 +9,8 @@
 #include <cmath>
 #include <optional>
 
-// Bounds come from the model speeds accepted by ChamferMotion::create.
-inline QString chamferJointSpeedError(const V6d& velocity, const V6d& limits)
+// Both motions use the model speeds from ratedRobotSetup.
+inline QString jointSpeedError(const V6d& velocity, const V6d& limits)
 {
   if (!velocity.allFinite()) return QStringLiteral("Nonfinite sampled joint velocity.");
   for (std::size_t axis = 0; axis < RoboCrap3D::DofCount; ++axis) {
@@ -21,7 +21,7 @@ inline QString chamferJointSpeedError(const V6d& velocity, const V6d& limits)
   return {};
 }
 
-struct ChamferTcpIkResult
+struct TcpIkResult
 {
   std::optional<RoboCrap3D::Kr10Kinematics::IkSolution> solution; // Configuration from the same FK.
   M4d actualTcp = M4d::Identity(); // FK flange * flangeToTcp.
@@ -31,10 +31,10 @@ struct ChamferTcpIkResult
 // Checked TCP inverse kinematics shared by MotionBuilder, the chamfer start search and RSI
 // sampling.
 // Borrows the worker-owned robot setup, which must outlive this solver.
-class ChamferTcpSolver
+class TcpSolver
 {
 public:
-  explicit ChamferTcpSolver(const ChamferRobotSetup& robot)
+  explicit TcpSolver(const MotionRobotSetup& robot)
     : m_robot(robot), m_kinematics(robot.model),
       m_tcpToFlange(inverseRigidTransform(robot.flangeToTcp)) {}
 
@@ -42,12 +42,12 @@ public:
 
   // Seeded angle-only IK for a TCP target, then joint limits, one FK and
   // flange/TCP residual checks against the existing KR10 tolerances.
-  ChamferTcpIkResult solveTcp(const M4d& tcp, const RoboCrap3D::Kr10Kinematics::IkSolution& seed) const
+  TcpIkResult solveTcp(const M4d& tcp, const RoboCrap3D::Kr10Kinematics::IkSolution& seed) const
   {
     const M4d flange = tcp * m_tcpToFlange;
     const auto solution = m_kinematics.calculateIK(flange, seed);
     if (!solution) return {{}, M4d::Identity(), QStringLiteral("IK failed: unreachable, singular or outside the seeded configuration/limits.")};
-    const QString error = chamferJointPositionError(solution->q, m_robot.model);
+    const QString error = jointPositionError(solution->q, m_robot.model);
     if (!error.isEmpty()) return {{}, M4d::Identity(), error};
     const auto transforms = m_kinematics.solveFK(solution->q);
     if (!RoboCrap3D::Kr10Kinematics::matchesFlange(flange, transforms.back()))
@@ -61,13 +61,13 @@ public:
   }
 
   // Joint coordinates with their FK TCP; progress is phase-local, time is set by the caller.
-  ChamferJointPoint forward(const V6d& joints, double progress) const
+  TimedJointPoint forward(const V6d& joints, double progress) const
   {
     return {joints, m_kinematics.solveFK(joints).back() * m_robot.flangeToTcp, progress};
   }
 
 private:
-  const ChamferRobotSetup& m_robot;
+  const MotionRobotSetup& m_robot;
   RoboCrap3D::Kr10Kinematics m_kinematics;
   M4d m_tcpToFlange = M4d::Identity();
 };

@@ -39,7 +39,7 @@ public:
   Q_INVOKABLE void runRobotProgram(const QVariantMap& args);
   Q_INVOKABLE void commandSpindle(const QVariantMap& args);
   Q_INVOKABLE void resumeRobot(const QVariantMap& args);
-  Q_INVOKABLE void abortRobot(const QVariantMap& args);
+  Q_INVOKABLE void cancelStartSequence(const QVariantMap& args);
 
 public slots:
   void flushRecords(const QString& jobId, const QUuid& executionId);

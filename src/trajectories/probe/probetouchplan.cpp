@@ -76,7 +76,7 @@ QSpan<const Direction> passDirections(const PassRow& row)
 
 // The approach direction e = (-sin tilt cos roll, sin tilt sin roll, cos tilt) in the probe frame
 // gives the outward normal n = -R e; the contact lies on n at the contact distance.
-ProbeTouch makeTouch(const ProbeTouchPlanParameters& parameters, const M3d& rotation, const Direction& direction)
+ProbeTouch makeTouch(const SphereTouchParameters& parameters, const M3d& rotation, const Direction& direction)
 {
   const double tilt = direction.tilt * GeomConst::DegToRad;
   const double roll = direction.roll * GeomConst::DegToRad;
@@ -109,7 +109,7 @@ ProbeTouch atMaterialPoint(ProbeTouch touch, const V3d& material)
 
 } // namespace
 
-double ProbeTouchPlanParameters::strutClearance(const V3d& ball) const
+double SphereTouchParameters::strutClearance(const V3d& ball) const
 {
   const V3d offset = ball - sphereCentre;
   const double outside = std::hypot(offset.x(), offset.y()) - strutRadius;
@@ -121,7 +121,7 @@ double ProbeTouchPlanParameters::strutClearance(const V3d& ball) const
 QString ProbeTouchPass::label() const
 {
   if (purpose == ProbeTouchPurpose::Scan && face == ProbeFace::Sphere) return QStringLiteral("Sphere Scan G%1").arg(group);
-  if (face == ProbeFace::Refine)
+  if (face == ProbeFace::PlanarDatum)
     return QStringLiteral("%1 face %2 G%3").arg(role).arg(sourceFace).arg(group);
   if (purpose == ProbeTouchPurpose::Gauge)
     return QStringLiteral("EG22 face %1 G%2 pass %3").arg(face == ProbeFace::A ? "A" : "B").arg(group).arg(repetition);
@@ -132,7 +132,7 @@ QString ProbeTouchPass::label() const
 
 bool ProbeTouchPlan::sphereScan() const
 {
-  if (!sphere || gauge || passes.size() != 2) return false;
+  if (!sphere || cadMount || passes.size() != 2) return false;
   for (int group : {1, 2}) {
     const auto& pass = passes[group - 1];
     if (pass.group != group || pass.face != ProbeFace::Sphere || pass.purpose != ProbeTouchPurpose::Scan
@@ -149,7 +149,7 @@ int ProbeTouchPlan::touchCount(ProbeTouchPurpose purpose) const
   return static_cast<int>(count);
 }
 
-ProbeTouchPlanResult createProbeTouchPlan(const ProbeTouchPlanParameters& parameters, std::optional<double> scanFeed)
+ProbeTouchPlanResult createSphereTouchPlan(const SphereTouchParameters& parameters, std::optional<double> sphereScanFeed)
 {
   if (!parameters.sphereCentre.allFinite() || !positiveFinite(parameters.sphereRadius)
       || !positiveFinite(parameters.ballRadius) || !positiveFinite(parameters.strutRadius)
@@ -157,16 +157,16 @@ ProbeTouchPlanResult createProbeTouchPlan(const ProbeTouchPlanParameters& parame
     return {{}, QStringLiteral("Invalid sphere centre, radii or strut recess.")};
   const V3d& centre = parameters.sphereCentre;
   ProbeTouchPlan plan{parameters, {}};
-  if (scanFeed) {
-    if (!positiveFinite(*scanFeed)) return {{}, QStringLiteral("Search feed must be finite and greater than zero.")};
-    plan.searchFeedMmPerSecond = *scanFeed;
+  if (sphereScanFeed) {
+    if (!positiveFinite(*sphereScanFeed)) return {{}, QStringLiteral("Search feed must be finite and greater than zero.")};
+    plan.searchFeedMmPerSecond = *sphereScanFeed;
     plan.scanBallRadius = parameters.ballRadius;
   }
   for (const PassRow& row : Passes) {
-    if (scanFeed && row.purpose != ProbeTouchPurpose::Verification) continue;
+    if (sphereScanFeed && row.purpose != ProbeTouchPurpose::Verification) continue;
     const GroupOrientation& group = Groups[static_cast<std::size_t>(row.group - 1)];
     const M3d rotation = euler2rot(group.a, group.b, group.c);
-    ProbeTouchPass pass{scanFeed ? ProbeTouchPurpose::Scan : row.purpose, row.group, row.repetition, M4d::Identity(), {}, M4d::Identity()};
+    ProbeTouchPass pass{sphereScanFeed ? ProbeTouchPurpose::Scan : row.purpose, row.group, row.repetition, M4d::Identity(), {}, M4d::Identity()};
     const auto directions = passDirections(row);
     for (qsizetype index = 0; index < directions.size(); ++index) {
       const ProbeTouch touch = makeTouch(parameters, rotation, directions[index]);
@@ -196,8 +196,8 @@ ProbeTouchPlanResult createGaugeTouchPlan(const M4d& workpieceInBase, double bal
   const M3d axes = workpieceInBase.topLeftCorner<3, 3>();
   const V3d origin = workpieceInBase.topRightCorner<3, 1>();
   ProbeTouchPlan plan;
-  plan.gauge.emplace();
-  plan.gauge->workpieceInBase = workpieceInBase;
+  plan.cadMount.emplace();
+  plan.cadMount->workpieceInBase = workpieceInBase;
   for (int group : {2, 1}) {
     for (int sweep = 0; sweep < 4; ++sweep) {
       const bool faceA = sweep == 0 || sweep == 3;
@@ -233,7 +233,7 @@ ProbeTouchPlanResult createGaugeTouchPlan(const M4d& workpieceInBase, double bal
   return {std::move(plan), {}};
 }
 
-ProbeTouchMotionResult RefineScan::solve(const ChamferRobotSetup& robot, int group, double searchFeed) const
+ProbeTouchMotionResult PlanarScan::solve(const MotionRobotSetup& robot, int group, double searchFeed) const
 {
   const auto& frame = mounting.workpieceInBase;
   if (!rigid(frame) || !positiveFinite(ballRadius))
@@ -251,7 +251,7 @@ ProbeTouchMotionResult RefineScan::solve(const ChamferRobotSetup& robot, int gro
     const auto offset = planarTouchOffset(group, normal, ballRadius);
     ProbeTouchPass pass;
     pass.group = group;
-    pass.face = ProbeFace::Refine;
+    pass.face = ProbeFace::PlanarDatum;
     pass.purpose = ProbeTouchPurpose::Scan;
     pass.sourceFace = plane.faceIndex;
     pass.role = plane.role;

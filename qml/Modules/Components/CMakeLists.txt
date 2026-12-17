@@ -19,7 +19,7 @@ qt_add_qml_module(Components
     QxLed.qml
     QxPanel.qml
     QxPropertiesPanel.qml
-    QxProgressBar.qml
+    QxBipolarBar.qml
     QxScrollView.qml
     QxSpinBox.qml
     QxSwitch.qml

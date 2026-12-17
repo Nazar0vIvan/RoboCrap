@@ -10,7 +10,7 @@ import Styles 1.0
 QxPropertiesPanel {
   id: root
 
-  required property App.SceneObject workpiece
+  required property App.SceneObject target
   property App.statusMessage placementStatus
   property App.statusMessage pickStatus
   property alias placementMessage: root.placementStatus.text
@@ -27,7 +27,7 @@ QxPropertiesPanel {
       return root.gridMessage ? {text: prompt + " · " + root.gridMessage, kind: App.Status.Error}
                               : {text: prompt, kind: App.Status.Guidance}
     }
-    if (!root.workpiece) return {text: qsTr("Select a placed workpiece."), kind: App.Status.Guidance}
+    if (!root.target) return {text: qsTr("Select a placed workpiece."), kind: App.Status.Guidance}
     return root.gridMessage ? {text: root.gridMessage, kind: App.Status.Error} : root.placementStatus
   }
   readonly property string message: root.status.text
@@ -69,7 +69,7 @@ QxPropertiesPanel {
   }
 
   function activatePlane(slot: PlaneDraft) {
-    const startPicking = !!root.workpiece && slot.faceIndex === 0 && slot.firstPickPending
+    const startPicking = !!root.target && slot.faceIndex === 0 && slot.firstPickPending
     if (!root.showFace(slot.faceIndex, slot.reversed, startPicking)) return
     if (startPicking) slot.firstPickPending = false
     root.activePlane = slot
@@ -85,7 +85,7 @@ QxPropertiesPanel {
       return
     }
     if (!root.pickingFace) root.pickStatus = {text: ""}
-    const preview = Viewport3D.OccController.updateRefineGrid(
+    const preview = Viewport3D.OccController.updatePlanarGrid(
         Qt.size(uDirection.acceptsInput() ? slot.u.count : 0, vDirection.acceptsInput() ? slot.v.count : 0),
         Qt.size(slot.u.editedSpacing || -1, slot.v.editedSpacing || -1), slot.margins)
     root.invalidOffsets = preview.invalid
@@ -107,10 +107,10 @@ QxPropertiesPanel {
     }))
   }
 
-  function restoreFaces(job) {
+  function restoreFaces(definition) {
     for (let i = 0; i < root.planeDrafts.length; ++i) {
       const slot = root.planeDrafts[i]
-      const plane = job.planes[i]
+      const plane = definition.planes[i]
       slot.margins = plane.marginsMmLeftTopBottomRight.map(value => String(value))
       const axes = [slot.u, slot.v]
       for (let j = 0; j < axes.length; ++j) {
@@ -121,7 +121,7 @@ QxPropertiesPanel {
       slot.reversed = plane.reversed
       slot.skipped = plane.skippedUV.map(pair => Qt.point(pair[0], pair[1]))
     }
-    const result = Viewport3D.OccController.restoreRefineGrids(job)
+    const result = Viewport3D.OccController.restorePlanarGrids(definition)
     if (result.staleFaces) {
       for (const slot of root.planeDrafts) {
         slot.faceIndex = 0
@@ -146,7 +146,7 @@ QxPropertiesPanel {
   function showFace(index: int, reversed: bool, picking: bool): bool {
     const wasPickingPoints = root.pickingPoints
     root.pickingPoints = false
-    root.pickStatus = {text: Viewport3D.OccController.showRefineFace(index, reversed, picking), kind: App.Status.Error}
+    root.pickStatus = {text: Viewport3D.OccController.showPlanarFace(index, reversed, picking), kind: App.Status.Error}
     if (root.pickError.length > 0) {
       root.pickingPoints = wasPickingPoints
       return false
@@ -165,7 +165,7 @@ QxPropertiesPanel {
 
   function beginPointPicking() {
     const slot = root.activePlane
-    if (!root.workpiece || !slot.faceIndex) {
+    if (!root.target || !slot.faceIndex) {
       root.pickStatus = {text: qsTr("Assign a face before picking grid points."), kind: App.Status.Guidance}
       return
     }
@@ -263,9 +263,9 @@ QxPropertiesPanel {
   }
 
   Component.onCompleted: {
-    if (!root.workpiece) return
-    Viewport3D.OccController.setRefineTarget(root.workpiece.objectId)
-    const definition = App.Scene.planarDefinition(root.workpiece.objectId)
+    if (!root.target) return
+    Viewport3D.OccController.setPlanarScanTarget(root.target.objectId)
+    const definition = App.Scene.planarDefinition(root.target.objectId)
     if (definition.planes) {
       groupBox.currentIndex = definition.group - 1
       scanFields.feedText = String(definition.searchFeedMmS)
@@ -295,7 +295,7 @@ QxPropertiesPanel {
     property bool picking: false
     signal pickRequested()
 
-    ScanPathPanel.Field {
+    ProbePathPanel.Field {
       readOnly: true
       text: pick.value
       Accessible.name: pick.labelText
@@ -340,7 +340,7 @@ QxPropertiesPanel {
     Repeater {
       id: settings
       model: ["distance", "amount"]
-      delegate: RefineFrameIconRow {
+      delegate: PlanarGridIconRow {
         id: setting
         readonly property TextInput editor: spin.contentItem as TextInput
         readonly property bool valid: !!setting.editor?.acceptableInput
@@ -407,11 +407,11 @@ QxPropertiesPanel {
       width: scroll.availableWidth
       spacing: Metrics.sp10
 
-      ScanPathPanel.Fields {
+      ProbePathPanel.Fields {
         id: scanFields
         Layout.leftMargin: Metrics.sp8
         Layout.rightMargin: Metrics.sp8
-        targetName: root.objectLabel(root.workpiece)
+        targetName: root.objectLabel(root.target)
         feedText: "1"
         QxComboBox {
           id: groupBox
@@ -455,13 +455,13 @@ QxPropertiesPanel {
             text: qsTr("Show points")
             imageSource: "qrc:/icons/show_points.svg"
             checkable: true
-            enabled: !!root.workpiece
+            enabled: !!root.target
             onToggled: root.syncGridVisibility()
           }
           PlaneTool {
             text: qsTr("Reverse side")
             imageSource: "qrc:/icons/reverse.svg"
-            enabled: !!root.workpiece
+            enabled: !!root.target
             checked: root.activePlane.reversed
             onClicked: {
               const slot = root.activePlane
@@ -473,7 +473,7 @@ QxPropertiesPanel {
           labelText: root.activePlane.axis + "Plane"
           value: root.activePlane.faceIndex ? qsTr("Face %1").arg(root.activePlane.faceIndex) : ""
           pickName: qsTr("Pick planar face")
-          pickEnabled: !!root.workpiece
+          pickEnabled: !!root.target
           picking: root.pickingFace
           onPickRequested: {
             root.showFace(root.activePlane.faceIndex, root.activePlane.reversed, !root.pickingFace)
@@ -498,12 +498,12 @@ QxPropertiesPanel {
           Repeater {
             model: [{icon: "margin-left", side: "−U"}, {icon: "margin-top", side: "+V"},
                     {icon: "margin-bottom", side: "−V"}, {icon: "margin-right", side: "+U"}]
-            delegate: RefineFrameIconRow {
+            delegate: PlanarGridIconRow {
               id: margin
               required property int index
               required property var modelData
               iconName: margin.modelData.icon
-              ScanPathPanel.Field {
+              ProbePathPanel.Field {
                 text: root.activePlane.margins[margin.index]
                 validator: DoubleValidator { locale: "C"; bottom: 0; notation: DoubleValidator.StandardNotation }
                 Accessible.name: qsTr("%1 margin in mm").arg(margin.modelData.side)
@@ -520,7 +520,7 @@ QxPropertiesPanel {
       QxCollapsibleSection {
         Layout.fillWidth: true
         title: qsTr("Instances to Skip")
-        RefineFrameIconRow {
+        PlanarGridIconRow {
           Layout.rightMargin: root.pickColumn
           iconName: "exclude"
           iconAlignment: Qt.AlignTop
@@ -585,12 +585,12 @@ QxPropertiesPanel {
   QxButton.ActionRow {
     QxButton {
       text: qsTr("Generate")
-      enabled: !!root.workpiece && !App.Calibration.calculating && uDirection.acceptsInput() && vDirection.acceptsInput()
+      enabled: !!root.target && !App.Measuring.calculating && uDirection.acceptsInput() && vDirection.acceptsInput()
                && scanFields.feedAcceptable && scanFields.feedValue > 0
       onClicked: {
         forceActiveFocus()
-        App.Calibration.generateScan(root.workpiece.objectId, {planes: root.draftPlanes(), group: groupBox.currentIndex + 1,
-                                                              searchFeedMmS: scanFields.feedValue})
+        App.Measuring.generateScan(root.target.objectId, {planes: root.draftPlanes(), group: groupBox.currentIndex + 1,
+                                                          searchFeedMmS: scanFields.feedValue})
       }
     }
     QxButton {

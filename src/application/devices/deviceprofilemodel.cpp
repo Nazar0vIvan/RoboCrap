@@ -1,7 +1,7 @@
 #include "deviceprofilemodel.h"
 
 #include "devices/abstractdevice.h"
-#include "scene/probesettingsio.h"
+#include "scene/jsondocumentio.h"
 
 #include <QCoreApplication>
 #include <QDebug>
@@ -75,7 +75,7 @@ QVariantMap DeviceProfileModel::device(int row) const
       || endpoints->peerAddress.protocol() != QAbstractSocket::IPv4Protocol
       || endpoints->localAddress.toString() != profile.value("localAddress").toString()
       || endpoints->peerAddress.toString() != profile.value("peerAddress").toString()) {
-    qWarning() << "Invalid db.json endpoints for" << profile.value("name");
+    qWarning() << "Invalid devices.json endpoints for" << profile.value("name");
     return {};
   }
   return profile;
@@ -83,8 +83,8 @@ QVariantMap DeviceProfileModel::device(int row) const
 
 void DeviceProfileModel::load()
 {
-  const auto path = QCoreApplication::applicationDirPath() + QStringLiteral("/db.json");
-  const auto [root, error] = ProbeSettingsIo::readObjectFile(path);
+  const auto path = QCoreApplication::applicationDirPath() + QStringLiteral("/devices.json");
+  const auto [root, error] = JsonDocumentIo::readObjectFile(path);
   if (!error.isEmpty()) {
     qWarning().noquote() << path << error;
     return;

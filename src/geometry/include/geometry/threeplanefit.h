@@ -13,7 +13,7 @@ struct NativeXyzDatums
   M3d normals = M3d::Zero(); // Outward unit normals in rows X, Y, Z of the native model.
   V3d offsets = V3d::Zero(); // Signed dot products in mm.
   double toleranceMm = 0.0;
-  QString revision;
+  QString modelSha256;
   QString error;
 };
 
@@ -35,9 +35,9 @@ struct ThreePlaneObservations
   ThreePlaneFit fit(const NativeXyzDatums& cad) const;
 };
 
-struct EndGaugeObservations : ThreePlaneObservations
+struct PlanarObservations : ThreePlaneObservations
 {
-  static const QStringList FaceNames; // Legacy archive labels.
+  static const QStringList EndGaugeFaceNames; // EG22 Scan archive labels.
   static const QStringList& scanFaceNames(bool external);
   ThreePlaneFit fitGauge(const NativeXyzDatums& cad) const;
 };

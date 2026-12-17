@@ -21,7 +21,7 @@
 #include "robot/robotcontroller.h"
 
 #include "backendqmltypes.h"
-#include "scene/probesettingsio.h"
+#include "scene/jsondocumentio.h"
 #include "workspacecontroller.h"
 #include "devices/devicehub.h"
 #include "records/sessionrecorder.h"
@@ -48,7 +48,7 @@ int main(int argc, char* argv[])
   QApplication app(argc, argv);
   qSetMessagePattern(QStringLiteral("[%{time yyyy-MM-dd hh:mm:ss}] %{message}"));
 
-  auto [state, error] = ProbeSettingsIo::readObjectFile(SceneModel::StatePath);
+  auto [state, error] = JsonDocumentIo::readObjectFile(SceneModel::StatePath);
   if (error.isEmpty()) {
     for (const auto key : {"table", "spindle", "measuring", "sphere", "endGauge", "workpiece"}) {
       const auto section = state.value(key);
@@ -80,7 +80,7 @@ int main(int argc, char* argv[])
   qRegisterMetaType<V6d>("V6d");
   qRegisterMetaType<QVector<ProbeSearchProfile>>("QVector<ProbeSearchProfile>");
   qRegisterMetaType<ProbeTouchDetection>("ProbeTouchDetection");
-  qRegisterMetaType<ProbeAttempt>("ProbeAttempt");
+  qRegisterMetaType<ControllerJobIdentity>("ControllerJobIdentity");
   qRegisterMetaType<RsiCapture>("RsiCapture");
   qRegisterMetaType<PlcIoRecord>("PlcIoRecord");
 
@@ -100,9 +100,9 @@ int main(int argc, char* argv[])
   SceneMachiningQml::s_inst = &machining;
 
   WorkspaceController workspaceController(&scene, &machining, &endEffectors);
-  SceneCalibration calibration(&workspaceController, &endEffectors, &playback);
-  machining.attachPlacement(calibration.placement(), &workspaceController);
-  SceneCalibrationQml::s_inst = &calibration;
+  SceneMeasuring measuring(&workspaceController, &endEffectors, &playback);
+  machining.attachPlacement(measuring.placement(), &workspaceController);
+  SceneMeasuringQml::s_inst = &measuring;
 
   RoboCrap3D::OccController viewportController(
       RoboCrap3D::ViewportAssets::applicationAssets().occtResources);
@@ -111,7 +111,7 @@ int main(int argc, char* argv[])
     QMessageBox::critical(nullptr, QObject::tr("Cannot install table"), SceneModel::StatePath + ": " + reason);
     return 1;
   }
-  if (const auto reason = calibration.restorePlacement(); !reason.isEmpty()) {
+  if (const auto reason = measuring.restorePlacement(); !reason.isEmpty()) {
     QMessageBox::critical(nullptr, QObject::tr("Invalid installation state"), SceneModel::StatePath + ": " + reason);
     return 1;
   }
@@ -138,32 +138,32 @@ int main(int argc, char* argv[])
   QObject::connect(plcDev, &PlcDevice::ioRecorded, &recorder, &SessionRecorder::addPlcRecord, Qt::QueuedConnection);
   QObject::connect(&recorder, &SessionRecorder::plcCaptureRequested, plcDev, &PlcDevice::flushRecords, Qt::QueuedConnection);
   QObject::connect(plcDev, &PlcDevice::captureDrained, &recorder, &SessionRecorder::plcCaptureDrained, Qt::QueuedConnection);
-  QObject::connect(&recorder, &SessionRecorder::captureRequested, rsiDev, &RsiDevice::flushCapture,
+  QObject::connect(&recorder, &SessionRecorder::rsiFlushRequested, rsiDev, &RsiDevice::flushCapture,
                    Qt::QueuedConnection);
 
-  SceneMachiningPreparation preparation(&workspaceController, &machining, &calibration);
-  SceneMachiningPreparationQml::s_inst = &preparation;
+  SceneJobController preparation(&workspaceController, &machining, &measuring);
+  SceneJobControllerQml::s_inst = &preparation;
   preparation.attachRecorder(&recorder);
   // The outgoing table must be retired on ControlIO before publishing another KRL file.
-  QObject::connect(&preparation, &SceneMachiningPreparation::retireCorrections,
+  QObject::connect(&preparation, &SceneJobController::retireCorrections,
                    rsiDev, &RsiDevice::clearCorrections, Qt::BlockingQueuedConnection);
-  // Implicitly shared corrections and their log identifier cross to ControlIO together.
-  QObject::connect(&preparation, &SceneMachiningPreparation::correctionsReady,
+  // The sampled table and its job identity cross to ControlIO together.
+  QObject::connect(&preparation, &SceneJobController::correctionsReady,
                    rsiDev, &RsiDevice::setCorrections, Qt::QueuedConnection);
-  QObject::connect(rsiDev, &RsiDevice::tableInstalled, &preparation, &SceneMachiningPreparation::confirmInstallation,
+  QObject::connect(rsiDev, &RsiDevice::tableInstalled, &preparation, &SceneJobController::confirmInstallation,
                    Qt::QueuedConnection);
   // PLC feedback owns run admission; ControlIO applies permission changes before returning.
-  preparation.attachPlc(hub.device(QStringLiteral("plc")), hub.device(QStringLiteral("rsi")));
-  QObject::connect(&recorder, &SessionRecorder::machiningCaptureRequested,
+  preparation.attachControllers(hub.device(QStringLiteral("plc")), hub.device(QStringLiteral("rsi")));
+  QObject::connect(&recorder, &SessionRecorder::armChamferCaptureRequested,
                    rsiDev, &RsiDevice::armMachiningCapture, Qt::QueuedConnection);
-  QObject::connect(&preparation, &SceneMachiningPreparation::motionPermission,
+  QObject::connect(&preparation, &SceneJobController::motionPermission,
                    rsiDev, &RsiDevice::permitMotion, Qt::BlockingQueuedConnection);
   // Touches and the final capture share a GUI receiver, also during the recorder's shutdown drain.
   QObject::connect(rsiDev, &RsiDevice::touchDetected, &recorder, &SessionRecorder::probeTouch, Qt::QueuedConnection);
-  QObject::connect(rsiDev, &RsiDevice::scanSearchFailed, &recorder, &SessionRecorder::scanSearchFailed, Qt::QueuedConnection);
+  QObject::connect(rsiDev, &RsiDevice::rsiExecutionFailed, &recorder, &SessionRecorder::rsiExecutionFailed, Qt::QueuedConnection);
   // Disable result dispatch and finish the worker before shutting down ControlIO.
-  QObject::connect(&app, &QApplication::aboutToQuit, &preparation, &SceneMachiningPreparation::shutdown);
-  QObject::connect(&app, &QApplication::aboutToQuit, &calibration, &SceneCalibration::shutdown);
+  QObject::connect(&app, &QApplication::aboutToQuit, &preparation, &SceneJobController::shutdown);
+  QObject::connect(&app, &QApplication::aboutToQuit, &measuring, &SceneMeasuring::shutdown);
   QObject::connect(&app, &QApplication::aboutToQuit, &hub, &DeviceHub::stopAll);
   // After stopAll: the devices' last captures and PLC rows, then the record writes.
   QObject::connect(&app, &QApplication::aboutToQuit, &recorder, &SessionRecorder::shutdown);
@@ -174,8 +174,8 @@ int main(int argc, char* argv[])
   RoboCrap3D::RobotController robotController(&viewportController, &endEffectors, &playback);
   playback.setRobotController(&robotController);
   QObject::connect(&workspaceController, &WorkspaceController::resetRequested, &playback, &ScenePlayback::stop);
-  QObject::connect(&viewportController, &RoboCrap3D::OccController::workpieceModelsChanged,
-                   &calibration, &SceneCalibration::availabilityChanged);
+  QObject::connect(&viewportController, &RoboCrap3D::OccController::cadModelsChanged,
+                   &measuring, &SceneMeasuring::availabilityChanged);
   QObject::connect(&viewportController, &RoboCrap3D::OccController::applicationSelectionRequested,
                    &workspaceController, &WorkspaceController::pickObject);
   QObject::connect(&viewportController, &RoboCrap3D::OccController::toolSelectionRequested,

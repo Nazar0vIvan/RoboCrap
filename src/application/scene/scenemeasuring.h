@@ -1,6 +1,6 @@
 #pragma once
 
-#include "sceneendgaugeplacement.h"
+#include "scenecadplacement.h"
 #include "scenescan.h"
 #include "workspacecontroller.h"
 #include "sceneendeffectors.h"
@@ -14,30 +14,30 @@
 #include <future>
 #include <optional>
 
-// Owns calibration settings, the accepted sphere placement and probe path generation.
-class SceneCalibration : public QObject
+// Coordinates fixture and workpiece placement, probe paths and Combined Calibration review.
+class SceneMeasuring : public QObject
 {
   Q_OBJECT
   Q_PROPERTY(SceneObject* sphereScanTarget READ sphereScanTarget NOTIFY availabilityChanged FINAL)
   Q_PROPERTY(QString error READ error NOTIFY errorChanged FINAL)
-  // Read or write error of the probe settings file; empty after a successful write.
-  Q_PROPERTY(QString settingsError READ settingsError NOTIFY settingsErrorChanged FINAL)
+  // Failure to prepare or apply the Combined Calibration review.
+  Q_PROPERTY(QString calibrationReviewError READ calibrationReviewError NOTIFY calibrationReviewErrorChanged FINAL)
   // Properties shows only the applied calibration. The result window uses reviewRows.
   Q_PROPERTY(QVariantList lastCalibrationRows READ lastCalibrationRows NOTIFY lastCalibrationChanged FINAL)
   Q_PROPERTY(QVariantList reviewRows READ reviewRows NOTIFY reviewChanged FINAL)
-  Q_PROPERTY(bool canGenerate READ canGenerate NOTIFY availabilityChanged FINAL)
+  Q_PROPERTY(bool canGenerateCombinedCalibration READ canGenerateCombinedCalibration NOTIFY availabilityChanged FINAL)
   Q_PROPERTY(StatusMessage availabilityStatus READ availabilityStatus NOTIFY availabilityChanged FINAL)
   Q_PROPERTY(bool calculating READ calculating NOTIFY availabilityChanged FINAL)
 public:
-  SceneCalibration(WorkspaceController* workspace, SceneEndEffectors* effectors, ScenePlayback* playback);
+  SceneMeasuring(WorkspaceController* workspace, SceneEndEffectors* effectors, ScenePlayback* playback);
   QString error() const { return m_error; }
-  QString settingsError() const { return m_settingsError; }
+  QString calibrationReviewError() const { return m_calibrationReviewError; }
   SceneScan& scan() { return m_scan; }
-  SceneEndGaugePlacement& placement() { return m_placement; }
-  const SceneEndGaugePlacement& placement() const { return m_placement; }
+  SceneCadPlacement& placement() { return m_placement; }
+  const SceneCadPlacement& placement() const { return m_placement; }
   StatusMessage gaugeStatus() const;
   StatusMessage measuredFixtureStatus() const;
-  QString gaugeUseError(const std::optional<ProbeGaugeMount>& held) const;
+  QString gaugeUseError(const std::optional<CadMount>& held) const;
   QString restorePlacement();
   quint32 sphereId() const { return m_sphereId; }
   Q_INVOKABLE QVariantMap previewSphereFile(const QUrl& url);
@@ -45,19 +45,19 @@ public:
   Q_INVOKABLE void cancelSpherePlacement();
   Q_INVOKABLE QVariantMap openWorkpiece(quint32 target) { return geometryActive() ? m_placement.openWorkpiece(target) : QVariantMap{}; }
   Q_INVOKABLE QVariantMap selectWorkpieceCad(const QUrl& url) { return geometryActive() ? m_placement.selectWorkpieceCad(url) : QVariantMap{}; }
-  Q_INVOKABLE QVariantMap previewGaugeFile(const QUrl& url) { return placementEditing() ? m_placement.preview(url) : QVariantMap{}; }
-  Q_INVOKABLE QString applyGaugePlacement() { return placementEditing() ? m_placement.apply() : tr("Open a placement editor."); }
-  Q_INVOKABLE void cancelGaugePlacement() { m_placement.cancel(); }
+  Q_INVOKABLE QVariantMap previewThreePlaneFile(const QUrl& url) { return placementEditing() ? m_placement.preview(url) : QVariantMap{}; }
+  Q_INVOKABLE QString applyThreePlanePlacement() { return placementEditing() ? m_placement.apply() : tr("Open a placement editor."); }
+  Q_INVOKABLE void cancelThreePlanePlacement() { m_placement.cancel(); }
   void shutdown();
   QVariantList lastCalibrationRows() const;
   // Holds the archived fit for review under its actual folder name. A rejection keeps the previous result
-  // and reports settingsError.
+  // and reports calibrationReviewError.
   QString recordCalibrationResult(QJsonObject changes, const RecordWriteResult& archive, const ProbeSamplingSource& source);
   QVariantList reviewRows() const;
   bool reviewingCalibration() const { return m_review.has_value(); }
   Q_INVOKABLE void discardCalibrationResult();
   // Commit only the archived review candidate, retaining measuring ABC and the sphere's scan evidence.
-  Q_INVOKABLE bool reassignPrimaryCentres();
+  Q_INVOKABLE bool reassignCombinedCalibration();
   SceneObject* selectedObject() const
   {
     auto* object = m_workspace->selectedObject();
@@ -69,26 +69,26 @@ public:
   QJsonObject spherePlacement() const { return m_scene->section("sphere"); }
   QString spherePlacementError(const QJsonObject& placement, quint32 target) const;
   bool ownsPlayback() const;
-  bool canGenerate() const { return unavailableReason().isEmpty(); }
+  bool canGenerateCombinedCalibration() const { return unavailableReason().isEmpty(); }
   StatusMessage availabilityStatus() const;
   QString unavailableReason() const { return availabilityStatus().text; }
   bool calculating() const { return m_calculationTimer.isActive(); }
-  Q_INVOKABLE void generate(double searchFeed);
+  Q_INVOKABLE void generateCombinedCalibration(double searchFeed);
   Q_INVOKABLE void generateScan(quint32 target, const QJsonObject& draft) { m_scan.generate(target, draft); }
-  QJsonObject scanProbeInputs() const;
+  QJsonObject probeSetupSnapshot() const;
   QString combinedSourceError(const ProbeSamplingSource& source) const;
   QString sampledToolError(const ProbeSamplingSource& source) const;
-  // The generated calibration path, or null.
-  const SceneTouchPath* path() const;
+  // The generated Combined Calibration path, or null.
+  const SceneTouchPath* combinedPath() const;
 
 signals:
   void workpieceLocated(quint32 id);
   void workpiecePreviewChanged(const QVariantMap& preview);
-  void scanGenerated(quint32 objectId);
-  void combinedGenerated(quint32 objectId);
+  void generatedScanPathSelected(quint32 objectId);
+  void generatedCombinedPathSelected(quint32 objectId);
   void errorChanged();
   // Also emitted for a repeated failure with the same text, so every failed write is reported.
-  void settingsErrorChanged();
+  void calibrationReviewErrorChanged();
   void reviewChanged();
   void planarNotice(const StatusMessage& notice);
   void lastCalibrationChanged();
@@ -97,10 +97,10 @@ signals:
 private:
   friend class SceneScan; // Uses the shared generation worker and applied probe settings through their methods.
   bool geometryActive() const { return m_workspace->mode() == WorkspaceController::Measuring && !m_workspace->calibrationActive(); }
-  bool placementEditing() const { return m_placement.editingExternal() ? geometryActive() : m_workspace->calibrationActive(); }
+  bool placementEditing() const { return m_placement.editingWorkpiece() ? geometryActive() : m_workspace->calibrationActive(); }
   StatusMessage scanInputStatus(bool forGeneration = false) const;
   double ballRadiusMm() const { return m_effectors->rubyBallDiameter() / 2.0; }
-  ChamferRobotSetup robotSetup() const;
+  MotionRobotSetup robotSetup() const;
   void onPlacementCadLoaded(const QString& path);
   void changeWorkspace();
   void selectionChanged();
@@ -115,20 +115,20 @@ private:
   void invalidateProbeMotions();
   StatusMessage probeSetupStatus() const;
   void trackCalculation(std::future<ProbeTouchMotionResult> calculation);
-  bool startMotion(ProbeTouchPlan plan, ChamferRobotSetup robot);
+  bool startMotion(ProbeTouchPlan plan, MotionRobotSetup robot);
   bool selectGenerated(quint32 id) { return m_workspace->selectGenerated(id, m_submittedAction); }
   void finishCalculation();
   void finishCombined(ProbeTouchMotionResult result);
   void onObjectAdded(SceneObject* object);
   void setError(const QString& error);
   void onMeasuringTcpChanged();
-  void setSettingsError(const QString& error);
+  void setCalibrationReviewError(const QString& error);
 
   SceneModel* m_scene;
   SceneEndEffectors* m_effectors;
   ScenePlayback* m_playback;
   WorkspaceController* m_workspace;
-  SceneEndGaugePlacement m_placement;
+  SceneCadPlacement m_placement;
   SceneScan m_scan;
   quint32 m_sphereId = 0;
   quint32 m_pathId = 0; // Combined sphere and gauge path.
@@ -142,7 +142,7 @@ private:
     ProbeSamplingSource source;
   };
   std::optional<CalibrationReview> m_review;
-  QString m_settingsError;
+  QString m_calibrationReviewError;
   bool m_inputsChanged = false;
   bool m_shuttingDown = false;
   quint64 m_submittedAction = 0;

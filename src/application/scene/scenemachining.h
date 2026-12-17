@@ -10,7 +10,7 @@
 #include <QTimer>
 #include <future>
 
-class SceneEndGaugePlacement;
+class SceneCadPlacement;
 class WorkspaceController;
 
 class SceneMachining : public QObject
@@ -18,7 +18,8 @@ class SceneMachining : public QObject
   Q_OBJECT
   Q_PROPERTY(SceneMachiningSettings settings READ settings WRITE setSettings NOTIFY settingsChanged FINAL)
   Q_PROPERTY(quint32 inputId READ inputId WRITE setInputId NOTIFY inputChanged FINAL)
-  Q_PROPERTY(QString edgeName READ edgeName NOTIFY inputChanged FINAL)
+  Q_PROPERTY(QString cadEdgeLabel READ cadEdgeLabel NOTIFY inputChanged FINAL)
+  Q_PROPERTY(bool hasCadEdge READ hasCadEdge NOTIFY inputChanged FINAL)
   Q_PROPERTY(bool hasGenerationInput READ hasGenerationInput NOTIFY availabilityChanged FINAL)
   Q_PROPERTY(bool canGenerate READ canGenerate NOTIFY availabilityChanged FINAL)
   Q_PROPERTY(QString unavailableReason READ unavailableReason NOTIFY availabilityChanged FINAL)
@@ -27,13 +28,14 @@ class SceneMachining : public QObject
   Q_PROPERTY(bool calculating READ calculating NOTIFY calculatingChanged FINAL)
 public:
   SceneMachining(SceneModel* scene, SceneEndEffectors* effectors, ScenePlayback* playback);
-  void attachPlacement(const SceneEndGaugePlacement& placement, WorkspaceController* workspace);
+  void attachPlacement(const SceneCadPlacement& placement, WorkspaceController* workspace);
   SceneMachiningSettings settings() const { return m_settings; }
   void setSettings(const SceneMachiningSettings& settings);
   quint32 inputId() const { return m_inputId; }
   void setInputId(quint32 id);
   void setInput(quint32 id, std::shared_ptr<const RoboCrap3D::DrawingEdge> edge);
-  QString edgeName() const;
+  QString cadEdgeLabel() const;
+  bool hasCadEdge() const { return bool(m_edge); }
   bool hasGenerationInput() const;
   Q_INVOKABLE bool openEditor();
   Q_INVOKABLE void closeEditor();
@@ -44,7 +46,7 @@ public:
   Q_INVOKABLE void generate();
   bool calculating() const { return m_calculationTimer.isActive(); }
   // Stops the playback only while a machining path owns it.
-  void stop();
+  void stopDryRun();
   // The saved machining path of scene object id, or null.
   const SceneMachiningPath* machiningPath(quint32 id) const;
   void updateCompatibility(SceneObject* object);
@@ -56,14 +58,14 @@ signals:
   void inputChanged();
   void availabilityChanged();
   void errorChanged();
-  void generated(quint32 objectId);
+  void machiningPathAccepted(quint32 objectId);
   void calculatingChanged();
 
 private:
   std::optional<ChamferPathParameters> sourceParameters() const;
-  QString admitExternalEdge();
+  QString admitEdge();
   void synchronizeDraftAxis();
-  void synchronizeExternalPreview();
+  void updateEdgePreview();
   QString coverageError(const ChamferPath& path) const;
   bool ownsPlayback() const;
   void applyRobotModel();
@@ -71,7 +73,7 @@ private:
   void refreshCompatibility();
   void updateSourceWatches();
   QString placementError(quint32 target) const;
-  QString externalSourceError(const RoboCrap3D::DrawingEdge& edge, const QJsonObject& placement) const;
+  QString edgeSourceError(const RoboCrap3D::DrawingEdge& edge, const QJsonObject& placement) const;
   QString calculationError() const;
   void onObjectAdded(SceneObject* object);
   void onObjectRemoved(quint32 id);
@@ -82,7 +84,7 @@ private:
   SceneModel* m_scene;
   SceneEndEffectors* m_effectors;
   ScenePlayback* m_playback;
-  QPointer<const SceneEndGaugePlacement> m_placement;
+  QPointer<const SceneCadPlacement> m_placement;
   WorkspaceController* m_workspace = nullptr;
   QFileSystemWatcher m_sourceWatches;
   SceneMachiningSettings m_settings;

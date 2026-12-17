@@ -15,23 +15,23 @@ qt_add_executable(robocrap
   robot/robotcontroller.h
   robot/robotdefinition.cpp
   robot/robotdefinition.h
-  scene/scenecalibration.cpp
-  scene/scenecalibration.h
-  scene/sceneendgaugeplacement.cpp
-  scene/sceneendgaugeplacement.h
+  scene/scenemeasuring.cpp
+  scene/scenemeasuring.h
+  scene/scenecadplacement.cpp
+  scene/scenecadplacement.h
   scene/scenescan.cpp
   scene/scenescan.h
-  scene/probesettingsio.h
+  scene/jsondocumentio.h
   scene/sceneendeffectors.cpp
   scene/sceneendeffectors.h
   scene/scenegeometry.h
   scene/scenemachining.cpp
   scene/scenemachining.h
   scene/statusmessage.h
-  scene/proberun.cpp
-  scene/proberun.h
-  scene/scenemachiningpreparation.cpp
-  scene/scenemachiningpreparation.h
+  scene/robotprogramrun.cpp
+  scene/robotprogramrun.h
+  scene/scenejobcontroller.cpp
+  scene/scenejobcontroller.h
   scene/scenemodel.cpp
   scene/scenemodel.h
   scene/sceneobject.cpp
@@ -90,13 +90,13 @@ else()
       "qml/Views/Workspace/ModeToolBar.qml"
       "qml/Views/Workspace/ScenePanel.qml"
       "qml/Views/Workspace/PropertiesPanel.qml"
-      "qml/Views/Workspace/RefineFramePanel.qml"
-      "qml/Views/Workspace/RefineFrameIconRow.qml"
+      "qml/Views/Workspace/PlanarScanPanel.qml"
+      "qml/Views/Workspace/PlanarGridIconRow.qml"
       "qml/Views/Workspace/EndEffectorPanel.qml"
       "qml/Views/Workspace/MachiningPanel.qml"
-      "qml/Views/Workspace/ScanPathPanel.qml"
-      "qml/Views/Workspace/LocateSpherePanel.qml"
-      "qml/Views/Workspace/CalibrationResultWindow.qml"
+      "qml/Views/Workspace/ProbePathPanel.qml"
+      "qml/Views/Workspace/LocatePanel.qml"
+      "qml/Views/Workspace/MeasurementResultWindow.qml"
   )
 endif()
 

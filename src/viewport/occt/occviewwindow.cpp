@@ -171,7 +171,7 @@ void OccViewWindow::mousePressEvent(QMouseEvent* event)
   if (m_document.face.pickingPoints && event->button() == Qt::LeftButton) {
     emit gridPointPicked(picked ? m_viewport->pickedGridPoint(pos) : QPoint{});
   } else if (picked && m_document.face.picking) {
-    const auto [index, error] = m_viewport->pickedPlane(picked->objectId);
+    const auto [index, error] = m_viewport->pickedFaceIndex(picked->objectId);
     emit facePicked(index, error);
   } else if (picked && picked->tool) emit toolSelectionRequested();
   else if (picked) emit applicationSelectionRequested(picked->objectId,
@@ -237,7 +237,7 @@ void OccViewWindow::initializeViewport()
     m_viewport = std::move(viewport);
     const auto axis = m_viewport->setDraftAxis(m_document.axis);
     if (!axis.accepted) emit errorOccurred(axis.error);
-    if (const auto frames = m_viewport->setSpindleFrames(m_pose.tcp, m_pose.collet); !frames.accepted)
+    if (const auto frames = m_viewport->setSpindleFrames(m_pose.spindleTcpInBase, m_pose.erInBase); !frames.accepted)
       emit errorOccurred(frames.error);
     if (const auto selection = m_viewport->setSelection(); !selection.accepted)
       emit errorOccurred(selection.error);

@@ -25,7 +25,7 @@ QxPropertiesPanel {
     if (root.fixture) return 132
     const labels = root.selectedObject ? [qsTr("Name"), qsTr("Type"), qsTr("State"), qsTr("Source"),
         qsTr("Visible"), qsTr("Show Points"), qsTr("Show Normals")] : []
-    for (const row of root.geometryRows)
+    for (const row of root.propertyRows)
       if (row.value !== undefined) labels.push(row.label)
     const measured = Math.max(root.selectedObject ? Metrics.w120 : Metrics.w80,
         ...labels.map(label => Math.ceil(labelMetrics.advanceWidth(label))))
@@ -43,10 +43,10 @@ QxPropertiesPanel {
           || root.selectedObject.kind === Backend.SceneObject.Edge)
   // Rows built by the selected object: {label, value}, {message}, {separator} or {label, toggle}, where
   // toggle names the object's showBallCenterSphere or showCompensatedSphere property.
-  readonly property var geometryRows: {
+  readonly property var propertyRows: {
     if (!root.selectedObject) return root.edgeRows
     const rows = root.selectedObject.properties
-    const job = Backend.MachiningPreparation.selectedJobId
+    const job = Backend.JobController.selectedJobId
     return root.selectedObject.kind === Backend.SceneObject.ScanPath && job
            ? [...rows, {label: qsTr("Sampled job"), value: job}] : rows
   }
@@ -340,14 +340,14 @@ QxPropertiesPanel {
       Label {
         Layout.fillWidth: true
         Layout.topMargin: Metrics.sp8
-        visible: root.selectedObject !== null && root.geometryRows.length > 0
+        visible: root.selectedObject !== null && root.propertyRows.length > 0
         text: qsTr("Geometry")
         color: Colors.foreground.medium
         font: Fonts.body
       }
 
       Repeater {
-        model: root.geometryRows
+        model: root.propertyRows
         delegate: ColumnLayout {
           id: geometryRow
           required property var modelData

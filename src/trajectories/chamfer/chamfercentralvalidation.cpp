@@ -7,7 +7,7 @@
 namespace {
 
 constexpr double PreviewPositionTolerance = 0.01; // mm; Cartesian chord criterion only.
-constexpr double MaximumExternalPreviewSpacingMm = 4.0;
+constexpr double MaxPreviewStepMm = 4.0;
 
 struct PreviewSchedule
 {
@@ -41,8 +41,8 @@ PreviewSchedule makePreviewSchedule(const ChamferCentralMotion& motion)
       const double duration = stops[part] - stops[part - 1];
       double count = std::max(1.0, std::ceil(duration
           * std::sqrt(bound / (8.0 * PreviewPositionTolerance))));
-      if (motion.path().parameters().external) {
-        count = std::max(count, std::ceil(profile->speed * duration / MaximumExternalPreviewSpacingMm));
+      if (motion.path().parameters().native) {
+        count = std::max(count, std::ceil(profile->speed * duration / MaxPreviewStepMm));
         // Bound total tangent rotation, including turns of opposite sign within the same cut.
         if (phase == ChamferPhase::Machining)
           count = std::max(count, std::ceil(profile->speed * duration * (*curvature)[index] / (0.5 * GeomConst::Pi)));
@@ -68,7 +68,7 @@ PreviewSchedule makePreviewSchedule(const ChamferCentralMotion& motion)
 } // namespace
 
 ChamferCentralPreparation::ChamferCentralPreparation(const ChamferPath& path,
-                                                     const ChamferTimingParameters& timing)
+                                                     const MotionTimingParameters& timing)
   : m_path(path), m_timing(timing) {}
 
 QString ChamferCentralPreparation::prepare()

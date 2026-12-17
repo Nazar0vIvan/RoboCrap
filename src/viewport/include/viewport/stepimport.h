@@ -1,6 +1,6 @@
 #pragma once
 
-#include "geometry/endgaugefit.h"
+#include "geometry/threeplanefit.h"
 #include <memory>
 
 namespace RoboCrap3D {

@@ -14,7 +14,7 @@ ToolBar {
   property bool intersectionAvailable: false
   property bool generationAvailable: false
   required property bool editorBlocksPreparation
-  readonly property App.MachiningPreparation preparation: App.MachiningPreparation
+  readonly property App.JobController preparation: App.JobController
   readonly property bool startAvailable: !root.editorBlocksPreparation && !root.preparation.startStatus.text
   readonly property int pathKind: App.WorkspaceController.selectedObject?.kind ?? -1
   required property bool placementOpen
@@ -27,7 +27,7 @@ ToolBar {
   signal locateRequested(bool gauge)
   signal locateWorkpieceRequested()
   signal toolSetupRequested()
-  signal refineFrameRequested()
+  signal planarScanRequested()
   signal sphereScanRequested()
 
   readonly property bool measuring: root.mode === App.WorkspaceController.Measuring
@@ -314,7 +314,7 @@ ToolBar {
           ToolMenu {
             id: methodMenu
             parent: createScan
-            Action { text: qsTr("Planar"); onTriggered: root.refineFrameRequested() }
+            Action { text: qsTr("Planar"); onTriggered: root.planarScanRequested() }
           }
         }
 
@@ -322,7 +322,7 @@ ToolBar {
           visible: root.calibration
           text: qsTr("Sphere Scan")
           iconSource: "qrc:/icons/sphere.svg"
-          available: root.placementAvailable && !!App.Calibration.sphereScanTarget
+          available: root.placementAvailable && !!App.Measuring.sphereScanTarget
           onTriggered: root.sphereScanRequested()
         }
         Tool {
@@ -379,8 +379,8 @@ ToolBar {
           id: executionTool
           readonly property int command: root.preparation.machiningCommand
           text: root.measuring ? qsTr("Start Scan")
-                               : executionTool.command === App.MachiningPreparation.ReleaseMachining ? qsTr("Release job")
-                               : executionTool.command === App.MachiningPreparation.StopMachining ? qsTr("Stop machining") : qsTr("Start Machining")
+                               : executionTool.command === App.JobController.ReleaseMachining ? qsTr("Release job")
+                               : executionTool.command === App.JobController.StopMachining ? qsTr("Stop machining") : qsTr("Start Machining")
           reservedText: qsTr("Start Machining")
           FontMetrics { id: executionFont; font: Fonts.caption }
           implicitWidth: Math.max(100, executionFont.advanceWidth(qsTr("Start Machining")),
@@ -388,8 +388,8 @@ ToolBar {
                                   executionFont.advanceWidth(qsTr("Release job")), executionFont.advanceWidth(qsTr("Start Scan"))) + 2 * Metrics.sp8
           iconSource: root.measuring ? "qrc:/icons/start_scan.svg" : "qrc:/icons/run.svg"
           available: root.measuring ? root.startAvailable && root.pathKind === App.SceneObject.ScanPath
-                     : executionTool.command === App.MachiningPreparation.ReleaseMachining
-                       || (executionTool.command === App.MachiningPreparation.StartMachining
+                     : executionTool.command === App.JobController.ReleaseMachining
+                       || (executionTool.command === App.JobController.StartMachining
                            && root.startAvailable && root.pathKind === App.SceneObject.MachiningPath)
           onTriggered: root.measuring ? root.preparation.start(App.SceneObject.ScanPath) : root.preparation.executeMachining(executionTool.command)
           preserveIconColors: true
@@ -400,8 +400,8 @@ ToolBar {
           text: qsTr("Resume")
           iconSource: "qrc:/icons/run.svg"
           preserveIconColors: true
-          available: root.preparation.canResumeCalibration
-          onTriggered: root.preparation.resumeCalibration()
+          available: root.preparation.canResumeProbeAttempt
+          onTriggered: root.preparation.resumeProbeAttempt()
         }
       }
     }

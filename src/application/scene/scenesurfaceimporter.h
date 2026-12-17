@@ -13,7 +13,7 @@ class SceneSurfaceImporter : public QObject
 
 public:
   explicit SceneSurfaceImporter(QObject* parent = nullptr);
-  Q_INVOKABLE void load(const QUrl& sourceUrl, SceneModel* scene);
+  Q_INVOKABLE void loadPlane(const QUrl& sourceUrl, SceneModel* scene);
   Q_INVOKABLE void loadCylinder(const QUrl& sourceUrl, SceneModel* scene);
 
 signals:

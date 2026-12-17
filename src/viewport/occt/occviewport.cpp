@@ -268,7 +268,7 @@ DrawingDiagnostics DrawingFaceSelection::markers() const
 QPoint OccViewport::pickedGridPoint(QPoint pos) const
 {
   const auto& face = m_document.face;
-  const auto* model = m_document.workpieceModel(face.target);
+  const auto* model = m_document.cadOwnerModel(face.target);
   if (!m_application.hasFaceOverlay() || m_selectedSubshape.IsNull() || !model
       || model->source(m_document.models) != face.source) return {};
   const auto& view = m_viewer.view();
@@ -295,7 +295,7 @@ QPoint OccViewport::pickedGridPoint(QPoint pos) const
   return nearest;
 }
 
-QString DrawingFaceSelection::revisionError() const
+QString DrawingFaceSelection::sourceFileDigestError() const
 {
   QFile file(path);
   QCryptographicHash revision(QCryptographicHash::Sha256);
@@ -306,12 +306,12 @@ QString DrawingFaceSelection::revisionError() const
   return {};
 }
 
-std::pair<int, QString> OccViewport::pickedPlane(quint32 objectId) const
+std::pair<int, QString> OccViewport::pickedFaceIndex(quint32 objectId) const
 {
   const auto& face = m_document.face;
   if (!objectId || objectId != face.target)
     return {0, QStringLiteral("Pick a face on the Object workpiece.")};
-  const auto* model = m_document.workpieceModel(objectId);
+  const auto* model = m_document.cadOwnerModel(objectId);
   const auto load = model ? model->source(m_document.models) : nullptr;
   if (!model || model->path != face.path || !load || load != face.source)
     return {0, QStringLiteral("The source model revision has changed.")};
@@ -323,7 +323,7 @@ std::pair<int, QString> OccViewport::pickedPlane(quint32 objectId) const
       return {0, QStringLiteral("Pick the mounted workpiece solid.")};
     const int index = load->faces.FindIndex(owner->Shape());
     if (!index) return {0, QStringLiteral("The picked face does not belong to the loaded source BREP.")};
-    const QString error = face.revisionError();
+    const QString error = face.sourceFileDigestError();
     return {error.isEmpty() ? index : 0, error};
   } catch (const Standard_Failure& failure) {
     return {0, QStringLiteral("Cannot inspect the face: %1").arg(QString::fromUtf8(failure.what()))};
@@ -349,7 +349,7 @@ ViewportOperationResult OccViewport::displaySelection()
   const auto& preview = m_document.chamfer;
   const auto* edge = face.picking ? nullptr : (preview.edge ? preview.edge : m_document.edge).get();
   const quint32 target = edge ? edge->target : active ? face.target : 0;
-  const auto* model = m_document.workpieceModel(target);
+  const auto* model = m_document.cadOwnerModel(target);
   const auto load = model ? model->source(m_document.models) : nullptr;
   auto parts = m_application.selectedParts(edge || face.picking ? QList<quint32>{target} : m_document.selected);
   Handle(AIS_Shape) shape;
@@ -371,8 +371,8 @@ ViewportOperationResult OccViewport::displaySelection()
   std::optional<DrawingAxis> axis;
   TopoDS_Shape selected;
   if (!shape.IsNull() && edge) {
-    if (model->workpieceId != edge->workpieceId || model->path != edge->path
-        || QString::fromLatin1(load->modelSha256.toHex()) != edge->revision || model->modelInBase != edge->modelInBase
+    if (model->cadOwnerId != edge->workpieceId || model->path != edge->path
+        || QString::fromLatin1(load->modelSha256.toHex()) != edge->modelSha256 || model->modelInBase != edge->modelInBase
         || edge->index < 1 || edge->index > load->edgeFaces.Extent())
       return {false, QStringLiteral("The selected edge is stale for this workpiece.")};
     selected = load->edgeFaces.FindKey(edge->index);
@@ -491,7 +491,7 @@ std::optional<OccPick> OccViewport::mousePress(const QPoint& pos, Qt::MouseButto
     return OccPick{0, true};
   const auto id = m_application.objectIdFor(detected);
   const auto owner = Handle(StdSelect_BRepOwner)::DownCast(m_viewer.context()->DetectedOwner());
-  const bool edge = m_document.workpieceModel(id) && !owner.IsNull() && owner->HasShape()
+  const bool edge = m_document.cadOwnerModel(id) && !owner.IsNull() && owner->HasShape()
                     && owner->Shape().ShapeType() == TopAbs_EDGE;
   return OccPick{id, false, edge};
 }

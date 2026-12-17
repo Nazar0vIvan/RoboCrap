@@ -24,7 +24,7 @@ The incoming working tree already supplies Roboto 14 in qml/Modules/Styles/Fonts
 
 ## Context and Orientation
 
-The shared controls live in qml/Modules/Components. Under src/application/qml, Main.qml owns the split workspace, status bar and Settings window. Views/Workspace/RefineFramePanel.qml is the Planar reference. ScanPathPanel.qml supplies the shared Search feed fields. Views/Network/ConnectionsTable.qml selects rows outside action bounds and resolves a validated profile per row. Do not edit device calls, geometry, accepted data, validation or availability.
+The shared controls live in qml/Modules/Components. Under src/application/qml, Main.qml owns the split workspace, status bar and Settings window. Views/Workspace/PlanarScanPanel.qml is the Planar reference. ProbePathPanel.qml supplies the shared Search feed fields. Views/Network/ConnectionsTable.qml selects rows outside action bounds and resolves a validated profile per row. Do not edit device calls, geometry, accepted data, validation or availability.
 
 ## Plan of Work
 
@@ -96,3 +96,7 @@ Caller review: the six action-row sites retain their enabled conditions, validat
 Git diff --check passed (Git warned about line endings in the incoming Fonts.qml). Both untracked documents were reviewed separately. No unresolved source finding. Lint, compilation, launch, runtime verification and hardware actions were not authorized or performed; rendered fit, pointer and caret behavior, and error scrolling remain pending.
 
 Revision 2026-12-16: Record the Planar baseline, shared sizing decisions, static corrections and per-file counts to separate implementation from pending runtime acceptance.
+
+Revision 2026-12-17: Point pending runtime comparisons at the renamed Planar editor; preserve the original review and counts.
+
+Revision 2026-12-17: Point pending Search feed comparisons at ProbePathPanel.qml; preserve the original review and counts.

@@ -82,46 +82,42 @@ $OUT[2]=TRUE
 END
 
 DEFFCT BOOL READ_JOB()
-   DECL STATE_T State
-   DECL MODUS_T Mode
    DECL INT File
-   DECL INT Version
    DECL BOOL Ok
 
-   Mode=#SYNC
-   File=0
-   Version=0
-   IF NOT REMOUNT_SHARE() THEN
+   IF NOT OPEN_JOB(File) THEN
       RETURN FALSE
    ENDIF
-   CWRITE($FCT_CALL,State,Mode,"krl_fopen","/RoboCrapJobs/shared_data.txt","r",File)
-   IF State.RET1<>#DATA_OK THEN
-      RETURN FALSE
-   ENDIF
-   CWRITE($FCT_CALL,State,Mode,"krl_fscanf",File,"%d",Version)
-   Ok=(State.RET1==#DATA_OK) AND ((Version==2) OR (Version==3))
+   Ok=JOB_HEADER(File,3)
    IF Ok THEN
       PsIn=READ_POS(File,Ok)
-      LeadStart=READ_POS(File,Ok)
-      LeadEnd=READ_POS(File,Ok)
-      IF Version==3 THEN
-         PsOut=READ_POS(File,Ok)
-      ELSE
-         PsOut=PsIn
-         PsOut.A=LeadEnd.A
-         PsOut.B=LeadEnd.B
-         PsOut.C=LeadEnd.C
-         PsOut.S=-1
-         PsOut.T=-1
-         CWRITE($FCT_CALL,State,Mode,"krl_fscanf",File,"%d;%d",PsOut.S,PsOut.T)
-         Ok=Ok AND (State.RET1==#DATA_OK) AND (PsOut.S>=0) AND (PsOut.S<=7) AND (PsOut.T>=0) AND (PsOut.T<=63)
+      IF NOT Ok THEN
+         JOB_NOTIFY({KRLMSG_T: MSG_TXT[] "Chamfer PsIn failed"},0,0)
       ENDIF
-      ToolFrame=READ_FRAME(File,Ok)
-      CWRITE($FCT_CALL,State,Mode,"krl_fscanf",File,"%f",TransferVelocity)
-      Ok=Ok AND (State.RET1==#DATA_OK) AND (TransferVelocity>0.0) AND (TransferVelocity<=$VEL_MA.CP)
-      CWRITE($FCT_CALL,State,Mode,"krl_fscanf",File,"%f",TransferAcceleration)
-      Ok=Ok AND (State.RET1==#DATA_OK) AND (TransferAcceleration>0.0) AND (TransferAcceleration<=$ACC_MA.CP)
    ENDIF
-   CWRITE($FCT_CALL,State,Mode,"krl_fclose",File)
-   RETURN Ok AND (State.RET1==#DATA_OK)
+   IF Ok THEN
+      LeadStart=READ_POS(File,Ok)
+      IF NOT Ok THEN
+         JOB_NOTIFY({KRLMSG_T: MSG_TXT[] "Chamfer LeadStart failed"},0,0)
+      ENDIF
+   ENDIF
+   IF Ok THEN
+      LeadEnd=READ_POS(File,Ok)
+      IF NOT Ok THEN
+         JOB_NOTIFY({KRLMSG_T: MSG_TXT[] "Chamfer LeadEnd failed"},0,0)
+      ENDIF
+   ENDIF
+   IF Ok THEN
+      PsOut=READ_POS(File,Ok)
+      IF NOT Ok THEN
+         JOB_NOTIFY({KRLMSG_T: MSG_TXT[] "Chamfer PsOut failed"},0,0)
+      ENDIF
+   ENDIF
+   IF Ok THEN
+      ToolFrame=READ_FRAME(File,Ok)
+   ENDIF
+   IF Ok THEN
+      Ok=READ_JOB_RATES(File,TransferVelocity,TransferAcceleration)
+   ENDIF
+   RETURN CLOSE_JOB(File,Ok)
 ENDFCT

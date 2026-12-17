@@ -13,10 +13,10 @@ constexpr double ProbeApproachGap = 3.0; // mm from the start shell to the conta
 constexpr double ProbeSearchFeed = 1.0; // mm/s
 
 enum class ProbeTouchPurpose { Calibration, Verification, Gauge, Scan };
-enum class ProbeFace { Sphere, A, B, Refine };
+enum class ProbeFace { Sphere, A, B, PlanarDatum };
 
 // Sphere and strut of the calibration fixture, mm in BASE.
-struct ProbeTouchPlanParameters
+struct SphereTouchParameters
 {
   V3d sphereCentre = V3d::Zero();
   double sphereRadius = 12.5;
@@ -66,26 +66,26 @@ struct ProbeTouchPass
   QString label() const;
 };
 
-struct ProbeGaugeMount
+struct CadMount
 {
   inline static const QString GaugeKey = QStringLiteral("fixture:end-gauge");
-  bool external() const { return !workpieceId.isEmpty() && workpieceId != GaugeKey; }
+  bool isWorkpiece() const { return !cadOwnerId.isEmpty() && cadOwnerId != GaugeKey; }
   M4d workpieceInBase = M4d::Identity();
   int placementRevision = 0;
-  QString workpieceId;
+  QString cadOwnerId;
   QString modelSha256; // CAD revision used for registration.
-  bool operator==(const ProbeGaugeMount& other) const
+  bool operator==(const CadMount& other) const
   {
-    return !workpieceId.isEmpty() && workpieceId == other.workpieceId && modelSha256 == other.modelSha256
+    return !cadOwnerId.isEmpty() && cadOwnerId == other.cadOwnerId && modelSha256 == other.modelSha256
         && placementRevision > 0 && placementRevision == other.placementRevision && workpieceInBase == other.workpieceInBase;
   }
 };
 
 struct ProbeTouchPlan
 {
-  std::optional<ProbeTouchPlanParameters> sphere; // Physical fixture when present in the scene.
+  std::optional<SphereTouchParameters> sphere; // Physical fixture when present in the scene.
   QVector<ProbeTouchPass> passes; // Calibration passes first, then verification passes.
-  std::optional<ProbeGaugeMount> gauge = std::nullopt;
+  std::optional<CadMount> cadMount = std::nullopt;
   std::optional<Eigen::AlignedBox3d> tableTop; // Finite rectangle in BASE, mm.
   double searchFeedMmPerSecond = ProbeSearchFeed; // Constant during Approach; Retract uses the transfer limits.
   double scanBallRadius = 0.0; // Physical ruby radius for table clearance, mm.
@@ -101,6 +101,6 @@ struct ProbeTouchPlanResult
   QString error;
 };
 
-ProbeTouchPlanResult createProbeTouchPlan(const ProbeTouchPlanParameters& parameters,
-                                         std::optional<double> scanFeed = {});
+ProbeTouchPlanResult createSphereTouchPlan(const SphereTouchParameters& parameters,
+                                           std::optional<double> sphereScanFeed = {});
 ProbeTouchPlanResult createGaugeTouchPlan(const M4d& workpieceInBase, double ballRadius);

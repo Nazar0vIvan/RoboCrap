@@ -1,4 +1,4 @@
-"""Offline analysis of format-1 probe calibration records. Prints JSON in mm, s and mm/s.
+"""Offline analysis of format-1 probe calibration and Scan records. Prints JSON in mm, s and mm/s.
 
     python -I python/calibration/calibration_analysis.py sessions <folder> [<folder> ...]
     python -I python/calibration/calibration_analysis.py search <folder>
@@ -22,7 +22,7 @@ import calibration_fit as fit
 from rsi_packet_timing import CYCLE_MS, iter_packets
 
 
-def read_calibration(folder, kinds=("calibration",)):
+def read_probe_session(folder, kinds=("calibration",)):
     metadata = json.loads((folder / "session.json").read_text(encoding="utf-8"))
     if metadata.get("format") != 1 or metadata.get("kind") not in kinds:
         raise ValueError(f"{folder}: expected a format-1 {' or '.join(kinds)} session")
@@ -106,7 +106,7 @@ def sessions(folders):
         raise ValueError("sessions requires distinct record folders")
     reports, full_fits = [], []
     for folder in folders:
-        metadata, plan, joints = read_calibration(folder)
+        metadata, plan, joints = read_probe_session(folder)
         data, error = fit.plan_touches(plan, joints)
         if error or metadata["outcome"] != "ok":
             raise ValueError(f"{folder}: {error or metadata.get('error') or 'unsuccessful session'}")
@@ -176,7 +176,7 @@ def search_metrics(packets, direction, ball, feed):
 
 
 def search(folder, reference_ball):
-    metadata, plan, joints = read_calibration(folder, ("calibration", "scan"))
+    metadata, plan, joints = read_probe_session(folder, ("calibration", "scan"))
     ball = reference_ball if reference_ball is not None else (metadata.get("result") or {}).get("ball_centre_f_mm")
     centre_source = "argument" if reference_ball is not None else "session fit"
     if ball is None and metadata["kind"] == "scan":
@@ -186,8 +186,6 @@ def search(folder, reference_ball):
         raise ValueError(f"{folder}: supply --ball-centre X Y Z in flange millimetres for a run without a fit")
     ball_array = np.asarray(ball)
     feed = metadata["inputs"].get("search_feed_mm_s")
-    if feed is None and metadata["kind"] == "calibration" and metadata.get("converted_from"):
-        feed = 1.0  # Fixed speed of the historical calibration program.
     if feed is None or not math.isfinite(feed) or feed <= 0:
         raise ValueError(f"{folder}: missing or invalid recorded search feed")
     rows = {int(row["touch"]): row for row in plan}
@@ -245,7 +243,7 @@ def search(folder, reference_ball):
 
 
 def gauge(folder):
-    metadata, plan, joints = read_calibration(folder)
+    metadata, plan, joints = read_probe_session(folder)
     inputs = metadata["inputs"]
     if "gauge_length_mm" not in inputs:
         raise ValueError("This session contains no gauge reference. Select a combined calibration record.")

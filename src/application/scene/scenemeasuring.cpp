@@ -1,6 +1,6 @@
-#include "scenecalibration.h"
+#include "scenemeasuring.h"
 
-#include "probesettingsio.h"
+#include "jsondocumentio.h"
 
 #include "geometry/spherefit.h"
 #include "geometry/utils.h"
@@ -19,7 +19,7 @@
 #include <optional>
 #include <utility>
 
-using namespace ProbeSettingsIo;
+using namespace JsonDocumentIo;
 using RoboCrap3D::encodeSettingsPath;
 using RoboCrap3D::resolveSettingsPath;
 
@@ -48,7 +48,7 @@ std::pair<std::optional<SceneSphere>, QString> sphereGeometry(const QJsonObject&
   const auto strut = positiveNumber(placement, "strutRadiusMm");
   const auto recess = positiveNumber(placement, "strutRecessMm");
   if (!radius || !strut || !recess || *recess >= 2.0 * *radius)
-    return {std::nullopt, SceneCalibration::tr("Invalid sphere or strut dimensions.")};
+    return {std::nullopt, SceneMeasuring::tr("Invalid sphere or strut dimensions.")};
   SceneSphere value;
   value.radius = *radius;
   value.strutRadius = *strut;
@@ -58,56 +58,56 @@ std::pair<std::optional<SceneSphere>, QString> sphereGeometry(const QJsonObject&
 
 } // namespace
 
-SceneCalibration::SceneCalibration(WorkspaceController* workspace, SceneEndEffectors* effectors, ScenePlayback* playback)
+SceneMeasuring::SceneMeasuring(WorkspaceController* workspace, SceneEndEffectors* effectors, ScenePlayback* playback)
   : m_scene(workspace->scene()), m_effectors(effectors), m_playback(playback), m_workspace(workspace),
     m_placement(m_scene), m_scan(this, m_scene)
 {
-  connect(workspace, &WorkspaceController::measuringWorkspaceChanged, this, &SceneCalibration::changeWorkspace);
-  connect(workspace, &WorkspaceController::selectionChanged, this, &SceneCalibration::selectionChanged);
-  connect(workspace, &WorkspaceController::toolSelectedChanged, this, &SceneCalibration::selectionChanged);
-  connect(&m_placement, &SceneEndGaugePlacement::workpieceLocated, this, &SceneCalibration::workpieceLocated);
-  connect(&m_placement, &SceneEndGaugePlacement::workpiecePreviewChanged, this, &SceneCalibration::workpiecePreviewChanged);
-  connect(&m_placement, &SceneEndGaugePlacement::restoreFailed, this, &SceneCalibration::setError);
-  connect(&m_placement, &SceneEndGaugePlacement::invalidated, this, &SceneCalibration::invalidatePath);
-  connect(&m_placement, &SceneEndGaugePlacement::placementChanged, &m_scan, &SceneScan::placementChanged);
-  connect(m_scene, &SceneModel::cadLoadFinished, this, &SceneCalibration::onPlacementCadLoaded);
-  connect(&m_scan, &SceneScan::availabilityChanged, this, &SceneCalibration::availabilityChanged);
-  connect(&m_scan, &SceneScan::generated, this, &SceneCalibration::scanGenerated);
-  connect(m_scene, &SceneModel::objectRemoved, this, &SceneCalibration::onObjectRemoved);
-  connect(m_scene, &SceneModel::objectAdded, this, &SceneCalibration::onObjectAdded);
-  connect(effectors, &SceneEndEffectors::measuringTcpChanged, this, &SceneCalibration::onMeasuringTcpChanged);
-  connect(effectors, &SceneEndEffectors::activeToolChanged, this, &SceneCalibration::selectionChanged);
-  connect(playback, &ScenePlayback::robotModelChanged, this, &SceneCalibration::invalidateProbeMotions);
-  connect(playback, &ScenePlayback::robotAvailabilityChanged, this, &SceneCalibration::availabilityChanged);
-  connect(playback, &ScenePlayback::stateChanged, this, &SceneCalibration::availabilityChanged);
+  connect(workspace, &WorkspaceController::measuringWorkspaceChanged, this, &SceneMeasuring::changeWorkspace);
+  connect(workspace, &WorkspaceController::selectionChanged, this, &SceneMeasuring::selectionChanged);
+  connect(workspace, &WorkspaceController::toolSelectedChanged, this, &SceneMeasuring::selectionChanged);
+  connect(&m_placement, &SceneCadPlacement::workpieceLocated, this, &SceneMeasuring::workpieceLocated);
+  connect(&m_placement, &SceneCadPlacement::workpiecePreviewChanged, this, &SceneMeasuring::workpiecePreviewChanged);
+  connect(&m_placement, &SceneCadPlacement::restoreFailed, this, &SceneMeasuring::setError);
+  connect(&m_placement, &SceneCadPlacement::invalidated, this, &SceneMeasuring::invalidatePath);
+  connect(&m_placement, &SceneCadPlacement::placementChanged, &m_scan, &SceneScan::placementChanged);
+  connect(m_scene, &SceneModel::cadLoadFinished, this, &SceneMeasuring::onPlacementCadLoaded);
+  connect(&m_scan, &SceneScan::availabilityChanged, this, &SceneMeasuring::availabilityChanged);
+  connect(&m_scan, &SceneScan::generatedPathSelected, this, &SceneMeasuring::generatedScanPathSelected);
+  connect(m_scene, &SceneModel::objectRemoved, this, &SceneMeasuring::onObjectRemoved);
+  connect(m_scene, &SceneModel::objectAdded, this, &SceneMeasuring::onObjectAdded);
+  connect(effectors, &SceneEndEffectors::measuringTcpChanged, this, &SceneMeasuring::onMeasuringTcpChanged);
+  connect(effectors, &SceneEndEffectors::activeToolChanged, this, &SceneMeasuring::selectionChanged);
+  connect(playback, &ScenePlayback::robotModelChanged, this, &SceneMeasuring::invalidateProbeMotions);
+  connect(playback, &ScenePlayback::robotAvailabilityChanged, this, &SceneMeasuring::availabilityChanged);
+  connect(playback, &ScenePlayback::stateChanged, this, &SceneMeasuring::availabilityChanged);
   m_calculationTimer.setInterval(30);
-  connect(&m_calculationTimer, &QTimer::timeout, this, &SceneCalibration::finishCalculation);
+  connect(&m_calculationTimer, &QTimer::timeout, this, &SceneMeasuring::finishCalculation);
 }
 
-void SceneCalibration::selectionChanged()
+void SceneMeasuring::selectionChanged()
 {
   setError({});
   emit availabilityChanged();
 }
 
-void SceneCalibration::changeWorkspace()
+void SceneMeasuring::changeWorkspace()
 {
   setError({});
   m_placement.cancel();
   cancelSpherePlacement();
   if (ownsPlayback()) m_playback->stop();
-  if (m_workspace->calibrationActive() && !m_scan.holdsRunOrReview()) m_placement.reload();
+  if (m_workspace->calibrationActive() && !m_scan.attemptActiveOrScanReviewPending()) m_placement.reload();
   for (auto* object : m_scene->objectList()) onObjectAdded(object);
   emit availabilityChanged();
 }
 
-const SceneSphere* SceneCalibration::sphere() const
+const SceneSphere* SceneMeasuring::sphere() const
 {
   const auto* object = m_scene->findObject(m_sphereId);
   return object ? object->sphere() : nullptr;
 }
 
-QString SceneCalibration::spherePlacementError(const QJsonObject& placement, quint32 target) const
+QString SceneMeasuring::spherePlacementError(const QJsonObject& placement, quint32 target) const
 {
   if (!m_sphereError.isEmpty()) return m_sphereError;
   if (!sphere() || m_sphereId != target || spherePlacement() != placement)
@@ -115,84 +115,84 @@ QString SceneCalibration::spherePlacementError(const QJsonObject& placement, qui
   return {};
 }
 
-QString SceneCalibration::sampledToolError(const ProbeSamplingSource& source) const
+QString SceneMeasuring::sampledToolError(const ProbeSamplingSource& source) const
 {
   const auto& tcp = m_effectors->measuringTcpFrame();
-  if (!tcp || *tcp != source.motion->robot().flangeToTcp || source.probeInputs != scanProbeInputs())
+  if (!tcp || *tcp != source.motion->robot().flangeToTcp || source.probeInputs != probeSetupSnapshot())
     return tr("The measuring TCP or applied probe settings differ from the sampled setup.");
   return {};
 }
 
-QString SceneCalibration::combinedSourceError(const ProbeSamplingSource& sampled) const
+QString SceneMeasuring::combinedSourceError(const ProbeSamplingSource& sampled) const
 {
   if (const auto error = sampledToolError(sampled); !error.isEmpty()) return error;
   const auto id = quint32(sampled.inputs.value("target_scene_id").toInteger());
   if (const auto error = spherePlacementError(sampled.inputs.value("sphere_placement").toObject(), id); !error.isEmpty())
     return error;
   if (const auto status = measuredFixtureStatus(); !status.text.isEmpty()) return status.text;
-  return gaugeUseError(sampled.motion->plan().gauge);
+  return gaugeUseError(sampled.motion->plan().cadMount);
 }
 
-StatusMessage SceneCalibration::gaugeStatus() const
+StatusMessage SceneMeasuring::gaugeStatus() const
 {
-  const auto target = m_placement.objectId();
+  const auto target = m_placement.endGaugeId();
   if (const auto reason = m_placement.recordStatus(target); !reason.text.isEmpty()) return reason;
-  return {m_scene->workpieceRevisionError(target, m_placement.mount(target)->modelSha256), Status::Error};
+  return {m_scene->cadBindingError(target, m_placement.mount(target)->modelSha256), Status::Error};
 }
 
-QString SceneCalibration::gaugeUseError(const std::optional<ProbeGaugeMount>& held) const
+QString SceneMeasuring::gaugeUseError(const std::optional<CadMount>& held) const
 {
   if (const auto status = gaugeStatus(); !status.text.isEmpty()) return status.text;
-  if (!held || !(*held == *m_placement.mount(m_placement.objectId())))
+  if (!held || !(*held == *m_placement.mount(m_placement.endGaugeId())))
     return tr("The EG22 mounting differs from the calibration path. Generate again.");
   return {};
 }
 
-const SceneTouchPath* SceneCalibration::path() const
+const SceneTouchPath* SceneMeasuring::combinedPath() const
 {
   const auto* object = m_scene->findObject(m_pathId);
   return object ? object->touchPath() : nullptr;
 }
 
-bool SceneCalibration::selectedCombined() const
+bool SceneMeasuring::selectedCombined() const
 {
   const auto* object = selectedObject();
   return object && object->objectId() == m_pathId;
 }
 
-bool SceneCalibration::ownsPlayback() const
+bool SceneMeasuring::ownsPlayback() const
 {
   if (!m_playback->active()) return false;
   const auto* owner = m_scene->findObject(m_playback->ownerId());
-  return owner && (owner->objectId() == m_pathId || owner->isRefineScan());
+  return owner && (owner->objectId() == m_pathId || owner->isScanPath());
 }
 
-StatusMessage SceneCalibration::scanInputStatus(bool forGeneration) const
+StatusMessage SceneMeasuring::scanInputStatus(bool forGeneration) const
 {
   if (m_effectors->activeTool() != SceneEndEffectors::Measuring) return {tr("Select the measuring tool."), Status::Guidance};
   return forGeneration ? probeSetupStatus() : StatusMessage{};
 }
 
-QJsonObject SceneCalibration::scanProbeInputs() const
+QJsonObject SceneMeasuring::probeSetupSnapshot() const
 {
   const auto measuring = m_scene->section("measuring");
-  auto primary = measuring.value("appliedCalibration").toObject();
-  primary.remove("statistics");
-  primary.insert("ballCentreF", measuring.value("ballCentreF"));
-  return {{"primary", primary}, {"settings_error", QString{}},
+  auto calibrationAndBallCentre = measuring.value("appliedCalibration").toObject();
+  calibrationAndBallCentre.remove("statistics");
+  calibrationAndBallCentre.insert("ballCentreF", measuring.value("ballCentreF"));
+  return {{"calibration_and_ball_centre", calibrationAndBallCentre},
           {"probe", m_effectors->measuringName()}, {"ball_radius_mm", ballRadiusMm()},
           {"stylus_length_mm", m_effectors->stylusLength()}};
 }
 
-void SceneCalibration::onPlacementCadLoaded(const QString& path)
+void SceneMeasuring::onPlacementCadLoaded(const QString& path)
 {
-  if (path != SceneWorkpiece::endGaugeCadPath()) return;
+  if (path != SceneCadOwner::endGaugeCadPath()) return;
   const auto error = m_placement.reload();
   if (m_workspace->calibrationActive()) setError(error);
   emit availabilityChanged();
 }
 
-QString SceneCalibration::restorePlacement()
+QString SceneMeasuring::restorePlacement()
 {
   const auto placement = spherePlacement();
   if (!placement.isEmpty()) {
@@ -248,7 +248,7 @@ QString SceneCalibration::restorePlacement()
   return {};
 }
 
-QVariantMap SceneCalibration::previewSphereFile(const QUrl& url)
+QVariantMap SceneMeasuring::previewSphereFile(const QUrl& url)
 {
   if (m_scene->ownsInput(m_sphereId)) return {{"error", tr("The current robot attempt owns SPH25.")}};
   m_sphereDraft = {};
@@ -298,7 +298,7 @@ QVariantMap SceneCalibration::previewSphereFile(const QUrl& url)
           {"diameter", 2.0 * candidate->radius}, {"ballRadius", *ball}};
 }
 
-QString SceneCalibration::applySpherePlacement()
+QString SceneMeasuring::applySpherePlacement()
 {
   if (m_scene->ownsInput(m_sphereId)) return tr("The current robot attempt owns SPH25.");
   const auto* staged = m_scene->stagedPlacement(SceneSphere::PlacementKey);
@@ -307,7 +307,7 @@ QString SceneCalibration::applySpherePlacement()
   return acceptSpherePlacement(*staged->sphere(), m_sphereDraft);
 }
 
-void SceneCalibration::cancelSpherePlacement()
+void SceneMeasuring::cancelSpherePlacement()
 {
   m_sphereDraft = {};
   m_spherePredecessor = {};
@@ -315,8 +315,8 @@ void SceneCalibration::cancelSpherePlacement()
   if (!m_sphereError.isEmpty()) setError(m_sphereError);
 }
 
-QString SceneCalibration::acceptSpherePlacement(SceneSphere candidate, const QJsonObject& placement,
-                                               QJsonObject measuringChanges)
+QString SceneMeasuring::acceptSpherePlacement(SceneSphere candidate, const QJsonObject& placement,
+                                              QJsonObject measuringChanges)
 {
   const bool placementChanged = placement != spherePlacement();
   const auto* previous = sphere();
@@ -351,7 +351,7 @@ QString SceneCalibration::acceptSpherePlacement(SceneSphere candidate, const QJs
     if (!measuringChanges.isEmpty()) emit lastCalibrationChanged();
     if (moved) invalidateProbeMotions();
     else {
-      if (placementChanged) m_scene->removeObjects(m_scene->refinePathIds(m_sphereId));
+      if (placementChanged) m_scene->removeObjects(m_scene->scanPathIds(m_sphereId));
       if (placementChanged || !measuringChanges.isEmpty()) invalidatePath();
     }
   }
@@ -360,21 +360,21 @@ QString SceneCalibration::acceptSpherePlacement(SceneSphere candidate, const QJs
   return {};
 }
 
-void SceneCalibration::invalidateProbeMotions()
+void SceneMeasuring::invalidateProbeMotions()
 {
   invalidateGeneration();
   m_scan.invalidatePaths();
   invalidatePath();
 }
 
-void SceneCalibration::invalidatePath()
+void SceneMeasuring::invalidatePath()
 {
   if (!m_scan.generating()) invalidateGeneration();
   m_scene->removeObjects({m_pathId});
   emit availabilityChanged();
 }
 
-void SceneCalibration::onObjectRemoved(quint32 id)
+void SceneMeasuring::onObjectRemoved(quint32 id)
 {
   m_hiddenIds.removeOne(id);
   if (id == m_sphereId) {
@@ -389,15 +389,15 @@ void SceneCalibration::onObjectRemoved(quint32 id)
   emit availabilityChanged();
 }
 
-ChamferRobotSetup SceneCalibration::robotSetup() const
+MotionRobotSetup SceneMeasuring::robotSetup() const
 {
   return {*m_playback->robotModel(), *m_effectors->measuringTcpFrame(), {}};
 }
 
-StatusMessage SceneCalibration::probeSetupStatus() const
+StatusMessage SceneMeasuring::probeSetupStatus() const
 {
   if (m_shuttingDown) return {tr("Application is closing.")};
-  if (m_scan.holdsRunOrReview() || m_review) return {tr("Finish the probe run and result review first."), Status::Guidance};
+  if (m_scan.attemptActiveOrScanReviewPending() || m_review) return {tr("Finish the probe run and result review first."), Status::Guidance};
   if (calculating()) return {tr("Calculating trajectory…")};
   if (m_playback->active()) return {tr("Stop Dry Run before generating a trajectory."), Status::Guidance};
   if (!m_playback->robotModel() || !m_playback->robotAvailable()) return {tr("Robot preview is not ready."), Status::Error};
@@ -405,7 +405,7 @@ StatusMessage SceneCalibration::probeSetupStatus() const
   return {};
 }
 
-StatusMessage SceneCalibration::availabilityStatus() const
+StatusMessage SceneMeasuring::availabilityStatus() const
 {
   if (!m_workspace->calibrationActive() || m_workspace->toolSelected() || m_workspace->edgeSelected()
       || (!m_workspace->selectedObjectIds().isEmpty() && !selectedCombined()))
@@ -415,38 +415,38 @@ StatusMessage SceneCalibration::availabilityStatus() const
   return measuredFixtureStatus();
 }
 
-StatusMessage SceneCalibration::measuredFixtureStatus() const
+StatusMessage SceneMeasuring::measuredFixtureStatus() const
 {
   if (!m_sphereError.isEmpty()) return {m_sphereError, Status::Error};
   if (!sphere() || sphere()->scanFolder.isEmpty())
     return {tr("Combined Calibration requires a Precise SPH25 placement from Sphere Scan."), Status::Guidance};
-  const auto* gauge = m_placement.mount(m_placement.objectId());
+  const auto* gauge = m_placement.mount(m_placement.endGaugeId());
   if (!gauge || !gauge->precise())
     return {tr("Combined Calibration requires a Precise EG22 placement from Planar Scan."), Status::Guidance};
   return {};
 }
 
-void SceneCalibration::generate(double searchFeed)
+void SceneMeasuring::generateCombinedCalibration(double searchFeed)
 {
   const QString reason = unavailableReason();
   if (!reason.isEmpty()) { setError(reason); return; }
   if (!positiveFinite(searchFeed)) { setError(tr("Search feed must be finite and greater than zero.")); return; }
   const double ballRadius = ballRadiusMm();
-  auto plan = createProbeTouchPlan(sphere()->touchParameters(ballRadius));
+  auto plan = createSphereTouchPlan(sphere()->touchParameters(ballRadius));
   if (!plan.plan) { setError(plan.error); return; }
   plan.plan->searchFeedMmPerSecond = searchFeed;
-  const auto& mount = *m_placement.mount(m_placement.objectId());
+  const auto& mount = *m_placement.mount(m_placement.endGaugeId());
   auto gauge = createGaugeTouchPlan(mount.workpieceInBase, ballRadius);
   if (!gauge.plan) { setError(gauge.error); return; }
   plan.plan->passes.append(std::move(gauge.plan->passes));
-  plan.plan->gauge = mount;
+  plan.plan->cadMount = mount;
   auto robot = robotSetup();
   robot.timing.transferFeed = 15.0;
   robot.timing.transferAcceleration = 100.0;
   startMotion(std::move(*plan.plan), std::move(robot));
 }
 
-bool SceneCalibration::startMotion(ProbeTouchPlan plan, ChamferRobotSetup robot)
+bool SceneMeasuring::startMotion(ProbeTouchPlan plan, MotionRobotSetup robot)
 {
   std::future<ProbeTouchMotionResult> calculation;
   try {
@@ -460,7 +460,7 @@ bool SceneCalibration::startMotion(ProbeTouchPlan plan, ChamferRobotSetup robot)
   return true;
 }
 
-void SceneCalibration::trackCalculation(std::future<ProbeTouchMotionResult> calculation)
+void SceneMeasuring::trackCalculation(std::future<ProbeTouchMotionResult> calculation)
 {
   m_submittedAction = m_workspace->selectionAction();
   m_submittedPath = !m_scan.generating() && selectedCombined() ? m_pathId : 0;
@@ -470,7 +470,7 @@ void SceneCalibration::trackCalculation(std::future<ProbeTouchMotionResult> calc
   emit availabilityChanged();
 }
 
-void SceneCalibration::finishCalculation()
+void SceneMeasuring::finishCalculation()
 {
   if (!m_calculation.valid() || m_calculation.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
   ProbeTouchMotionResult result;
@@ -486,10 +486,10 @@ void SceneCalibration::finishCalculation()
   emit availabilityChanged();
 }
 
-void SceneCalibration::finishCombined(ProbeTouchMotionResult result)
+void SceneMeasuring::finishCombined(ProbeTouchMotionResult result)
 {
   if (result.motion)
-    qInfo().noquote() << QStringLiteral("Probe calibration preparation: %1 calibration and %2 verification touches, %7 gauge touches, "
+    qInfo().noquote() << QStringLiteral("Combined Calibration motion calculation: %1 calibration and %2 verification touches, %7 gauge touches, "
                                         "%3 points, %4 s movement, minimum transfer clearance %5 mm, "
                                         "minimum strut clearance %6 mm")
                              .arg(result.motion->plan().touchCount(ProbeTouchPurpose::Calibration))
@@ -505,18 +505,18 @@ void SceneCalibration::finishCombined(ProbeTouchMotionResult result)
     setError(result.error);
   } else if (const auto status = measuredFixtureStatus(); !status.text.isEmpty()) {
     setError(status.text);
-  } else if (const auto gaugeError = gaugeUseError(result.motion->plan().gauge); !gaugeError.isEmpty()) {
+  } else if (const auto gaugeError = gaugeUseError(result.motion->plan().cadMount); !gaugeError.isEmpty()) {
     setError(gaugeError);
-  } else if (auto* inserted = m_scene->addCalibrationObject(
+  } else if (auto* inserted = m_scene->addCombinedCalibrationPath(
                SceneTouchPath{std::make_shared<const ProbeTouchMotion>(std::move(*result.motion))},
                tr("Calibration path"))) {
     m_scene->removeObjects({m_pathId});
     m_pathId = inserted->objectId();
-    if (selectGenerated(m_pathId)) emit combinedGenerated(m_pathId);
+    if (selectGenerated(m_pathId)) emit generatedCombinedPathSelected(m_pathId);
   } else setError(tr("Cannot insert the probe path: scene IDs or drawing installation failed."));
 }
 
-void SceneCalibration::onObjectAdded(SceneObject* object)
+void SceneMeasuring::onObjectAdded(SceneObject* object)
 {
   const auto id = object->objectId();
   if (m_workspace->acceptsObject(object)) {
@@ -527,14 +527,14 @@ void SceneCalibration::onObjectAdded(SceneObject* object)
   }
 }
 
-void SceneCalibration::setError(const QString& error)
+void SceneMeasuring::setError(const QString& error)
 {
   if (error.isEmpty() && m_error.isEmpty()) return;
   m_error = error;
   emit errorChanged();
 }
 
-void SceneCalibration::onMeasuringTcpChanged()
+void SceneMeasuring::onMeasuringTcpChanged()
 {
   emit lastCalibrationChanged();
   invalidateGeneration();
@@ -543,7 +543,7 @@ void SceneCalibration::onMeasuringTcpChanged()
 }
 
 // Four decimals like the Properties panel.
-QVariantList SceneCalibration::calibrationRows(const QJsonObject& measuring)
+QVariantList SceneMeasuring::calibrationRows(const QJsonObject& measuring)
 {
   const auto calibration = measuring.value("appliedCalibration");
   if (calibration.isNull()) return {};
@@ -567,54 +567,54 @@ QVariantList SceneCalibration::calibrationRows(const QJsonObject& measuring)
   };
 }
 
-QVariantList SceneCalibration::lastCalibrationRows() const
+QVariantList SceneMeasuring::lastCalibrationRows() const
 {
   return calibrationRows(m_scene->section("measuring"));
 }
 
-QVariantList SceneCalibration::reviewRows() const
+QVariantList SceneMeasuring::reviewRows() const
 {
   return m_review ? calibrationRows(m_review->measuringChanges) : QVariantList{};
 }
 
-void SceneCalibration::discardCalibrationResult()
+void SceneMeasuring::discardCalibrationResult()
 {
   if (!m_review) return;
   m_review.reset();
-  setSettingsError({});
+  setCalibrationReviewError({});
   emit reviewChanged();
   emit availabilityChanged();
 }
 
-QString SceneCalibration::recordCalibrationResult(QJsonObject changes, const RecordWriteResult& archive,
-                                                  const ProbeSamplingSource& source)
+QString SceneMeasuring::recordCalibrationResult(QJsonObject changes, const RecordWriteResult& archive,
+                                                const ProbeSamplingSource& source)
 {
   const auto id = QFileInfo(archive.folder).fileName();
   if (id.trimmed().isEmpty()) {
-    setSettingsError(tr("Missing calibration execution folder."));
-    return m_settingsError;
+    setCalibrationReviewError(tr("Missing calibration execution folder."));
+    return m_calibrationReviewError;
   }
   auto applied = changes.value("appliedCalibration").toObject();
   applied.insert("source", id);
   changes.insert("appliedCalibration", applied);
   m_review = CalibrationReview{std::move(changes), source};
-  setSettingsError({});
+  setCalibrationReviewError({});
   emit reviewChanged();
   emit availabilityChanged();
-  return m_settingsError;
+  return m_calibrationReviewError;
 }
 
-bool SceneCalibration::reassignPrimaryCentres()
+bool SceneMeasuring::reassignCombinedCalibration()
 {
-  if (m_scene->ownsInput(m_sphereId)) { setSettingsError(tr("The current robot attempt owns SPH25.")); return false; }
+  if (m_scene->ownsInput(m_sphereId)) { setCalibrationReviewError(tr("The current robot attempt owns SPH25.")); return false; }
   const auto* current = sphere();
   if (!m_review || !current) {
-    setSettingsError(tr("A saved calibration result and placed sphere are required."));
+    setCalibrationReviewError(tr("A saved calibration result and placed sphere are required."));
     return false;
   }
   if (!m_sphereError.isEmpty()) cancelSpherePlacement();
   if (const auto reason = combinedSourceError(m_review->source); !reason.isEmpty()) {
-    setSettingsError(reason);
+    setCalibrationReviewError(reason);
     return false;
   }
   auto placement = spherePlacement();
@@ -628,20 +628,20 @@ bool SceneCalibration::reassignPrimaryCentres()
   candidate.center = V3d{xyz.at(0).toDouble(), xyz.at(1).toDouble(), xyz.at(2).toDouble()};
   candidate.ballCenterRadius = candidate.ballCenterRadiusG2 = candidate.compensatedRadius = candidate.rms = 0.0;
   const auto error = acceptSpherePlacement(candidate, placement, measuring);
-  if (!error.isEmpty()) setSettingsError(error);
+  if (!error.isEmpty()) setCalibrationReviewError(error);
   else discardCalibrationResult();
   return error.isEmpty();
 }
 
-void SceneCalibration::setSettingsError(const QString& error)
+void SceneMeasuring::setCalibrationReviewError(const QString& error)
 {
-  if (m_settingsError == error && error.isEmpty()) return;
-  m_settingsError = error;
+  if (m_calibrationReviewError == error && error.isEmpty()) return;
+  m_calibrationReviewError = error;
   if (!error.isEmpty()) qInfo().noquote() << "[ERROR]" << error;
-  emit settingsErrorChanged();
+  emit calibrationReviewErrorChanged();
 }
 
-void SceneCalibration::shutdown()
+void SceneMeasuring::shutdown()
 {
   m_shuttingDown = true;
   m_calculationTimer.stop();

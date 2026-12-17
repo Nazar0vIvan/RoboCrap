@@ -17,8 +17,8 @@ struct ChamferRsiStream
   V6d toolCoordinates = V6d::Zero(); // Six-decimal flange-to-TCP XYZABC for KRL $TOOL.
   // One increment per controller cycle after Start = 1, then settle zeros.
   QVector<V6d> increments;
-  QString diagnosticId; // Pairs the stream table with this job; job_id in the session records.
-  // plan.csv of the sessions that run this stream (docs/code context/RECORDS_FORMAT.md), one row per cycle.
+  QString jobId; // Pairs the stream table with this job; job_id in the session records.
+  // plan.csv of the sessions that run this stream (docs/code_context/RECORDS_FORMAT.md), one row per cycle.
   QByteArray plan;
   int motionCycles = 0; // Increments that carry motion, excluding settle zeros.
   double duration = 0.0; // Central movement seconds, not computation time.

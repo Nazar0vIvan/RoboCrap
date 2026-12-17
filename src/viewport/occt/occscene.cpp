@@ -135,7 +135,7 @@ void OccScene::displayPart(const OccPart& part)
 
   if (part.topmost()) m_context->SetZLayer(handle, Graphic3d_ZLayerId_Topmost);
 
-  if (part.selectionMode() == OccSelectionMode::Workpiece) setFacePicking(handle, false);
+  if (part.selectionMode() == OccSelectionMode::CadOwner) setFacePicking(handle, false);
 }
 
 void OccScene::setFacePicking(const Handle(AIS_Shape)& shape, bool picking)
@@ -153,7 +153,7 @@ void OccScene::setEdgePicking(bool enabled, const Handle(AIS_Shape)& facePickSha
   m_edgePicking = enabled;
   for (const auto& entry : m_parts) {
     const auto& part = entry.second;
-    if (part.selectionMode() == OccSelectionMode::Workpiece && part.handle() != facePickShape
+    if (part.selectionMode() == OccSelectionMode::CadOwner && part.handle() != facePickShape
         && m_context->IsDisplayed(part.handle()))
       m_context->SetSelectionModeActive(part.handle(), AIS_Shape::SelectionMode(TopAbs_EDGE), enabled);
   }

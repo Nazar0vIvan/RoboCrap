@@ -1,7 +1,7 @@
 {
 	"devices": [
 		{
-			"name": "PLC AT332T",
+			"name": "AS332T-A",
 			"driver": "plc",
 			"protocol": "TCP",
 			"openMode": "R/W",
@@ -11,7 +11,7 @@
 			"peerPort": 5051
 		},
 		{
-			"name": "KUKA RSI 3.3.1",
+			"name": "RSI 3.3",
 			"driver": "rsi",
 			"protocol": "XML/UDP",
 			"openMode": "R/W",
@@ -20,8 +20,8 @@
 			"peerAddress": "172.31.1.147",
 			"peerPort": "-"
 		},
-		{	
-			"name": "Schunk FTS Delta-660-60-S",
+		{
+			"name": "SI-660-60",
 			"driver": "fts",
 			"protocol": "RDT/UDP",
 			"openMode": "R",
@@ -29,16 +29,6 @@
 			"localPort": 59152,
 			"peerAddress": "192.168.1.3",
 			"peerPort": 49152
-		},
-		{
-			"name": "VFD ATV320U40N4C",
-			"driver": "vfd",
-			"protocol": "Modbus TCP",
-			"openMode": "R/W",
-			"localAddress": "192.168.1.100",
-			"localPort": 3333,
-			"peerAddress": "192.168.1.4",
-			"peerPort": 4333
 		}
 	]
 }

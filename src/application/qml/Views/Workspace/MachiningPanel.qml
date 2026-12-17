@@ -14,27 +14,27 @@ QxPropertiesPanel {
   property Backend.MachiningPath savedPath: null
   signal generateRequested()
   signal cancelRequested()
-  readonly property bool external: root.coordinator.edgeName.length > 0
+  readonly property bool hasCadEdge: root.coordinator.hasCadEdge
   property bool draftFlipAxis: false
   property var drafts: ({})
   readonly property var fields: ([
     {key: "chamferSize", label: qsTr("Chamfer size, mm"), min: 0},
-    {key: "chamferAngle", label: qsTr("Chamfer angle, deg"), min: 0.000001, max: 89.999999, readOnly: root.external},
-    {key: "stagingDistance", label: root.external ? qsTr("Staging clearance, mm") : qsTr("Axial distance from the hole, mm"), min: 0.000001}
-  ].concat(root.external ? [
+    {key: "chamferAngle", label: qsTr("Chamfer angle, deg"), min: 0.000001, max: 89.999999, readOnly: root.hasCadEdge},
+    {key: "stagingDistance", label: root.hasCadEdge ? qsTr("Staging clearance, mm") : qsTr("Axial staging distance, mm"), min: 0.000001}
+  ].concat(root.hasCadEdge ? [
     {key: "leadInMm", label: qsTr("Lead-in span, mm"), min: 0.000001},
     {key: "leadOutMm", label: qsTr("Lead-out span, mm"), min: 0.000001}
   ] : [
     {key: "leadInClearance", label: qsTr("Lead-in axial clearance, mm"), min: 0.000001},
     {key: "leadOutClearance", label: qsTr("Lead-out axial clearance, mm"), min: 0.000001},
-    {key: "leadInSpan", label: qsTr("Lead-in span, deg"), min: 0.000001, max: 360},
-    {key: "leadOutSpan", label: qsTr("Lead-out span, deg"), min: 0.000001, max: 360}
+    {key: "leadInSpanDeg", label: qsTr("Lead-in span, deg"), min: 0.000001, max: 360},
+    {key: "leadOutSpanDeg", label: qsTr("Lead-out span, deg"), min: 0.000001, max: 360}
   ], [
     {key: "machiningFeed", label: qsTr("Machining speed, mm/s"), min: 0.000001},
     {key: "accelerationDistanceFraction", label: qsTr("Acceleration/deceleration distance, %"), min: 0.0001, max: 100},
     {key: "transferFeed", label: qsTr("$VEL.CP, mm/s"), min: 0.000001},
     {key: "transferAcceleration", label: qsTr("$ACC.CP, mm/s²"), min: 0.000001},
-    {key: "auxiliaryScale", label: qsTr("HOME PTP simulation, %"), min: 0.0001, max: 100}
+    {key: "ptpPreviewScale", label: qsTr("HOME PTP preview, %"), min: 0.0001, max: 100}
   ]))
   readonly property bool validDraft: root.fields.every(field => {
     const text = root.drafts[field.key]
@@ -46,14 +46,14 @@ QxPropertiesPanel {
     if (root.coordinator.error) return {text: root.coordinator.error, kind: Backend.Status.Error}
     const reason = root.coordinator.availabilityStatus
     if (reason.text) return reason
-    if (!root.external && root.savedPath?.incompatibility)
+    if (!root.hasCadEdge && root.savedPath?.incompatibility)
       return {text: root.savedPath.incompatibility, kind: Backend.Status.Error}
     if (!root.validDraft) return {text: qsTr("Enter valid values in all fields."), kind: Backend.Status.Error}
     return {text: ""}
   }
   readonly property string message: root.status.text
   function isPercentage(key) {
-    return key === "auxiliaryScale" || key === "accelerationDistanceFraction"
+    return key === "ptpPreviewScale" || key === "accelerationDistanceFraction"
   }
   function beginEditing() {
     const values = {}
@@ -84,7 +84,7 @@ QxPropertiesPanel {
       const value = Number(root.drafts[field.key])
       settings[field.key] = root.isPercentage(field.key) ? value / 100 : value
     }
-    if (!root.external) settings.flipAxis = root.draftFlipAxis
+    if (!root.hasCadEdge) settings.flipAxis = root.draftFlipAxis
     root.coordinator.settings = settings
     return true
   }
@@ -97,14 +97,14 @@ QxPropertiesPanel {
   }
   function focusEditor() {
     scroll.contentItem.contentY = 0
-    if (root.external) reverseTravelSwitch.forceActiveFocus()
+    if (root.hasCadEdge) reverseTravelSwitch.forceActiveFocus()
     else fieldsRepeater.itemAt(0).focusEditor()
   }
-  title: root.external ? qsTr("External chamfer") : qsTr("Internal chamfer")
+  title: qsTr("Chamfer")
   implicitHeight: 460
   ScrollView {
     id: scroll
-    enabled: !root.external || !root.coordinator.calculating
+    enabled: !root.hasCadEdge || !root.coordinator.calculating
     Layout.minimumHeight: 0
     Layout.fillWidth: true
     Layout.fillHeight: true
@@ -118,7 +118,7 @@ QxPropertiesPanel {
       spacing: Metrics.sp8
       Label {
         Layout.fillWidth: true
-        text: root.external ? root.coordinator.edgeName : root.inputName.length ? root.inputName : qsTr("Select one hole edge or machining path.")
+        text: root.hasCadEdge ? root.coordinator.cadEdgeLabel : root.inputName.length ? root.inputName : qsTr("Select an intersection edge or machining path.")
         textFormat: Text.PlainText
         maximumLineCount: 1
         clip: true
@@ -127,7 +127,7 @@ QxPropertiesPanel {
       }
       RowLayout {
         Layout.fillWidth: true
-        visible: root.external
+        visible: root.hasCadEdge
         Label {
           Layout.fillWidth: true
           text: qsTr("Reverse travel direction")
@@ -146,16 +146,16 @@ QxPropertiesPanel {
         Layout.fillWidth: true
         Label {
           Layout.fillWidth: true
-          text: root.external ? qsTr("Flip tool axis") : qsTr("Flip outward direction")
+          text: root.hasCadEdge ? qsTr("Flip tool axis") : qsTr("Flip outward direction")
           clip: true
           color: Colors.foreground.high
           font: Fonts.body
         }
         QxSwitch {
-          isOn: root.external ? root.coordinator.settings.flipAxis : root.draftFlipAxis
-          Accessible.name: root.external ? qsTr("Flip tool axis") : qsTr("Flip outward direction")
+          isOn: root.hasCadEdge ? root.coordinator.settings.flipAxis : root.draftFlipAxis
+          Accessible.name: root.hasCadEdge ? qsTr("Flip tool axis") : qsTr("Flip outward direction")
           onClicked: {
-            if (root.external) root.updateSetting("flipAxis", !isOn)
+            if (root.hasCadEdge) root.updateSetting("flipAxis", !isOn)
             else root.draftFlipAxis = !root.draftFlipAxis
           }
         }
@@ -190,7 +190,7 @@ QxPropertiesPanel {
       }
       Label {
         Layout.fillWidth: true
-        // Reserve both duration lines so the internal action row stays in place.
+        // Reserve both duration lines to keep the action row in place.
         Layout.preferredHeight: Metrics.h40
         text: root.savedPath ? qsTr("Dry Run: %1 s\nCentral path: %2 s")
               .arg(root.savedPath.duration.toFixed(3)).arg(root.savedPath.centralDuration.toFixed(3)) : ""
@@ -201,7 +201,7 @@ QxPropertiesPanel {
     }
   }
   QxButton.ActionRow {
-    parent: root.external ? scroll.parent : fieldsColumn
+    parent: root.hasCadEdge ? scroll.parent : fieldsColumn
     QxButton {
       text: qsTr("Generate")
       enabled: root.coordinator.canGenerate && root.validDraft

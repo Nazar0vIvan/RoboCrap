@@ -1,6 +1,6 @@
 # RSI_Chamfer nominal run: controller/PC contract
 
-The application archives confirmed External Straight, Arc and Spline jobs; hole paths are preview-only. The repository reader accepts job versions 2 and 3.
+The application archives confirmed Chamfer jobs for straight, circular-arc and planar spline CAD edges. Intersection-derived paths support Generate and Dry Run only. The repository reader accepts only operation 3.
 The KRL sequence is HOME, PTP PsIn, LIN LeadStart, lead-in / machining / lead-out
 under RSI, LIN PsOut and HOME. Only completed RSI permits return. Force correction is disabled.
 
@@ -8,16 +8,16 @@ The repository stores the SRC/DAT in `controller/krl/R1/Program/RSI/`, the Ether
 in `controller/rsi_config/` and the shared KRL helpers in `controller/krl/R1/Program/UTILS/`.
 - `RSI_Chamfer.src` and `RSI_Chamfer.dat`: the KRL program (module `RSI_Chamfer`)
   with its local `READ_JOB()` file reader.
-- After a successful RSI_RESET, Chamfer clears `$SEN_PINT[4]`, writes 3 to `$SEN_PINT[5]` and creates only `RSI_ChamferMotion.rsi`. Before RSI_ON and on return from MOVECORR it requires operation 3 in register 5 and TouchIndex 0 in register 3. The Chamfer runtime export passed static review. The operator confirms the installed program and context match the repository. Equipment acceptance remains separate (see [hardware setup](../hardware_context/HARDWARE_SETUP.md)).
+- After a successful RSI_RESET, Chamfer clears `$SEN_PINT[4]`, writes 3 to `$SEN_PINT[5]` and creates only `RSI_ChamferMotion.rsi`. Before RSI_ON and on return from MOVECORR it requires operation 3 in register 5 and TouchIndex 0 in register 3. The Chamfer runtime export passed static review. The operator's earlier confirmation covered the then-current program and context, not deployment of the operation-only reader. Equipment acceptance remains separate (see [hardware setup](../hardware_context/HARDWARE_SETUP.md)).
 - `RSI_EthernetConfig.xml`: the Ethernet configuration.
-- `REMOUNT_SHARE.src`, `READ_POS.src` and `READ_FRAME.src`:
+- `REMOUNT_SHARE.src`, `READ_POS.src`, `READ_FRAME.src`, `JOB_IO_STATUS.src` and `JOB_NOTIFY.src`:
   together with `INIT_PTP_VEL.src`, shared KRL helpers required as separate SRC files on the controller. The first routine of
   an SRC file is global without the `GLOBAL` keyword. The current program does not call
   `CLOSE_FILES.src`.
 
 PC side:
 - `src/trajectories/chamfer/chamferrsistream.cpp`: computes the corrections.
-- `src/application/scene/scenemachiningpreparation.cpp`: RSI Sampling and the archived v3 job.
+- `src/application/scene/scenejobcontroller.cpp`: RSI Sampling and the archived operation-3 job.
 - `src/devices/rsi/rsidevice.cpp`: the UDP partner.
 
 ## Frames
@@ -68,15 +68,15 @@ must also start with `RSI_RESET()`.
 
 ## Program 3 in AUT EXT
 
-CELL acknowledges binary PGNO 2 and calls `RSI_Chamfer`. The program clears normal completion at entry, checks the complete job before HOME, applies `INIT_PTP_VEL` after BAS for each HOME, and sets completion only after exact final HOME and `WAIT SEC 0`. The PC keeps Y2.0 off through the approach. Program 3 requires the matching installed External job, current measured Precise placement and AUT EXT Start conditions. Before requesting program 3, the PC rechecks the source and live `shared_data.txt` digest.
+CELL acknowledges binary PGNO 2 and calls `RSI_Chamfer`. The program clears normal completion at entry, checks the complete job before HOME, applies `INIT_PTP_VEL` after BAS for each HOME, and sets completion only after exact final HOME and `WAIT SEC 0`. The PC keeps Y2.0 off through the approach. Program 3 requires the matching installed Chamfer job, current measured Precise placement and AUT EXT Start conditions. Before requesting program 3, the PC rechecks the source and live `shared_data.txt` digest.
 
 At LeadStart, Start high with Operation 3, TouchIndex 0 and Result 0 requests spindle ON. Each masked Y2.0 write requires the matching version-1 WRITE_IO reply for the active attempt with the requested bit. While waiting for ON confirmation the PC replies with zero corrections and holds the cursor at zero. The first eligible RSI request after matched confirmation sends entry zero. The selected Lead-in parameters must allow the spindle to reach operating speed before first possible material contact. Each complete, timely UDP write advances the cursor by one entry through the archived increments and settling zeros. At the end, confirmed OFF precedes Result 1, a later Result 1 echo precedes Stop, and Start falling closes the exchange. A 3 s transition deadline and 1 s echo/exit deadline bound the waits. Missing or late cycles fail the attempt. After success may have reached the graph, failure revokes PC corrections and requires a fresh zero echo before a failure Stop. Program 3 has no Resume. From takeover, drive loss, `$STOPMESS`, loss of `$PRO_ACT` or unexplained APPL_RUN loss fails the attempt even at HOME. The first stale PLC feedback before confirmed completion also fails it. With APPL_RUN low, wait for PGNO_REQ and Finished only if all other handover checks already pass, including fresh X1.1, confirmed OFF and normal RSI exit. Recheck them at PGNO_REQ. The native `isp/RoboCrapPLC/` project clears Y2.0 and discards pending requests while disconnected. An output image records the command to the H100. Installed spindle response, braking, loss and retreat require commissioning.
 
 ## Sampling and correction tables
 
-An eligible External sample installs a typed Chamfer table in Prepared. The receive callback answers the newest valid request and echoes its IPOC; it must not write console output in the 4 ms receive/reply path.
+Sampling an eligible CAD-edge path installs a typed Chamfer table in Prepared. The receive callback answers the newest valid request and echoes its IPOC; it must not write console output in the 4 ms receive/reply path.
 
-Internal or disconnected requests are refused before retiring an idle job; an admitted replacement retires it first.
+Sampling requests for intersection-derived paths or disconnected devices are refused before retiring an idle job; an admitted replacement retires it first.
 While empty, Start = 1 sends Stop 1 and Result 0.
 Before clearing/installing, the device discards requests already buffered in its socket without
 replying or advancing either stream; outgoing accepted-peer rows remain in the outgoing capture.
@@ -106,7 +106,7 @@ It is an orientation diagnostic; it neither counts full revolutions nor specifie
 
 ## Run records
 
-A successful sample writes `plan.csv`, the exact v3 `shared_data.txt` and finally `session.json` in a
+A successful sample writes `plan.csv`, the exact `shared_data.txt` and finally `session.json` in a
 collision-safe `yyyy-MM-dd_HH-mm-ss_chamfer` folder under `ROBOCRAP_RECORDS_DIR` (default `records/`).
 The manifest records the job ID, the job byte digest, outcome `sampled` and zero recording duration.
 The worker retains the selected motion and its source snapshot. Before publication the application rechecks the original path,
@@ -115,8 +115,9 @@ robot/tool revision, the bound CAD file and accepted placement. The first pendin
 `plan.csv` starts with the time-zero TCP and joints. Each motion row gives the analytical target,
 joints checked against the pose reconstructed from rounded corrections, and the increment.
 The final 50 settling cycles are counted in `session.json`. For AUT EXT, acquisition belongs to
-the job ID and execution UUID, with both RSI and PLC drains required. Once capture and release
-are complete, a pending archive write does not gate another eligible Sampling or Start. The
+the job ID and execution UUID, with both RSI and PLC drains required. During recovery,
+`RobotProgramRun::releaseMachiningJob` rechecks the release conditions and relinquishes ownership
+without sending a motion command. After capture and release, a pending archive write does not block another eligible Sampling or Start. The
 original attempt's folder or error goes to the Status Bar; there is no Machining Retry.
 Historical executed sessions additionally contain
 `rsi.csv`, `rsi_timing.csv` and available PLC rows. Their recording interval spans the first and last stored
@@ -132,17 +133,17 @@ not a contact trigger for the Chamfer stream.
 
 ## shared_data.txt
 
-External Sampling atomically writes the v3 file to `C:/RoboCrapJobs/shared_data.txt` before queuing the checked stream at index zero. The archive is committed after matching confirmation and digest verification. The KRL reader uses its own share. Before file access, `REMOUNT_SHARE()`
+Chamfer Sampling atomically writes the job to `C:/RoboCrapJobs/shared_data.txt` before queuing the checked stream at index zero. The archive is committed after matching confirmation and digest verification. The KRL reader uses its own share. Require exclusive access by the job reader. Before file access, `REMOUNT_SHARE()`
 closes all KRL files from both the robot and submit interpreters (`krl_fclose_all`, `-99`),
 removes `/RoboCrapJobs` and reconnects it to `//192.168.2.100/RoboCrapJobs` (KR C4 Windows
 interface 192.168.2.200) using the
 configured share credentials. Unmount error `-2` permits a fresh mount attempt; other
 cleanup errors abort. The helper returns TRUE only when the final mount reports
 `#DATA_OK`; only then does `READ_JOB()` open `/RoboCrapJobs/shared_data.txt`.
-The application writes version 3 for all supported External edge types using eight CRLF rows, `;` separators, six-decimal
+The application writes one unversioned job for all supported CAD edge types using eight CRLF rows, `;` separators, six-decimal
 floats and decimal integer S/T. XYZ is mm; ABC is principal Z-Y-X in degrees.
 
-1. `3`: format version.
+1. `3`: Chamfer operation only.
 2. PsIn: saved entry staging FK pose XYZABC and its own S/T.
 3. LeadStart: initial RSI XYZABC, then its own S/T.
 4. LeadEnd: composed final TCP XYZABC, then its own S/T.
@@ -161,23 +162,19 @@ sets bits 0-5 for negative A1-A6. The writer checks all four exported
 TCP poses against their saved boundary TCPs with 0.0001 mm / 0.000001 rotation-entry
 tolerances before writing the archive. A rejected target returns its diagnostic.
 
-`READ_JOB()` (local to the SRC) accepts versions 2 and 3 and accumulates one success flag:
-READ_POS and READ_FRAME preserve a previous failure. READ_POS requests six REAL and two INT
-components into a POS initialized with S/T = -1. It checks `#DATA_OK`, S in 0–7 and T in 0–63,
-not the conversion count; these checks do not guarantee rejection of every truncated row.
-READ_FRAME requests the six ToolFrame components and checks `#DATA_OK`. In v3 READ_POS reads
-all four target poses, including PsOut.
-In v2 PsOut copies PsIn XYZ, takes ABC from LeadEnd and reads its own S/T pair from row 5.
-Both CP reads require `#DATA_OK`: velocity must be positive and no greater than `$VEL_MA.CP`, acceleration positive and no greater than `$ACC_MA.CP`.
-All four motion targets are POS in DAT. The file is closed before READ_JOB returns,
-including after a wrong version; a failed `krl_fclose` also fails the job, and the next
-run's REMOUNT_SHARE closes any file left open. A detected read or range error returns before the initial HOME and
-before `RSI_CREATE`. The accepted `$VEL.CP`/`$ACC.CP` are assigned before PTP PsIn. A matching app export, SRC/DAT and UTILS
-helpers are required together. S/T selects the configuration for PTP; LIN ignores these
-fields. No live configuration comparison before RSI_ON is required.
+The local `READ_JOB()` requires exactly `3\r\n` before the payload. Apply the
+[shared reader checks](RSI_Probe_Calibration_CONTRACT.md#shared-reader-checks).
+Four successive `READ_POS` calls read rows 2–5. Only row 5 supplies PsOut: all six coordinates
+and S/T are required. `READ_FRAME` reads ToolFrame. Both CP rates must be positive and within
+`$VEL_MA.CP` and `$ACC_MA.CP` respectively. Require CR/LF only through EOF and successful close.
+On failure return before initial HOME and `RSI_CREATE`. All four targets remain POS in DAT.
+The accepted rates are assigned before PTP PsIn. S/T selects the configuration for PTP;
+LIN ignores these fields. No live configuration comparison before RSI_ON is required.
+Use the [reader-only checks and paired deployment](../WORKFLOW_VALIDATION.md#shared-job-readers-and-deployment)
+before fresh Sampling.
 
 Live-owner cleanup retires an obsolete shared job file at startup, live replacement, invalidation or shutdown,
-subject to attempt ownership and recovery. Refused requests preserve a valid idle job. There is no archive-only success. Missing table confirmation or loss of idle device feedback revokes an idle External job and requires fresh Sampling.
+subject to attempt ownership and recovery. Refused requests preserve a valid idle job. There is no archive-only success. Missing table confirmation or loss of idle device feedback revokes an idle Chamfer job and requires fresh Sampling.
 
 ## Not yet verified on the controller
 

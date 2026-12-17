@@ -25,7 +25,7 @@ namespace {
 
 constexpr double kSampleHz = 7000.0;
 constexpr double kDt = 1.0 / kSampleHz;
-constexpr double kCount = 1'000'000.0;
+constexpr double countsPerUnit = 1'000'000.0;
 constexpr double kAxisTol = 0.05;
 
 constexpr int kReqLen = 8;
@@ -43,7 +43,7 @@ constexpr quint32 kContinuousSamples = 0; // RDT sample count 0: continuous outp
 // current when it differs from the last published value by at least the tolerance.
 std::optional<qint32> changedAxis(qint32 last, qint32 current)
 {
-	const qint64 tol = static_cast<qint64>(kAxisTol * kCount);
+	const qint64 tol = static_cast<qint64>(kAxisTol * countsPerUnit);
 	if (std::llabs(qint64(current) - qint64(last)) < tol) return std::nullopt;
 	return current;
 }
@@ -328,12 +328,12 @@ void FtsDevice::publishState(const RDTResponse& sample)
 		m_hasPub = true;
 
 		emit stateReady({
-			{"fx", sample.Fx / kCount},
-			{"fy", sample.Fy / kCount},
-			{"fz", sample.Fz / kCount},
-			{"tx", sample.Tx / kCount},
-			{"ty", sample.Ty / kCount},
-			{"tz", sample.Tz / kCount}
+			{"fx", sample.Fx / countsPerUnit},
+			{"fy", sample.Fy / countsPerUnit},
+			{"fz", sample.Fz / countsPerUnit},
+			{"tx", sample.Tx / countsPerUnit},
+			{"ty", sample.Ty / countsPerUnit},
+			{"tz", sample.Tz / countsPerUnit}
 		});
 
 		return;
@@ -341,12 +341,12 @@ void FtsDevice::publishState(const RDTResponse& sample)
 
 	QVariantHash vals;
 
-	if (const auto fx = changedAxis(m_lastPub.Fx, sample.Fx)) { m_lastPub.Fx = *fx; vals.insert("fx", *fx / kCount); }
-	if (const auto fy = changedAxis(m_lastPub.Fy, sample.Fy)) { m_lastPub.Fy = *fy; vals.insert("fy", *fy / kCount); }
-	if (const auto fz = changedAxis(m_lastPub.Fz, sample.Fz)) { m_lastPub.Fz = *fz; vals.insert("fz", *fz / kCount); }
-	if (const auto tx = changedAxis(m_lastPub.Tx, sample.Tx)) { m_lastPub.Tx = *tx; vals.insert("tx", *tx / kCount); }
-	if (const auto ty = changedAxis(m_lastPub.Ty, sample.Ty)) { m_lastPub.Ty = *ty; vals.insert("ty", *ty / kCount); }
-	if (const auto tz = changedAxis(m_lastPub.Tz, sample.Tz)) { m_lastPub.Tz = *tz; vals.insert("tz", *tz / kCount); }
+	if (const auto fx = changedAxis(m_lastPub.Fx, sample.Fx)) { m_lastPub.Fx = *fx; vals.insert("fx", *fx / countsPerUnit); }
+	if (const auto fy = changedAxis(m_lastPub.Fy, sample.Fy)) { m_lastPub.Fy = *fy; vals.insert("fy", *fy / countsPerUnit); }
+	if (const auto fz = changedAxis(m_lastPub.Fz, sample.Fz)) { m_lastPub.Fz = *fz; vals.insert("fz", *fz / countsPerUnit); }
+	if (const auto tx = changedAxis(m_lastPub.Tx, sample.Tx)) { m_lastPub.Tx = *tx; vals.insert("tx", *tx / countsPerUnit); }
+	if (const auto ty = changedAxis(m_lastPub.Ty, sample.Ty)) { m_lastPub.Ty = *ty; vals.insert("ty", *ty / countsPerUnit); }
+	if (const auto tz = changedAxis(m_lastPub.Tz, sample.Tz)) { m_lastPub.Tz = *tz; vals.insert("tz", *tz / countsPerUnit); }
 
 	if (!vals.isEmpty()) emit stateReady(vals);
 }
@@ -476,7 +476,7 @@ FtsDevice::LogSaveResult FtsDevice::writeLogFile(QVector<RDTResponse> samples, Q
 		{"capacity", kLogCap},
 		{"count", samples.size()},
 		{"emit_interval_ms", kBatchMs},
-		{"counts_per_unit", kCount},
+		{"counts_per_unit", countsPerUnit},
 		{"note", QStringLiteral("Low-frequency FTS samples.")}
 	};
 

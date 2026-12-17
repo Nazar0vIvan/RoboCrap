@@ -20,8 +20,8 @@ class SceneEndEffectors : public QObject
   Q_PROPERTY(double stylusLength READ stylusLength CONSTANT FINAL)
   Q_PROPERTY(QList<double> measuringTcp READ measuringTcp NOTIFY measuringTcpChanged FINAL)
   Q_PROPERTY(QList<double> spindleTcp READ spindleTcp NOTIFY spindleTcpChanged FINAL)
-  Q_PROPERTY(QList<double> spindleTcpInCollet READ spindleTcpInCollet NOTIFY spindleTcpChanged FINAL)
-  Q_PROPERTY(QList<double> spindleColletPose READ spindleColletPose NOTIFY spindleColletChanged FINAL)
+  Q_PROPERTY(QList<double> tcpInEr READ tcpInEr NOTIFY spindleTcpChanged FINAL)
+  Q_PROPERTY(QList<double> erInFlange READ erInFlange NOTIFY spindleColletChanged FINAL)
   Q_PROPERTY(Tool activeTool READ activeTool NOTIFY activeToolChanged FINAL)
 
 public:
@@ -41,10 +41,10 @@ public:
   const QList<double>& spindleTcp() const { return m_spindleTcp; }
   const std::optional<M4d>& spindleTcpFrame() const { return m_spindleTcpFrame; }
   // ER-relative XYZABC in the same mm/degrees convention as spindleTcp.
-  QList<double> spindleTcpInCollet() const { return m_spindleTcpInCollet; }
+  QList<double> tcpInEr() const { return m_tcpInEr; }
   std::optional<M4d> spindleTcpInErFrame() const;
   // Flange-relative ER XYZABC and frame.
-  QList<double> spindleColletPose() const { return m_spindleColletPose; }
+  QList<double> erInFlange() const { return m_erInFlange; }
   const std::optional<M4d>& spindleColletFrame() const { return m_spindleColletFrame; }
   Tool activeTool() const { return m_activeTool; }
 
@@ -68,8 +68,8 @@ private:
   QList<double> m_spindleTcp;
   std::optional<M4d> m_spindleTcpFrame;
   std::optional<M4d> m_spindleColletFrame;
-  QList<double> m_spindleColletPose;
-  QList<double> m_spindleTcpInCollet;
+  QList<double> m_erInFlange;
+  QList<double> m_tcpInEr;
   // Accepted XYZ, followed by ABC only when the installation records an orientation.
   QList<double> m_measuringTcp;
   std::optional<M4d> m_measuringTcpFrame;

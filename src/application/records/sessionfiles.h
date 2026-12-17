@@ -14,7 +14,7 @@
 #include <QUuid>
 #include <QVector>
 
-// Session record folders (docs/code context/RECORDS_FORMAT.md): the values one folder needs and
+// Session record folders (docs/code_context/RECORDS_FORMAT.md): the values one folder needs and
 // the worker operation that writes it.
 
 struct RecordFile
@@ -27,7 +27,7 @@ struct RecordFile
 struct SessionJob
 {
   SessionKind kind = SessionKind::Calibration;
-  QString jobId; // The table's diagnosticId.
+  QString jobId;
   QVector<RecordFile> files; // plan.csv and the KRL job file, when the job has them.
   QJsonObject inputs; // session.json "inputs".
   QVector<SampledProbeSearch> scanSearches; // In-memory association for the scan with this jobId.
@@ -42,7 +42,7 @@ struct SessionRecord
   QVector<RsiCapture> captures;
   QVector<PlcIoRecord> plcRows; // The first row is the state at the start.
   QVector<RecordFile> files;
-  ProbeAttempt attempt; // Null executionId for a sampled plan.
+  ControllerJobIdentity attempt; // Null executionId for a sampled plan.
 };
 
 inline const QByteArray TouchColumns = "touch;a1_deg;a2_deg;a3_deg;a4_deg;a5_deg;a6_deg;ipoc;detection_phase;progress_mm";
@@ -58,7 +58,7 @@ struct RecordWriteResult
 {
   QString folder;
   QString error;
-  ProbeAttempt attempt;
+  ControllerJobIdentity attempt;
 };
 
 RecordWriteResult writeSessionContents(SessionRecord record);

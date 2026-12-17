@@ -15,7 +15,7 @@ QxPanel {
   required property Backend.SceneModel sceneModel
   required property list<real> selectedObjectIds
   required property bool calibration
-  required property bool preciseScanning
+  required property bool showScanPaths
 
   signal selectionRequested(double objectId, bool additive)
   signal visibilityRequested(Backend.SceneObject object, bool visible)
@@ -35,7 +35,7 @@ QxPanel {
 
   function objectsForGroup(kind: string): var {
     return root.sceneModel.objects.filter(object => {
-      if (root.sceneModel.calibrationObject(object) !== root.calibration) return false
+      if (root.sceneModel.belongsToCalibrationWorkspace(object) !== root.calibration) return false
       switch (kind) {
       case "rough": return object.kind !== Backend.SceneObject.Edge && object.classification === Backend.SceneObject.Rough
       case "precise": return object.kind !== Backend.SceneObject.Edge && object.classification === Backend.SceneObject.Precise
@@ -122,7 +122,7 @@ QxPanel {
                                               : Colors.minColor
 
           width: scroll.availableWidth
-          visible: group.kind === "scanPaths" ? root.preciseScanning
+          visible: group.kind === "scanPaths" ? root.showScanPaths
                    : (group.kind === "calibration") === root.calibration
 
           ItemDelegate {

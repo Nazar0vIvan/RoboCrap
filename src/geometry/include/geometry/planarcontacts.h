@@ -9,18 +9,18 @@
 
 namespace RoboCrap3D {
 
-struct RefineContact {
+struct PlanarContact {
   QPoint index; // Original 1-based (U,V).
   V3d position = V3d::Zero(); // Material point in workpiece coordinates, mm.
 };
 
-struct RefinePlaneContacts {
+struct PlanarFaceContacts {
   QString role;
   int faceIndex = 0;
   V3d normal = V3d::Zero(); // Unit approach-side normal in workpiece coordinates.
-  QList<RefineContact> points;
+  QList<PlanarContact> points;
 };
 
-using RefineContacts = std::variant<std::array<RefinePlaneContacts, 3>, QString>;
+using PlanarContactsResult = std::variant<std::array<PlanarFaceContacts, 3>, QString>;
 
 } // namespace RoboCrap3D

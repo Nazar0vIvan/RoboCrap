@@ -1,4 +1,4 @@
-#include "geometry/endgaugefit.h"
+#include "geometry/threeplanefit.h"
 #include "geometry/plane.h"
 #include "geometry/utils.h"
 
@@ -8,13 +8,13 @@
 #include <cmath>
 #include <limits>
 
-const QStringList EndGaugeObservations::FaceNames{
+const QStringList PlanarObservations::EndGaugeFaceNames{
     QStringLiteral("wide"), QStringLiteral("end"), QStringLiteral("top")};
 
-const QStringList& EndGaugeObservations::scanFaceNames(bool external)
+const QStringList& PlanarObservations::scanFaceNames(bool external)
 {
   static const QStringList roles{QStringLiteral("XPlane"), QStringLiteral("YPlane"), QStringLiteral("ZPlane")};
-  return external ? roles : FaceNames;
+  return external ? roles : EndGaugeFaceNames;
 }
 
 namespace {
@@ -107,7 +107,7 @@ ThreePlaneFit ThreePlaneObservations::fit(const NativeXyzDatums& cad) const
   return result;
 }
 
-ThreePlaneFit EndGaugeObservations::fitGauge(const NativeXyzDatums& cad) const
+ThreePlaneFit PlanarObservations::fitGauge(const NativeXyzDatums& cad) const
 {
   auto result = fit(cad);
   if (!result.workpieceInBase) return result;
@@ -127,7 +127,7 @@ ThreePlaneFit EndGaugeObservations::fitGauge(const NativeXyzDatums& cad) const
       const V3d contact = inward * (relative - normal * normal.dot(relative));
       if (!contact.allFinite()) {
         result.workpieceInBase.reset();
-        result.diagnostic = QStringLiteral("%1 contact projection is not finite.").arg(FaceNames[face]);
+        result.diagnostic = QStringLiteral("%1 contact projection is not finite.").arg(EndGaugeFaceNames[face]);
         return result;
       }
       minimum = minimum.cwiseMin(contact);
@@ -139,7 +139,7 @@ ThreePlaneFit EndGaugeObservations::fitGauge(const NativeXyzDatums& cad) const
                                       -minimum[v], maximum[v] - dimensions[v]});
     if (overEdge > roundingMm) {
       result.workpieceInBase.reset();
-      result.diagnostic = QStringLiteral("%1 contact outside edge by %2 mm.").arg(FaceNames[face]).arg(overEdge);
+      result.diagnostic = QStringLiteral("%1 contact outside edge by %2 mm.").arg(EndGaugeFaceNames[face]).arg(overEdge);
       break;
     }
   }

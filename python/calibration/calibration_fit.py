@@ -4,7 +4,7 @@ Usage:
     python -I python/calibration/calibration_fit.py <record folder>
 
 The record folder is a calibration session records/<yyyy-MM-dd_HH-mm-ss>_calibration[_failed]
-(format: docs/code context/RECORDS_FORMAT.md). It must hold plan.csv and touches.csv; the
+(format: docs/code_context/RECORDS_FORMAT.md). It must hold plan.csv and touches.csv; the
 script also compares its result with the folder's session.json "result" and residual_sets.csv
 and exits with status 1 when a value differs by more than COMPARE_TOLERANCE.
 

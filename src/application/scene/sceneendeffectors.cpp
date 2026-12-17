@@ -1,7 +1,7 @@
 #include "sceneendeffectors.h"
 #include "scenemodel.h"
 #include "geometry/utils.h"
-#include "probesettingsio.h"
+#include "jsondocumentio.h"
 
 #include <cmath>
 
@@ -53,7 +53,7 @@ SceneEndEffectors::SceneEndEffectors(SceneModel& scene) : m_scene(scene) {}
 
 QString SceneEndEffectors::restoreTools()
 {
-  using namespace ProbeSettingsIo;
+  using namespace JsonDocumentIo;
   const auto spindle = m_scene.section("spindle");
   const auto error = updateSpindlePoses(readPose(spindle.value("erInFlange")), readPose(spindle.value("tcpInEr")), false);
   if (!error.isEmpty()) return error;
@@ -117,7 +117,7 @@ QString SceneEndEffectors::applyMeasuringTcp(const QList<double>& pose)
 
 std::optional<M4d> SceneEndEffectors::spindleTcpInErFrame() const
 {
-  return poseTransform(m_spindleTcpInCollet);
+  return poseTransform(m_tcpInEr);
 }
 
 QString SceneEndEffectors::applySpindlePoses(const QList<double>& colletPose, const QList<double>& tcpInCollet)
@@ -135,8 +135,8 @@ QString SceneEndEffectors::updateSpindlePoses(const QList<double>& colletPose, c
   if (!colletToTcp) return tr("tcpInEr requires six finite XYZABC numbers.");
 
   const bool colletChanged = !m_spindleColletFrame
-      || (colletPose != m_spindleColletPose && (!save || !matchesTransform(m_spindleColletFrame, *flangeToCollet)));
-  if (!colletChanged && tcpInCollet == m_spindleTcpInCollet) return {};
+      || (colletPose != m_erInFlange && (!save || !matchesTransform(m_spindleColletFrame, *flangeToCollet)));
+  if (!colletChanged && tcpInCollet == m_tcpInEr) return {};
 
   // Keep the exact committed ER matrix when only TCP changes.
   const M4d flangeToTcp = (colletChanged ? *flangeToCollet : *m_spindleColletFrame) * *colletToTcp;
@@ -149,7 +149,7 @@ QString SceneEndEffectors::updateSpindlePoses(const QList<double>& colletPose, c
   if (!acceptedTcpFrame) return tr("Cannot reconstruct the flange-relative spindle TCP.");
 
   if (save) {
-    const QJsonObject document{{"erInFlange", poseArray(colletChanged ? colletPose : m_spindleColletPose)},
+    const QJsonObject document{{"erInFlange", poseArray(colletChanged ? colletPose : m_erInFlange)},
                                {"tcpInEr", poseArray(tcpInCollet)}};
     if (const auto error = m_scene.commitSections({{"spindle", document}}); !error.isEmpty())
       return error;
@@ -158,9 +158,9 @@ QString SceneEndEffectors::updateSpindlePoses(const QList<double>& colletPose, c
   // ER changes redefine the TCP conversion; commit both before either notification.
   if (colletChanged) {
     m_spindleColletFrame = flangeToCollet;
-    m_spindleColletPose = colletPose;
+    m_erInFlange = colletPose;
   }
-  m_spindleTcpInCollet = tcpInCollet;
+  m_tcpInEr = tcpInCollet;
   if (tcpChanged) {
     m_spindleTcp = flangePose;
     m_spindleTcpFrame = acceptedTcpFrame;

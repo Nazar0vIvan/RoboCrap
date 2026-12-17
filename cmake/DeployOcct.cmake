@@ -102,9 +102,9 @@ endif()
 
 file(MAKE_DIRECTORY "${ROBOCRAP_DEPLOY_DEST}")
 # Seed each build or installation once; subsequent deployments keep local endpoints.
-if(NOT EXISTS "${ROBOCRAP_DEPLOY_DEST}/db.json")
-  configure_file("${CMAKE_CURRENT_LIST_DIR}/../resources/qrc/config/db.json"
-                 "${ROBOCRAP_DEPLOY_DEST}/db.json" COPYONLY)
+if(NOT EXISTS "${ROBOCRAP_DEPLOY_DEST}/devices.json")
+  configure_file("${CMAKE_CURRENT_LIST_DIR}/../resources/deploy/config/devices.json"
+                 "${ROBOCRAP_DEPLOY_DEST}/devices.json" COPYONLY)
 endif()
 file(COPY ${runtime_roots} ${resolved} DESTINATION "${ROBOCRAP_DEPLOY_DEST}")
 file(MAKE_DIRECTORY "${ROBOCRAP_DEPLOY_DEST}/resources/cad/kr10")

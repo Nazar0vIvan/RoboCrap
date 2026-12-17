@@ -8,7 +8,7 @@
 #include <optional>
 #include <utility>
 
-struct ChamferTimingParameters
+struct MotionTimingParameters
 {
   double machiningFeed = 5.0;
   // Prescribed Cartesian timing for generated paths.
@@ -23,17 +23,17 @@ struct ChamferTimingParameters
   // HOME PTP animation timing only. The controller has no fixed axis
   // acceleration ($ADAP_ACC=#STEP2 dynamic model), so none is enforced.
   V6d jointAcceleration = V6d::Constant(60.0); // deg/s^2
-  double auxiliaryScale = 1.0; // (0, 1], scales joint limits for HOME movements.
+  double ptpPreviewScale = 1.0; // (0, 1], scales joint limits for HOME movements.
 };
 
-struct ChamferRobotSetup
+struct MotionRobotSetup
 {
   RoboCrap3D::Kr10KinematicModel model;
   M4d flangeToTcp = M4d::Identity();
-  ChamferTimingParameters timing;
+  MotionTimingParameters timing;
 };
 
-struct ChamferJointPoint
+struct TimedJointPoint
 {
   V6d joints = V6d::Zero(); // Degrees, continuous winding, never modulo 360.
   M4d tcp = M4d::Identity(); // BASE-relative, evaluated through FK.
@@ -65,7 +65,7 @@ struct MotionPhaseRange
 
 struct TimedMotionData
 {
-  QVector<ChamferJointPoint> points;
+  QVector<TimedJointPoint> points;
   QVector<MotionSegment> segments;
   QVector<MotionPhaseRange> phases;
   QVector<std::array<V6d, 4>> splines;
@@ -75,10 +75,10 @@ struct TimedMotionData
 class TimedMotion
 {
 public:
-  TimedMotion(const ChamferRobotSetup& robot, TimedMotionData data)
+  TimedMotion(const MotionRobotSetup& robot, TimedMotionData data)
     : m_robot(robot), m_data(std::move(data)) {}
-  const ChamferRobotSetup& robot() const { return m_robot; }
-  const QVector<ChamferJointPoint>& points() const { return m_data.points; }
+  const MotionRobotSetup& robot() const { return m_robot; }
+  const QVector<TimedJointPoint>& points() const { return m_data.points; }
   const QVector<MotionSegment>& segments() const { return m_data.segments; }
   const QVector<MotionPhaseRange>& phases() const { return m_data.phases; }
   double duration() const { return m_data.points.isEmpty() ? 0.0 : m_data.points.back().time; }
@@ -87,6 +87,6 @@ public:
   std::optional<std::pair<V6d, qsizetype>> evaluateJoints(double seconds) const;
 
 private:
-  ChamferRobotSetup m_robot;
+  MotionRobotSetup m_robot;
   TimedMotionData m_data;
 };

@@ -46,7 +46,7 @@ constexpr double kDefaultAxisLength = 10.0;
 
 enum class OccSelectionMode {
   PartOnly,
-  Workpiece,
+  CadOwner,
   None,
 };
 

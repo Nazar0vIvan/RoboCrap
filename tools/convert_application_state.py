@@ -1,4 +1,4 @@
-"""Prepare a new, minimal application_state.json from one stopped installation's original copy."""
+"""Prepare unversioned application_state.json from original version-1 state."""
 
 import argparse
 import csv

@@ -329,7 +329,7 @@ std::variant<NativeChamferEdge, QString> CadLoadResult::nativeEdge(int index) co
   const bool spline = curve.GetType() == GeomAbs_BSplineCurve || curve.GetType() == GeomAbs_BezierCurve;
   const bool curved = arc || spline;
   if (!curved && curve.GetType() != GeomAbs_Line)
-    return QStringLiteral("External chamfer requires an open line, circular arc or planar spline.");
+    return QStringLiteral("The edge must be an open line, circular arc or planar spline.");
   const auto first = curve.FirstParameter(), last = curve.LastParameter();
   if (!std::isfinite(first) || !std::isfinite(last) || Precision::IsInfinite(first)
       || Precision::IsInfinite(last) || last <= first || (arc && last - first >= 2.0 * GeomConst::Pi) || edge.NbChildren() != 2)
@@ -360,7 +360,7 @@ std::variant<NativeChamferEdge, QString> CadLoadResult::nativeEdge(int index) co
   if (!positiveFinite(result.lengthMm)) return QStringLiteral("The native trim has no finite length.");
 
   const auto& neighbors = edgeFaces.FindFromIndex(index);
-  if (neighbors.Size() != 2) return QStringLiteral("An external edge needs two distinct incident faces.");
+  if (neighbors.Size() != 2) return QStringLiteral("The edge must have two distinct incident faces.");
   const auto middle = curve.EvalD1(first + 0.5 * (last - first));
   const V3d center = nativeVector(middle.Point.XYZ());
   const auto station = BRepBuilderAPI_MakeVertex(toOccPoint(center)).Vertex();
@@ -376,7 +376,7 @@ std::variant<NativeChamferEdge, QString> CadLoadResult::nativeEdge(int index) co
   int sideIndex = 0;
   for (const auto& neighbor : neighbors) {
     const auto face = TopoDS::Face(neighbor);
-    if (BRep_Tool::IsClosed(edge, face)) return QStringLiteral("A seam cannot define an external edge.");
+    if (BRep_Tool::IsClosed(edge, face)) return QStringLiteral("Seam edges are not supported.");
     if (!boundaryOrientation(face.Orientation())) return QStringLiteral("The face has ambiguous material orientation.");
     tolerance = std::max(tolerance, BRep_Tool::Tolerance(face));
     auto& side = result.sides[sideIndex++];
@@ -444,7 +444,7 @@ std::variant<NativeChamferEdge, QString> CadLoadResult::nativeEdge(int index) co
   auto& [firstSide, secondSide] = result.sides;
   if (std::abs(firstSide.normal.dot(secondSide.normal)) > GeomConst::Eps
       || std::abs(firstSide.inward.dot(secondSide.inward)) > GeomConst::Eps)
-    return QStringLiteral("External chamfer requires perpendicular incident faces.");
+    return QStringLiteral("Incident faces must be perpendicular.");
   const V3d bisector = -result.outward();
   const double incidence = -std::max(firstSide.normal.dot(bisector), secondSide.normal.dot(bisector));
   if (incidence <= 0.0) return QStringLiteral("The smaller sector is outside the material at this concave edge.");
@@ -487,26 +487,26 @@ std::variant<NativeChamferEdge, QString> CadLoadResult::nativeEdge(int index) co
   result.toleranceMm = tolerance;
   return result;
 } catch (const Standard_Failure& failure) {
-  return QStringLiteral("Cannot inspect the external chamfer section: %1").arg(QString::fromUtf8(failure.what()));
+  return QStringLiteral("Cannot inspect the chamfer section: %1").arg(QString::fromUtf8(failure.what()));
 }
 
 QString OccController::chamferBindingError(const DrawingEdge& binding) const
 {
-  const auto* model = m_document.workpieceModel(binding.target);
-  const auto faces = m_document.workpieceFaces(binding.target);
+  const auto* model = m_document.cadOwnerModel(binding.target);
+  const auto faces = m_document.cadOwnerFaceSelection(binding.target);
   if (!model || !faces.source) return tr("The mounted workpiece CAD is unavailable.");
-  if (model->workpieceId != binding.workpieceId || model->path != binding.path
+  if (model->cadOwnerId != binding.workpieceId || model->path != binding.path
       || faces.source->fileSha256 != binding.fileSha256)
     return tr("The source workpiece or CAD file changed. Select its edge again.");
   if (model->modelInBase != binding.modelInBase)
     return tr("The workpiece placement changed. Reopen Generate Path.");
-  return workpieceRevisionError(binding.target, binding.revision, tr("The workpiece topology changed. Select its edge again."));
+  return cadSourceError(binding.target, binding.modelSha256, tr("The workpiece topology changed. Select its edge again."));
 }
 
 std::variant<ChamferEdgeSource, QString> OccController::chamferEdge(const DrawingEdge& binding) const
 {
   if (const auto error = chamferBindingError(binding); !error.isEmpty()) return error;
-  const auto faces = m_document.workpieceFaces(binding.target);
+  const auto faces = m_document.cadOwnerFaceSelection(binding.target);
   auto result = faces.source->nativeEdge(binding.index);
   if (const auto* error = std::get_if<QString>(&result)) return *error;
   return ChamferEdgeSource{faces.source, std::get<NativeChamferEdge>(std::move(result))};
@@ -570,8 +570,8 @@ QString ChamferEdgeSource::stagingError(const DrawingCylinder& band, const V3d& 
 
 EdgePick OccViewport::pickedEdge(quint32 target) const
 {
-  const auto* model = m_document.workpieceModel(target);
-  const auto faces = m_document.workpieceFaces(target);
+  const auto* model = m_document.cadOwnerModel(target);
+  const auto faces = m_document.cadOwnerFaceSelection(target);
   if (!model || !faces.source || faces.source->shapes.size() != 1)
     return QStringLiteral("Pick an applied workpiece solid.");
   try {
@@ -584,13 +584,13 @@ EdgePick OccViewport::pickedEdge(quint32 target) const
     if (owner->Shape().ShapeType() != TopAbs_EDGE) return QStringLiteral("Pick the interior of a workpiece edge.");
     const int index = faces.source->edgeFaces.FindIndex(owner->Shape());
     if (!index) return QStringLiteral("The edge does not belong to the indexed source solid.");
-    if (const auto error = faces.revisionError(); !error.isEmpty()) return error;
+    if (const auto error = faces.sourceFileDigestError(); !error.isEmpty()) return error;
     const auto edge = TopoDS::Edge(owner->Shape());
     DrawingEdge result;
     result.target = target;
-    result.workpieceId = model->workpieceId;
+    result.workpieceId = model->cadOwnerId;
     result.path = model->path;
-    result.revision = QString::fromLatin1(faces.source->modelSha256.toHex());
+    result.modelSha256 = QString::fromLatin1(faces.source->modelSha256.toHex());
     result.fileSha256 = faces.source->fileSha256;
     result.modelInBase = model->modelInBase;
     result.index = index;

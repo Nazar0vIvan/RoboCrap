@@ -1,8 +1,8 @@
 #pragma once
 
 #include "sceneobject.h"
-#include "geometry/endgaugefit.h"
-#include "viewport/refinecontacts.h"
+#include "geometry/threeplanefit.h"
+#include "geometry/planarcontacts.h"
 #include <QHash>
 #include <QList>
 #include <QJsonArray>
@@ -27,7 +27,7 @@ public:
   QString installTable();
   NativeXyzDatums nativeXyzDatums(const QString& path);
   quint64 requestStep(const QString& path);
-  SceneObject* addUnavailableWorkpiece(SceneWorkpiece mount);
+  SceneObject* addUnavailableWorkpiece(SceneCadOwner mount);
   QString stagePlacement(quint32 target, SceneObject::Shape shape, bool preview);
   QString restorePlacementDrawing(const QString& key, bool keepDraft = false);
   SceneObject* acceptStagedPlacement(const QString& key);
@@ -45,18 +45,17 @@ public:
   std::optional<std::array<const SceneObject*, 2>> intersectionPair(const QList<quint32>& ids) const;
   Q_INVOKABLE bool canIntersect(const QList<quint32>& selectedIds) const;
   Q_INVOKABLE QList<quint32> intersect(const QList<quint32>& selectedIds);
-  Q_INVOKABLE bool calibrationObject(SceneObject* object) const;
+  Q_INVOKABLE bool belongsToCalibrationWorkspace(SceneObject* object) const;
   Q_INVOKABLE QJsonObject planarDefinition(quint32 target) const;
-  QString refineScanError(quint32 target, const ProbeTouchPlan& plan) const;
-  QString workpieceRevisionError(quint32 target, const QString& expected) const;
+  QString planarMountError(quint32 target, const ProbeTouchPlan& plan) const;
+  QString cadBindingError(quint32 target, const QString& expected) const;
   void removePlacementPaths(quint32 target);
-  QList<quint32> refinePathIds(quint32 target = 0) const;
-  std::pair<quint32, QString> publishRefineScan(const RefineScanSource& source, ProbeTouchMotion motion, bool fromSaved);
+  QList<quint32> scanPathIds(quint32 target = 0) const;
+  std::pair<quint32, QString> publishScanPath(const ScanPathSource& source, ProbeTouchMotion motion, bool fromSaved);
   SceneObject* addMachiningPath(SceneMachiningData data, const QString& name);
 	SceneObject* addBoundedPlane(const QUrl& sourceUrl, const QString& name, BoundedPlane plane);
 	SceneObject* addBoundedCylinder(const QUrl& sourceUrl, const QString& name, BoundedCylinder cylinder);
-  // A calibration sphere or calibration path; the shape decides the kind.
-  SceneObject* addCalibrationObject(SceneObject::Shape shape, const QString& name);
+  SceneObject* addCombinedCalibrationPath(SceneTouchPath path, const QString& name);
   Q_INVOKABLE bool renameObject(SceneObject* object, const QString& name);
   Q_INVOKABLE bool setObjectVisible(SceneObject* object, bool visible);
   Q_INVOKABLE bool setObjectDiagnosticOverlays(SceneObject* object, bool showPoints, bool showNormals);

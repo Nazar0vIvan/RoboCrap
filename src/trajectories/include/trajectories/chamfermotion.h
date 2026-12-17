@@ -23,12 +23,12 @@ constexpr qsizetype ChamferPhaseCount = 7; // The ranges between consecutive bou
 class ChamferMotion
 {
 public:
-  static ChamferMotionResult create(const ChamferPath& path, const ChamferRobotSetup& robot);
-  const QVector<ChamferJointPoint>& points() const { return m_timed.points(); }
+  static ChamferMotionResult create(const ChamferPath& path, const MotionRobotSetup& robot);
+  const QVector<TimedJointPoint>& points() const { return m_timed.points(); }
   // Inclusive ranges of the seven phases: HOME to P_s, P_s to lead-in, Lead-in, Machining, Lead-out,
   // Lead-out to P_s, P_s to HOME. Junction points are shared.
   qsizetype boundary(ChamferBoundary which) const { return m_boundaries[static_cast<std::size_t>(which)]; }
-  const ChamferRobotSetup& robot() const { return m_timed.robot(); }
+  const MotionRobotSetup& robot() const { return m_timed.robot(); }
   const ChamferPathParameters& parameters() const { return m_centralMotion.path().parameters(); }
   double duration() const { return m_timed.duration(); }
   const ChamferCentralMotion& centralMotion() const { return m_centralMotion; }

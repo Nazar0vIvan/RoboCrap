@@ -4,7 +4,7 @@
 
 ## Read and write boundaries
 
-`main` parses the file once with Qt and checks the six sections below, without a second scan for duplicate members. `SceneEndEffectors::restoreTools` constructs the tool poses. After viewport attachment, `SceneModel::installTable` installs the rectangle and `SceneCalibration::restorePlacement` restores SPH25 and calls `SceneEndGaugePlacement::restoreOwners`. An unreadable file or invalid required value stops startup with the path and reason before device construction. External CAD availability is a separate check.
+`main` parses the file once with Qt and checks the six sections below, without a second scan for duplicate members. `SceneEndEffectors::restoreTools` constructs the tool poses. After viewport attachment, `SceneModel::installTable` installs the rectangle and `SceneMeasuring::restorePlacement` restores SPH25 and calls `SceneCadPlacement::restoreOwners`. An unreadable file or invalid required value stops startup with the path and reason before device construction. External CAD availability is a separate check.
 
 Read the accepted centre or transform matrix directly. Decode only active fixture points for display, not unused Rough inputs. Do not open original measurement files or records, replay compensation, fit observations, recompute statistics or write unchanged state. Explicit Locate uses embedded Rough inputs unless the operator chooses a new file. A new measurement produces one result for review; Apply or Reassign uses that full-precision result, not a reconstruction from an archive or display text.
 

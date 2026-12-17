@@ -38,7 +38,7 @@ NativeXyzDatums CadLoadResult::nativeXyzDatums() const
   result.error = error;
   if (!error.isEmpty()) return result;
   // A loaded solid can identify changed CAD even when its native datums are unusable.
-  result.revision = QString::fromLatin1(modelSha256.toHex());
+  result.modelSha256 = QString::fromLatin1(modelSha256.toHex());
   try {
     NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> solids;
     if (shapes.size() == 1) TopExp::MapShapes(shapes.front(), TopAbs_SOLID, solids);

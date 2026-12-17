@@ -16,7 +16,7 @@ struct ChamferCentralPreviewSpan
 class ChamferCentralPreparation
 {
 public:
-  ChamferCentralPreparation(const ChamferPath& path, const ChamferTimingParameters& timing);
+  ChamferCentralPreparation(const ChamferPath& path, const MotionTimingParameters& timing);
 
   // Builds the central motion and its point schedule once; later calls return the first result.
   QString prepare();
@@ -30,7 +30,7 @@ public:
 
 private:
   const ChamferPath& m_path;
-  const ChamferTimingParameters& m_timing;
+  const MotionTimingParameters& m_timing;
   std::optional<ChamferCentralMotion> m_motion;
   QVector<ChamferCentralPreviewSpan> m_spans;
   qsizetype m_plannedSamples = 0;

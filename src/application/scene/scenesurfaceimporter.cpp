@@ -63,7 +63,7 @@ QString readErrorText(ReadError error)
 SceneSurfaceImporter::SceneSurfaceImporter(QObject* parent) : QObject(parent)
 {}
 
-void SceneSurfaceImporter::load(const QUrl& sourceUrl, SceneModel* scene)
+void SceneSurfaceImporter::loadPlane(const QUrl& sourceUrl, SceneModel* scene)
 {
   importSurface(sourceUrl, scene, Surface::Plane);
 }

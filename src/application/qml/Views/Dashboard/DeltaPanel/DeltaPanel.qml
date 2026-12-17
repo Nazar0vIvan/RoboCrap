@@ -58,8 +58,8 @@ QxGroupBox {
         yStates: root.y1
 
         // KUKA Automatic External interface: EL2809 outputs -> X1, Y1 -> EL1809 inputs.
-        xTags: ["AUT EXT", "SCAN_DONE", "PERI_RDY", "STOPMESS", "PRO_ACT", "PGNO_REQ", "APPL_RUN", "IN_HOME"]
-        yTags: ["EXT_START", "DRV_ON", "CONF_MESS", "PGNO0", "PGNO1", "N/D", "N/D", "PROBE"]
+        xTags: ["AUT EXT", "PROG_DONE", "PERI_RDY", "STOPMESS", "PRO_ACT", "PGNO_REQ", "APPL_RUN", "IN_HOME"]
+        yTags: ["EXT_START", "DRV_ON", "CONF_MESS", "PGNO0", "PGNO1", "N/D", "N/D", "PROBE_OUT"]
         xLabel: 'IN / <font color="red">SOURCE</font>'
         yLabel: 'OUT / <font color="red">SOURCE</font>'
         xPlugged: [1, 1, 1, 1, 1, 1, 1, 1]
@@ -77,7 +77,7 @@ QxGroupBox {
         xStates: root.x2
         yStates: root.y2
 
-        xTags: ["WP-500", "N/D", "N/D", "N/D", "N/D", "N/D", "N/D", "N/D"]
+        xTags: ["PROBE_IN", "N/D", "N/D", "N/D", "N/D", "N/D", "N/D", "N/D"]
         yTags: ["FRW MOT", "N/D", "N/D", "RUN", "GREEN1", "RED3", "RED2", "RED1"]
         xLabel: 'IN / <font color="#509dfd">SINK</font>'
         yLabel: 'OUT / <font color="#509dfd">SINK</font>'

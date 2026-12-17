@@ -16,7 +16,7 @@ width_px = 1000
 height_px = 600
 dpi = 100
 
-scale = 1_000_000.0
+counts_per_unit = 1_000_000.0
 
 @dataclass
 class ChartInfo:
@@ -34,9 +34,9 @@ def load_forces_record(filename):
 
     timestamp = np.array([s["timestamp"] for s in samples], dtype=float)
 
-    Fx = np.array([s["Fx"] / scale for s in samples], dtype=float)
-    Fy = np.array([s["Fy"] / scale for s in samples], dtype=float)
-    Fz = np.array([s["Fz"] / scale for s in samples], dtype=float)
+    Fx = np.array([s["Fx"] / counts_per_unit for s in samples], dtype=float)
+    Fy = np.array([s["Fy"] / counts_per_unit for s in samples], dtype=float)
+    Fz = np.array([s["Fz"] / counts_per_unit for s in samples], dtype=float)
 
     order_idx = np.argsort(timestamp)
 

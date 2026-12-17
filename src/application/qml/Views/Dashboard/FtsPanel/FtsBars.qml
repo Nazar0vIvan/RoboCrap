@@ -13,22 +13,22 @@ QxPanel {
   required property Backend.DeviceRunner fts
 
   readonly property int barWidth: 160
-  // The largest range magnitude below (Fx), so all six value labels share one width.
+  // Fz has the largest range magnitude, so all six value labels share its width.
   readonly property real widestValue: 1980.0
 
   spacing: Metrics.sp8
 
   Repeater {
     model: ListModel {
-      ListElement { tag: "Fx"; axis: "fx"; minValue: -1980.0; maxValue: 1980.0 }
+      ListElement { tag: "Fx"; axis: "fx"; minValue: -660.0; maxValue: 660.0 }
       ListElement { tag: "Fy"; axis: "fy"; minValue: -660.0; maxValue: 660.0 }
-      ListElement { tag: "Fz"; axis: "fz"; minValue: -660.0; maxValue: 660.0 }
+      ListElement { tag: "Fz"; axis: "fz"; minValue: -1980.0; maxValue: 1980.0 }
       ListElement { tag: "Tx"; axis: "tx"; minValue: -60.0; maxValue: 60.0 }
       ListElement { tag: "Ty"; axis: "ty"; minValue: -60.0; maxValue: 60.0 }
       ListElement { tag: "Tz"; axis: "tz"; minValue: -60.0; maxValue: 60.0 }
     }
 
-    delegate: QxProgressBar {
+    delegate: QxBipolarBar {
       id: bar
 
       required property string tag

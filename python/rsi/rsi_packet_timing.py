@@ -4,11 +4,12 @@ Usage:
     python -I python/rsi/rsi_packet_timing.py <record folder>
 
 The record folder is a session records/<yyyy-MM-dd_HH-mm-ss>_<kind>[_failed] (format:
-docs/code context/RECORDS_FORMAT.md). The script reads rsi.csv (one row per controller request
+docs/code_context/RECORDS_FORMAT.md). The script reads rsi.csv (one row per controller request
 with its reply) and rsi_timing.csv (the same rows: receive time and the handler, event-loop and
-reply times as microsecond offsets), and reports late reads and the replies the controller
-rejected; for a chamfer session it also reads plan.csv and reports how far the rejected
-corrections moved the final pose.
+reply times as microsecond offsets). It reports late reads and replies followed by a positive
+Delay in the request one cycle later (reply IPOC + 4 ms). Delay does not establish whether the
+controller applied a correction. For Chamfer, it compares the last recorded RIst pose with two
+replays of plan.csv: all corrections applied, or hypothetically omitting those replies' corrections.
 """
 
 import argparse
@@ -187,21 +188,22 @@ def main():
 
     by_ipoc = {request["ipoc"]: request for request in requests}
     has_delay = any(request["delay"] is not None for request in requests)
-    rejected = []
+    replies_followed_by_delay = []
     if has_delay:
         for reply in replies:
             following = by_ipoc.get(reply["ipoc"] + CYCLE_MS)
             if following is not None and following["delay"]:
-                rejected.append(reply)
-        print("rejected replies %d: stream indices %s"
-              % (len(rejected), " ".join(str(reply["index"]) for reply in rejected) or "none"))
-        for reply in rejected:
-            print("  index %d: request read %.3f ms late, reply sent %.3f ms after reference%s"
+                replies_followed_by_delay.append(reply)
+        print("replies followed by Delay: %d; stream indices %s"
+              % (len(replies_followed_by_delay),
+                 " ".join(str(reply["index"]) for reply in replies_followed_by_delay) or "none"))
+        for reply in replies_followed_by_delay:
+            print("  stream index %d: request read %.3f ms late, reply sent %.3f ms after reference%s"
                   % (reply["index"], lateness[reply["ipoc"]],
                      (reply["ns"] - reference[reply["ipoc"]]) / 1e6,
                      ", stop/result reply" if reply["control"] else ""))
     else:
-        print("rejected replies: unknown (the capture has no Delay field)")
+        print("replies followed by Delay: unknown (no recorded Delay values)")
 
     groups = late_reads(requests, lateness)
     print("late reads (> %.0f ms) %d" % (LATE_READ_MS, len(groups)))
@@ -226,10 +228,11 @@ def main():
         start, corrections = plan
         final = next(packet["rist"] for packet in reversed(requests) if packet["rist"])
         measured = rotation(*final[3:])
-        skipped = {reply["index"] for reply in rejected if reply["index"] < len(corrections)}
-        print("plan: %d motion corrections + %d settle zeros; %d rejected motion corrections"
+        skipped = {reply["index"] for reply in replies_followed_by_delay if reply["index"] < len(corrections)}
+        print("plan: %d motion corrections + %d settle zeros; hypothetical replay omits %d motion corrections"
               % (len(corrections), SETTLE_CYCLES, len(skipped)))
-        for name, omitted in (("all applied", set()), ("rejected omitted", skipped)):
+        for name, omitted in (("all corrections applied", set()),
+                              ("hypothetical: omit corrections from replies followed by Delay", skipped)):
             position, orientation = replay(start, corrections, omitted)
             print("final difference to RIst, %s: %.3f deg, %.3f mm"
                   % (name, angle_between(orientation, measured),

@@ -6,7 +6,7 @@
 #include "occt/occviewwindow.h"
 
 #include "geometry/plane.h"
-#include "geometry/endgaugefit.h"
+#include "geometry/threeplanefit.h"
 #include <Eigen/SVD>
 #include <QJSEngine>
 #include <QDir>
@@ -111,37 +111,37 @@ quint64 OccController::requestStep(const QString& path)
   return request;
 }
 
-const DrawingModel* DrawingDocument::workpieceModel(quint32 id) const
+const DrawingModel* DrawingDocument::cadOwnerModel(quint32 id) const
 {
   const auto object = objects.constFind(id);
   if (object != objects.cend())
     for (const auto& part : object->parts) {
       const auto* model = std::get_if<DrawingModel>(&part.geometry);
-      if (model && !model->workpieceId.isEmpty() && !part.style.decoration && model->modelInBase.allFinite())
+      if (model && !model->cadOwnerId.isEmpty() && !part.style.decoration && model->modelInBase.allFinite())
         return model;
     }
   return nullptr;
 }
 
-QString OccController::workpieceModelRevision(quint32 objectId) const
+QString OccController::cadModelSha256(quint32 objectId) const
 {
-  const auto* model = m_document.workpieceModel(objectId);
+  const auto* model = m_document.cadOwnerModel(objectId);
   if (!model) return {};
   const auto loaded = model->source(m_document.models);
   return loaded && loaded->error.isEmpty() ? QString::fromLatin1(loaded->modelSha256.toHex()) : QString{};
 }
 
-QString OccController::workpieceRevisionError(quint32 id, const QString& expected, const QString& changedMessage) const
+QString OccController::cadSourceError(quint32 id, const QString& expected, const QString& changedMessage) const
 {
-  const auto loaded = workpieceModelRevision(id);
+  const auto loaded = cadModelSha256(id);
   if (loaded.isEmpty()) return tr("Workpiece CAD is unavailable.");
   if (loaded != expected) return changedMessage;
-  return workpieceRevisionError(id);
+  return cadSourceError(id);
 }
 
-DrawingFaceSelection DrawingDocument::workpieceFaces(quint32 id) const
+DrawingFaceSelection DrawingDocument::cadOwnerFaceSelection(quint32 id) const
 {
-  const auto* model = workpieceModel(id);
+  const auto* model = cadOwnerModel(id);
   return model ? DrawingFaceSelection{id, model->path, model->source(models)} : DrawingFaceSelection{};
 }
 
@@ -152,13 +152,13 @@ void OccController::setChamferPreview(DrawingChamferPreview preview)
   if (auto* drawing = viewport()) applySelection(*drawing);
 }
 
-void OccController::setRefineTarget(quint32 objectId)
+void OccController::setPlanarScanTarget(quint32 objectId)
 {
-  m_document.face = m_document.workpieceFaces(objectId);
+  m_document.face = m_document.cadOwnerFaceSelection(objectId);
   if (auto* drawing = viewport()) applySelection(*drawing);
 }
 
-QString OccController::showRefineFace(int index, bool reversed, bool picking)
+QString OccController::showPlanarFace(int index, bool reversed, bool picking)
 {
   auto& face = m_document.face;
   const auto previous = face;
@@ -178,21 +178,21 @@ QString OccController::showRefineFace(int index, bool reversed, bool picking)
   return {};
 }
 
-RefineContacts OccController::refineContacts(const QJsonObject& job, quint32 target, const QString& revision) const
+PlanarContactsResult OccController::planarContacts(const QJsonObject& definition, quint32 target, const QString& revision) const
 {
-  auto face = m_document.workpieceFaces(target);
+  auto face = m_document.cadOwnerFaceSelection(target);
   if (!face.source) return tr("The workpiece CAD is unavailable. Wait for the model to load.");
   if (!face.source->error.isEmpty()) return face.source->error;
-  if (workpieceModelRevision(target) != revision)
+  if (cadModelSha256(target) != revision)
     return tr("The workpiece model has changed. Reassign the three faces.");
 
-  const auto planes = job.value("planes").toArray();
+  const auto planes = definition.value("planes").toArray();
   const auto datums = face.source->nativeXyzDatums();
   if (!datums.error.isEmpty()) return datums.error;
   const auto checked = checkGrid(target, planes, std::move(face));
   if (!checked.error.isEmpty()) return checked.error;
 
-  std::array<RefinePlaneContacts, 3> contacts;
+  std::array<PlanarFaceContacts, 3> contacts;
   for (int role = 0; role < planes.size(); ++role) {
     const auto plane = planes.at(role).toObject();
     auto& result = contacts[role];
@@ -219,12 +219,12 @@ RefineContacts OccController::refineContacts(const QJsonObject& job, quint32 tar
   return contacts;
 }
 
-QVariantMap OccController::restoreRefineGrids(const QJsonObject& job)
+QVariantMap OccController::restorePlanarGrids(const QJsonObject& definition)
 {
   const auto target = m_document.face.target;
-  auto [spacing, error, grids] = checkGrid(target, job.value("planes").toArray(), m_document.face);
+  auto [spacing, error, grids] = checkGrid(target, definition.value("planes").toArray(), m_document.face);
   if (!error.isEmpty()) {
-    if (!m_document.face.revisionError().isEmpty())
+    if (!m_document.face.sourceFileDigestError().isEmpty())
       return {{"error", tr("%1 Reload the workpiece model before assigning faces.").arg(error)}, {"staleFaces", true}};
     return {{"error", error}};
   }
@@ -232,9 +232,9 @@ QVariantMap OccController::restoreRefineGrids(const QJsonObject& job)
   return {{"spacing", spacing}};
 }
 
-std::pair<QJsonObject, QString> OccController::planarDefinition(quint32 target, const QJsonArray& planes) const
+std::pair<QJsonObject, QString> OccController::makePlanarDefinition(quint32 target, const QJsonArray& planes) const
 {
-  const auto* model = m_document.workpieceModel(target);
+  const auto* model = m_document.cadOwnerModel(target);
   if (!model || target != m_document.face.target || model->path != m_document.face.path
       || m_document.face.source != model->source(m_document.models))
     return {{}, tr("Select the current placed workpiece again.")};
@@ -258,11 +258,11 @@ std::pair<QJsonObject, QString> OccController::planarDefinition(quint32 target, 
 OccController::CheckedGrid OccController::checkGrid(
     quint32 target, const QJsonArray& planes, DrawingFaceSelection face) const
 {
-  const auto* model = m_document.workpieceModel(target);
+  const auto* model = m_document.cadOwnerModel(target);
   if (!model || target != face.target || model->path != face.path || !face.source
       || face.source != model->source(m_document.models))
     return {{}, tr("Select the current placed workpiece again.")};
-  if (const QString error = face.revisionError(); !error.isEmpty()) return {{}, error};
+  if (const QString error = face.sourceFileDigestError(); !error.isEmpty()) return {{}, error};
   if (planes.size() != 3) return {{}, tr("Assign XPlane, YPlane and ZPlane.")};
 
   Eigen::Matrix3d normals;
@@ -327,7 +327,7 @@ OccController::CheckedGrid OccController::checkGrid(
   return {std::move(spacing), {}, std::move(grids)};
 }
 
-QVariantMap OccController::updateRefineGrid(QSize counts, QSizeF spacing, const QStringList& margins)
+QVariantMap OccController::updatePlanarGrid(QSize counts, QSizeF spacing, const QStringList& margins)
 {
   auto& face = m_document.face;
   auto [grid, status, usedSpacing] = face.preview(counts, spacing, margins);
@@ -435,8 +435,8 @@ void OccController::setActiveTool(RobotTool tool)
 
 void OccController::setSpindleFrames(const std::optional<M4d>& tcp, const std::optional<M4d>& collet)
 {
-  m_pose.tcp = tcp;
-  m_pose.collet = collet;
+  m_pose.spindleTcpInBase = tcp;
+  m_pose.erInBase = collet;
   auto* drawing = viewport();
   if (!drawing) return;
   if (const auto frames = drawing->setSpindleFrames(tcp, collet); !frames.accepted) emit message(frames.error, true);
@@ -633,7 +633,7 @@ void OccController::finishModelLoad()
     applySelection(*drawing);
   }
   emit modelLoadFinished(path);
-  emit workpieceModelsChanged();
+  emit cadModelsChanged();
   startModelLoad();
 }
 

@@ -8,14 +8,81 @@ DEFFCT FRAME READ_FRAME(File:IN,Ok:OUT)
    DECL MODUS_T Mode
    DECL FRAME Target
 
-   Mode=#SYNC
    Target=$NULLFRAME
+   IF NOT Ok THEN
+      RETURN Target
+   ENDIF
+   ; The writer emits principal angles. An unread final field cannot be zero.
+   Target.C=360.0
+   Mode=#SYNC
    CWRITE($FCT_CALL,State,Mode,"krl_fscanf",File,"%f;%f;%f;%f;%f;%f",Target.X,Target.Y,Target.Z,Target.A,Target.B,Target.C)
+   Ok=(State.RET1==#DATA_OK)
    IF Ok THEN
-      Ok=(State.RET1==#DATA_OK)
-      IF NOT Ok THEN
-         JOB_IO_STATUS({KRLMSG_T: MSG_TXT[] "READ_FRAME needs 6 fields"},State,TRUE)
-      ENDIF
+      Ok=JOB_ANGLES_OK(Target.A,Target.B,Target.C)
+   ENDIF
+   IF NOT Ok THEN
+      JOB_IO_STATUS({KRLMSG_T: MSG_TXT[] "krl_fscanf ToolFrame XYZABC"},State)
    ENDIF
    RETURN Target
+ENDFCT
+
+GLOBAL DEFFCT BOOL JOB_ANGLES_OK(Yaw:IN,Pitch:IN,Roll:IN)
+   DECL REAL Yaw, Pitch, Roll
+   DECL KrlMsg_T Report
+   DECL STATE_T FormatState
+   DECL INT Offset
+
+   IF (ABS(Yaw)<=180.0) AND (ABS(Pitch)<=90.0) AND (ABS(Roll)<=180.0) THEN
+      RETURN TRUE
+   ENDIF
+   CLEAR_JOB_TEXT(Report.Msg_txt[])
+   Offset=0
+   SWRITE(Report.Msg_txt[],FormatState,Offset,"ABC outside +/-180/90/180: %e %e %e",Yaw,Pitch,Roll)
+   IF FormatState.RET1==#CMD_OK THEN
+      JOB_NOTIFY(Report,0,0)
+   ELSE
+      JOB_NOTIFY({KRLMSG_T: MSG_TXT[] "Job angles outside +/-180/90/180 deg"},0,0)
+   ENDIF
+   RETURN FALSE
+ENDFCT
+
+GLOBAL DEFFCT BOOL READ_JOB_RATES(File:IN,Velocity:OUT,Acceleration:OUT)
+   DECL INT File
+   DECL REAL Velocity, Acceleration
+
+   Velocity=READ_RATE(File,{KRLMSG_T: MSG_TXT[] "krl_fscanf velocity m/s"},$VEL_MA.CP)
+   IF Velocity<=0.0 THEN
+      RETURN FALSE
+   ENDIF
+   Acceleration=READ_RATE(File,{KRLMSG_T: MSG_TXT[] "krl_fscanf acceleration m/s2"},$ACC_MA.CP)
+   RETURN Acceleration>0.0
+ENDFCT
+
+DEFFCT REAL READ_RATE(File:IN,LabelMsg:IN,MaxRate:IN)
+   DECL INT File, Offset
+   DECL KrlMsg_T LabelMsg, Report
+   DECL STATE_T State, FormatState
+   DECL MODUS_T Mode
+   DECL REAL Rate, MaxRate
+
+   Mode=#SYNC
+   Rate=0.0
+   CWRITE($FCT_CALL,State,Mode,"krl_fscanf",File,"%f",Rate)
+   IF State.RET1<>#DATA_OK THEN
+      JOB_IO_STATUS(LabelMsg,State)
+      RETURN 0.0
+   ENDIF
+   IF (Rate>0.0) AND (Rate<=MaxRate) THEN
+      RETURN Rate
+   ENDIF
+   JOB_IO_STATUS(LabelMsg,State)
+   CLEAR_JOB_TEXT(Report.Msg_txt[])
+   Offset=0
+   SWRITE(Report.Msg_txt[],FormatState,Offset,"Rate=%e requires 0 < rate <= %e",Rate,MaxRate)
+   IF FormatState.RET1==#CMD_OK THEN
+      JOB_NOTIFY(Report,0,0)
+   ELSE
+      JOB_NOTIFY({KRLMSG_T: MSG_TXT[] "Transfer rate outside CP limits"},0,0)
+   ENDIF
+   RETURN 0.0
 ENDFCT

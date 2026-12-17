@@ -1,24 +1,40 @@
 &ACCESS RV
 &PARAM EDITMASK = *
 &PARAM TEMPLATE = C:\KRC\Roboter\Template\vorgabe
-DEF JOB_IO_STATUS(LabelMsg:IN,IoState:IN,WithHits:IN)
+DEF JOB_IO_STATUS(LabelMsg:IN,IoState:IN)
    DECL KrlMsg_T LabelMsg, Report
    DECL STATE_T IoState, FormatState
-   DECL BOOL WithHits
    DECL INT Offset
+   DECL BOOL HasError
 
-   Offset=0
-   Report.Msg_txt[]=" "
-   SWRITE(Report.Msg_txt[],FormatState,Offset,"%s RET1=%d",LabelMsg.Msg_txt[],IoState.RET1)
+   HasError=FALSE
    IF IoState.RET1<>#DATA_OK THEN
-      SWRITE(Report.Msg_txt[],FormatState,Offset," MSG_NO=%d",IoState.MSG_NO)
-   ENDIF
-   IF WithHits THEN
-      IF VARSTATE("IOSTATE.HITS")==#INITIALIZED THEN
-         SWRITE(Report.Msg_txt[],FormatState,Offset," HITS=%d",IoState.HITS)
-      ELSE
-         SWRITE(Report.Msg_txt[],FormatState,Offset,"%s"," HITS unavailable")
+      IF VARSTATE("IOSTATE.MSG_NO")==#INITIALIZED THEN
+         HasError=(IoState.MSG_NO<>0)
       ENDIF
    ENDIF
-   JOB_NOTIFY(Report,0,0)
+   ; All job labels fit in 32 characters; reserve room for both numbers.
+   CLEAR_JOB_TEXT(Report.Msg_txt[])
+   Offset=0
+   IF HasError THEN
+      SWRITE(Report.Msg_txt[],FormatState,Offset,"%s RET1=%d MSG_NO=%d",LabelMsg.Msg_txt[],IoState.RET1,IoState.MSG_NO)
+   ELSE
+      SWRITE(Report.Msg_txt[],FormatState,Offset,"%s RET1=%d",LabelMsg.Msg_txt[],IoState.RET1)
+   ENDIF
+   IF FormatState.RET1==#CMD_OK THEN
+      JOB_NOTIFY(Report,0,0)
+   ELSE
+      JOB_NOTIFY(LabelMsg,0,0)
+      JOB_NOTIFY({KRLMSG_T: MSG_TXT[] "Job status formatting failed"},0,0)
+   ENDIF
+END
+
+GLOBAL DEF CLEAR_JOB_TEXT(Text[]:OUT)
+   DECL CHAR Text[]
+   DECL INT I
+
+   Text[]=" "
+   FOR I=1 TO StrDeclLen(Text[])
+      Text[I]=0
+   ENDFOR
 END

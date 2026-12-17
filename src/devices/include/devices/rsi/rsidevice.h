@@ -18,13 +18,13 @@ enum class SessionKind { Calibration = 1, Scan = 2, Chamfer = 3 };
 enum class MachiningRunPhase { Approach, WaitingOn, Cutting, WaitingOff, SendingResult, WaitingEcho, Stopping, Retreat };
 const char* machiningRunPhaseName(MachiningRunPhase phase);
 
-struct ProbeAttempt
+struct ControllerJobIdentity
 {
   SessionKind kind = SessionKind::Calibration;
   QString jobId;
   QUuid executionId;
-  bool numbered() const { return kind == SessionKind::Calibration || kind == SessionKind::Scan; }
-  bool operator==(const ProbeAttempt& other) const
+  bool usesNumberedSearches() const { return kind == SessionKind::Calibration || kind == SessionKind::Scan; }
+  bool operator==(const ControllerJobIdentity& other) const
   {
     return executionId == other.executionId && kind == other.kind && jobId == other.jobId;
   }
@@ -60,11 +60,11 @@ struct RsiCaptureRecord
 // Requests stored during the exchange with one stream table, handed over without file work.
 struct RsiCapture
 {
-  QString diagnosticId; // The table's Sampling identifier.
+  QString jobId; // The table's Sampling identifier.
   QVector<RsiCaptureRecord> records;
   QByteArray requestXml; // Accepted request datagrams, concatenated as received.
   qsizetype dropped = 0; // Requests not stored because the reserved memory was full.
-  bool completed = false; // The stream reached Stopping (Result 1 echoed).
+  bool streamCompletionConfirmed = false; // Probe: Result 1 echo after Finished. Chamfer: timely Start 0 after Stopping.
   QUuid executionId; // Acquisition owner, including silence chunks.
   bool finalFlush = false;
 };
@@ -123,22 +123,22 @@ public slots:
   }
   // Discard buffered requests and reset run/peer state; install the table in Idle.
   // Numbered probes use profiles[TouchIndex - 1]. Chamfer uses streams[0].
-  void setCorrections(const QVector<QVector<V6d>>& streams, const ProbeAttempt& job,
+  void setCorrections(const QVector<QVector<V6d>>& streams, const ControllerJobIdentity& job,
                       const QVector<ProbeSearchProfile>& profiles = {});
-  void armMachiningCapture(const ProbeAttempt& attempt);
-  void permitMotion(const ProbeAttempt& attempt, bool paused);
+  void armMachiningCapture(const ControllerJobIdentity& attempt);
+  void permitMotion(const ControllerJobIdentity& attempt, bool paused);
   // Acknowledge the closing execution even if silence already flushed its last requests.
   void flushCapture(const QString& jobId, const QUuid& executionId);
 
 signals:
   // Once per search: the joint angles of the first packet with Touch 1 of touch number touch.
-  void touchDetected(const QString& diagnosticId, const QUuid& attempt, const ProbeTouchDetection& detection);
-  void scanSearchFailed(const QString& diagnosticId, const QUuid& attempt, const QString& reason);
+  void touchDetected(const QString& jobId, const QUuid& attempt, const ProbeTouchDetection& detection);
+  void rsiExecutionFailed(const QString& jobId, const QUuid& attempt, const QString& reason);
   // Stored requests: after 1 s without a request, on flushCapture, before a new table, on disconnect and stop.
   void captureReady(const RsiCapture& capture);
   // Queued after the outgoing table's final capture, before accepting requests for the next table.
-  void tableRetired(const QString& diagnosticId, qint64 endNs);
-  void tableInstalled(const ProbeAttempt& table, bool accepted);
+  void tableRetired(const QString& jobId, qint64 endNs);
+  void tableInstalled(const ControllerJobIdentity& table, bool accepted);
 
 protected:
   void startDevice() override;
@@ -179,7 +179,7 @@ private:
 
   QVector<QVector<V6d>> m_streams;
   QVector<ProbeSearchProfile> m_profiles;
-  ProbeAttempt m_attempt;
+  ControllerJobIdentity m_attempt;
   SearchCursor m_cursor;
   std::optional<quint64> m_previousReplyIpoc;
   std::optional<quint64> m_highestSearchIpoc; // Includes Start-low and paused requests in the numbered attempt.
@@ -187,16 +187,16 @@ private:
   qsizetype m_index = 0;
   // TouchIndex reported in the current search; 0 after a Start = 0 packet or a new table.
   qsizetype m_reportedTouch = 0;
-  enum class ScanAccess { Prepared, Running, Paused, Revoked };
-  ScanAccess m_scanAccess = ScanAccess::Prepared;
-  bool m_scanStartHigh = false;
-  qsizetype m_scanSearch = 0; // Last admitted rising Start, retained across Start-low packets.
+  enum class CorrectionAccess { Prepared, Running, Paused, Revoked };
+  CorrectionAccess m_correctionAccess = CorrectionAccess::Prepared;
+  bool m_searchStartHigh = false;
+  qsizetype m_lastSearchNumber = 0; // Last admitted SEARCH number, retained across Start-low packets.
   RunState m_state = RunState::Idle;
   // Capture timing, recordClockNs(); -1 until first recorded.
   qint64 m_sleepNs = -1; // ControlIO event loop last went to sleep.
   qint64 m_wakeNs = -1; // ControlIO event loop last woke up.
   qint64 m_handlerDoneNs = -1; // Previous replying onReadyRead finished.
   QTimer* m_captureTimer = nullptr; // Silence check while requests are stored.
-  // Requests of the installed table since the last emission; its diagnosticId identifies the table.
+  // emitCapture stamps buffered requests with the installed job ID and execution UUID.
   RsiCapture m_capture;
 };

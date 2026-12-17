@@ -22,7 +22,7 @@ QString atTime(const QString& label, const QString& message, double seconds)
   return QStringLiteral("%1: %2 (t=%3 s)").arg(label, message).arg(seconds, 0, 'g', 12);
 }
 
-QString accelerationError(const Rates& before, const Rates& after, const ChamferTimingParameters& timing)
+QString accelerationError(const Rates& before, const Rates& after, const MotionTimingParameters& timing)
 {
   const double elapsed = 0.5 * (before.seconds + after.seconds);
   if (!(elapsed > 0.0)) return QStringLiteral("Unresolved acceleration interval.");
@@ -37,19 +37,19 @@ QString accelerationError(const Rates& before, const Rates& after, const Chamfer
 
 } // namespace
 
-PathSchedule LinearPath::schedule() const
+PathSchedule TransferPath::schedule() const
 {
-  const auto schedule = linearSchedule(m_profile);
+  const auto schedule = transferSchedule(m_profile);
   if (!schedule.error.isEmpty()) return {{}, {}, schedule.error};
   return {schedule.localTimes, {{schedule.localTimes.size(), m_label}}, {}};
 }
 
-std::optional<PathTarget> LinearPath::target(qsizetype, double seconds) const
+std::optional<PathTarget> TransferPath::target(qsizetype, double seconds) const
 {
   return PathTarget{m_profile.target(seconds), m_profile.progress(seconds)};
 }
 
-MotionBuilder::MotionBuilder(const ChamferRobotSetup& robot)
+MotionBuilder::MotionBuilder(const MotionRobotSetup& robot)
   : m_robot(robot), m_solver(robot)
 {
   m_data.points.append(m_solver.forward(robot.model.qHome, 0.0));
@@ -72,7 +72,7 @@ QString MotionBuilder::appendPtp(const Kr10Kinematics::IkSolution& end, const QS
   if (intervals > MaximumPoints - m_data.points.size())
     return label + QStringLiteral(": Complete motion exceeds the 400000-point limit.");
   const double duration = ptpDuration(end.q - start, m_robot.timing);
-  QVector<ChamferJointPoint> points;
+  QVector<TimedJointPoint> points;
   points.reserve(intervals);
   double lastTime = startTime;
   for (int i = 1; i <= intervals; ++i) {
@@ -105,7 +105,7 @@ QString MotionBuilder::appendPath(const TimedPath& path, MotionInterpolation int
   const auto start = path.target(0, 0.0);
   if (!start || !samePose(start->tcp, m_data.points.back().tcp))
     return label + QStringLiteral(": Path start does not match the preceding TCP pose.");
-  QVector<ChamferJointPoint> points{m_data.points.back()};
+  QVector<TimedJointPoint> points{m_data.points.back()};
   QVector<V3d> targets{start->tcp.block<3, 1>(0, 3)};
   points.reserve(times.size() + 1);
   targets.reserve(times.size() + 1);
@@ -124,10 +124,10 @@ QString MotionBuilder::appendPath(const TimedPath& path, MotionInterpolation int
     if (!target) return atTime(pointLabel, QStringLiteral("Cannot evaluate prescribed TCP target."), local);
     const auto solved = m_solver.solveTcp(target->tcp, seed);
     if (!solved.solution) return atTime(pointLabel, solved.error, local);
-    const QString speedError = chamferJointSpeedError(
+    const QString speedError = jointSpeedError(
         (solved.solution->q - points.back().joints) / step, m_robot.timing.jointSpeed);
     if (!speedError.isEmpty()) return atTime(pointLabel, speedError, local);
-    points.append(ChamferJointPoint{solved.solution->q, solved.actualTcp, target->progress, time});
+    points.append(TimedJointPoint{solved.solution->q, solved.actualTcp, target->progress, time});
     targets.append(target->tcp.block<3, 1>(0, 3));
     seed = *solved.solution;
   }
@@ -158,7 +158,7 @@ QString MotionBuilder::appendPath(const TimedPath& path, MotionInterpolation int
 
 // Grouped secants of at least RateStep, located at their midpoints, from rest at the path start
 // to rest at its end: grouped joint speeds and XYZ acceleration of the prescribed targets.
-MotionBuilder::RateIssue MotionBuilder::rateIssue(const QVector<ChamferJointPoint>& points,
+MotionBuilder::RateIssue MotionBuilder::rateIssue(const QVector<TimedJointPoint>& points,
                                                   const QVector<V3d>& targets) const
 {
   const double end = points.back().time;
@@ -175,7 +175,7 @@ MotionBuilder::RateIssue MotionBuilder::rateIssue(const QVector<ChamferJointPoin
     if (!current.xyz.allFinite()) return {index, QStringLiteral("Nonfinite sampled velocity.")};
     // Adjacent secants were checked while appending; grouped secants are new results.
     if (index > anchor + 1) {
-      const QString speedError = chamferJointSpeedError(current.joints, m_robot.timing.jointSpeed);
+      const QString speedError = jointSpeedError(current.joints, m_robot.timing.jointSpeed);
       if (!speedError.isEmpty()) return {index, speedError};
     }
     const QString error = accelerationError(previous, current, m_robot.timing);

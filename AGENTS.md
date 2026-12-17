@@ -3,7 +3,7 @@
 ## Mandatory change procedure
 
 - Mandatory C++ style defines rejection conditions; optimization, brevity and architecture never
-  waive them. Preserve required behavior/compatibility and explicitly resolve any conflict.
+  waive them. Preserve required current behavior and explicitly resolve any conflict.
 - For C++ work, read Mandatory C++ style and Mandatory code reduction at session start and
   again only if those instructions change or their context is lost. Apply them to every logical
   code change. Inspect the operation/callers. Choose in order: reuse, simplify,
@@ -138,7 +138,12 @@
 
 ## Scope and workflow
 
-- Workpiece-bound machining requires a current measured Precise placement. Internal holes support Generate and Dry Run only. For eligible External straight, circular-arc and planar spline CAD edges, RSI Sampling writes the v3 job with independent PsIn/PsOut, confirms one prepared stream, then commits the sampled archive. Preserve v2 reader compatibility. Physical Start belongs to stage 9 M6 in AUT EXT. Tool calibration and force correction remain outside stages 7 and 8.
+- RoboCrap is under active development and has not reached its first release. Do not retain
+  backward compatibility at any layer. Support only current functionality and data formats.
+  When replacing a format or interface, update all producers and consumers together. Remove
+  superseded implementations, compatibility branches and runtime migrations. If existing data
+  must be converted, do it once outside the application and controller.
+- Workpiece-bound machining requires a current measured Precise placement. Internal/External describes the tool arrangement relative to the edge, not the edge source or geometry. Intersection-derived paths support Generate and Dry Run only. For eligible straight, circular-arc and planar spline CAD edges, RSI Sampling writes the current job with independent PsIn/PsOut, confirms one prepared stream, then commits the sampled archive. Physical Start belongs to stage 9 M6 in AUT EXT. Tool calibration and force correction remain outside stages 7 and 8.
 - Before behavior/API changes, read affected files/callers. For changed QML components/uses,
   inspect definitions and custom base types: properties, signals, default content and sizing.
 - Stay within the task; preserve unrelated edits/formatting. Reuse suitable project/Qt helpers;

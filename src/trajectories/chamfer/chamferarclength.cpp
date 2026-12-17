@@ -137,8 +137,8 @@ public:
 
   ArcTableResult run()
   {
-    const auto& external = m_path.parameters().external;
-    const auto* breaks = external && m_phase == ChamferPhase::Machining ? &external->edge.curve->breaks : nullptr;
+    const auto& native = m_path.parameters().native;
+    const auto* breaks = native && m_phase == ChamferPhase::Machining ? &native->edge.curve->breaks : nullptr;
     const int knots = breaks ? static_cast<int>(breaks->size()) : 0;
     const int intervals = knots ? knots + 1 : InitialIntervals;
     m_result.knots.append({0.0, 0.0});
@@ -146,8 +146,8 @@ public:
     for (int i = 0; i < intervals; ++i) {
       double stop = double(i + 1) / intervals;
       if (knots) {
-        m_nativeSpan = external->reverseTravel ? knots - i : i;
-        if (i < knots) stop = external->reverseTravel ? 1.0 - (*breaks)[knots - 1 - i] : (*breaks)[i];
+        m_nativeSpan = native->reverseTravel ? knots - i : i;
+        if (i < knots) stop = native->reverseTravel ? 1.0 - (*breaks)[knots - 1 - i] : (*breaks)[i];
       }
       if (!first || knots) first = point(m_result.knots.last().progress);
       if (!first) return std::move(m_result);

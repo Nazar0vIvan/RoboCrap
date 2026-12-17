@@ -8,7 +8,7 @@ QxPropertiesPanel {
   id: root
   property bool combinedPreset: false
   required property bool spherePreset
-  required property string jobName
+  required property string targetName
   required property bool generationAvailable
   signal generateRequested(real searchFeed)
   signal cancelRequested()
@@ -86,7 +86,7 @@ QxPropertiesPanel {
 
   Fields {
     id: scanFields
-    targetName: root.jobName
+    targetName: root.targetName
     showGroup: !root.combinedPreset
     feedText: "1.0"
     Field {

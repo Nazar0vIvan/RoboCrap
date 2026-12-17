@@ -36,7 +36,6 @@ qt_add_qml_module(RoboCrap3D
     assetpaths.cpp
     include/viewport/viewportqmltypes.h
     include/viewport/occcontroller.h
-    include/viewport/refinecontacts.h
     occcontroller.cpp
     adapters/occsceneadapter.h
     adapters/occsceneadapter.cpp
@@ -49,7 +48,7 @@ qt_add_qml_module(RoboCrap3D
     occt/occviewwindow.cpp
     occt/occviewport.h
     occt/occviewport.cpp
-    occt/straightedge.cpp
+    occt/cadedge.cpp
     occt/occviewer.h
     occt/occviewer.cpp
     occt/occinputcontroller.h

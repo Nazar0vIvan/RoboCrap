@@ -160,7 +160,7 @@ std::optional<double> leadCurvatureBound(const MachiningDerivativeBounds& bounds
 ChamferPath::ChamferPath(ChamferPathParameters parameters)
   : m_parameters(std::move(parameters))
 {
-  if (m_parameters.external) return;
+  if (m_parameters.native) return;
   m_outwardAxis = m_parameters.cylinderAxis;
   if (m_parameters.flipAxis) m_outwardAxis = -m_outwardAxis;
   const auto& edge = m_parameters.edge;
@@ -174,10 +174,10 @@ ChamferPath::ChamferPath(ChamferPathParameters parameters)
 
 ChamferPathResult ChamferPath::create(ChamferPathParameters parameters)
 {
-  if (parameters.external) {
+  if (parameters.native) {
     parameters.chamferAngleDegrees = 45.0;
     ChamferPath path(std::move(parameters));
-    if (const auto error = path.initializeExternal(); !error.isEmpty()) return {{}, error};
+    if (const auto error = path.initializeNative(); !error.isEmpty()) return {{}, error};
     return {std::move(path), {}};
   }
   if (!validLead(parameters.leadIn) || !validLead(parameters.leadOut))
@@ -185,10 +185,10 @@ ChamferPathResult ChamferPath::create(ChamferPathParameters parameters)
   if (!EdgeGeometry::fromEllipse(parameters.edge))
     return {{}, QStringLiteral("Invalid chamfer edge ellipse.")};
   if (!parameters.cylinderOrigin.allFinite() || !parameters.cylinderAxis.allFinite())
-    return {{}, QStringLiteral("The hole axis must be finite.")};
+    return {{}, QStringLiteral("The cylinder axis must be finite.")};
   const double axisLength = parameters.cylinderAxis.stableNorm();
   if (!std::isfinite(axisLength) || axisLength <= GeomConst::Eps)
-    return {{}, QStringLiteral("The hole axis must have a nonzero direction.")};
+    return {{}, QStringLiteral("The cylinder axis must have a nonzero direction.")};
   parameters.cylinderAxis /= axisLength;
   if (!std::isfinite(parameters.chamferSize) || parameters.chamferSize < 0.0)
     return {{}, QStringLiteral("Chamfer size must be finite and nonnegative.")};
@@ -200,15 +200,15 @@ ChamferPathResult ChamferPath::create(ChamferPathParameters parameters)
   const auto& edge = parameters.edge;
   if (std::abs(edge.majorAxis.cross(edge.minorAxis).dot(parameters.cylinderAxis))
       <= GeomConst::Eps)
-    return {{}, QStringLiteral("The hole axis is parallel to the opening plane.")};
+    return {{}, QStringLiteral("The cylinder axis is parallel to the plane.")};
   const V3d planeNormal = edge.majorAxis.cross(edge.minorAxis).normalized();
   const double axialCosine = std::abs(planeNormal.dot(parameters.cylinderAxis));
   const double maximumSlope = planeNormal.cross(parameters.cylinderAxis).stableNorm() / axialCosine;
   const double cotangent = 1.0 / std::tan(parameters.chamferAngleDegrees * GeomConst::DegToRad);
   if (cotangent <= maximumSlope + FrameTolerance)
-    return {{}, QStringLiteral("Chamfer angle is too large for the opening plane tilt; reduce the angle.")};
+    return {{}, QStringLiteral("Chamfer angle is too large for the plane tilt; reduce the angle.")};
   if (!matchesCylinder(parameters))
-    return {{}, QStringLiteral("The edge does not lie on the specified cylindrical hole.")};
+    return {{}, QStringLiteral("The edge does not lie on the specified cylinder.")};
   ChamferPath path(std::move(parameters));
   if (!path.stagingPoint().allFinite())
     return {{}, QStringLiteral("P_s position exceeds the numerical range.")};
@@ -217,15 +217,15 @@ ChamferPathResult ChamferPath::create(ChamferPathParameters parameters)
   return {std::move(path), {}};
 }
 
-QString ChamferPath::initializeExternal()
+QString ChamferPath::initializeNative()
 {
-  const auto& external = *m_parameters.external;
-  const auto& edge = external.edge;
+  const auto& native = *m_parameters.native;
+  const auto& edge = native.edge;
   if (!edge.curve) return QStringLiteral("Missing admitted native CAD curve.");
-  if (!positiveFinite(external.leadInMm) || !positiveFinite(external.leadOutMm)
+  if (!positiveFinite(native.leadInMm) || !positiveFinite(native.leadOutMm)
       || !positiveFinite(m_parameters.stagingDistance))
     return QStringLiteral("Both lead spans and staging clearance must be positive finite distances.");
-  if (!rigid(external.modelInBase) || !rigid(m_parameters.erInFlange) || !rigid(m_parameters.tcpInEr))
+  if (!rigid(native.modelInBase) || !rigid(m_parameters.erInFlange) || !rigid(m_parameters.tcpInEr))
     return QStringLiteral("Invalid workpiece, spindle ER or TCP transform.");
   if (!std::isfinite(m_parameters.chamferSize) || m_parameters.chamferSize < 0.0)
     return QStringLiteral("Chamfer size must be finite and nonnegative.");
@@ -234,7 +234,7 @@ QString ChamferPath::initializeExternal()
   const M3d toSection = middle.topLeftCorner<3, 3>().transpose();
   const V3d axis = toSection * edge.axis() * (m_parameters.flipAxis ? -1.0 : 1.0);
   const V3d outward = edge.outward();
-  m_outwardAxis = external.modelInBase.topLeftCorner<3, 3>() * outward;
+  m_outwardAxis = native.modelInBase.topLeftCorner<3, 3>() * outward;
   m_inwardInSection = toSection * -outward;
   const V3d shift = m_parameters.tcpInEr.topRightCorner<3, 1>();
   const auto radial = normalize(V3d{shift.x(), 0.0, shift.z()});
@@ -253,18 +253,18 @@ QString ChamferPath::initializeExternal()
     return QStringLiteral("Cannot prove a regular tangent and non-reversing shoulder over the full trim.");
   m_cutCurvature = *curvature;
   if (!stagingPose(ChamferPhase::LeadIn) || !stagingPose(ChamferPhase::LeadOut))
-    return QStringLiteral("External lead or staging pose exceeds the numerical range.");
+    return QStringLiteral("Lead or staging pose exceeds the numerical range.");
   return {};
 }
 
-std::optional<ChamferPathSample> ChamferPath::externalSample(double cutFraction, double extensionMm) const
+std::optional<ChamferPathSample> ChamferPath::nativeSample(double cutFraction, double extensionMm) const
 {
-  const auto& external = *m_parameters.external;
-  if (external.reverseTravel) {
+  const auto& native = *m_parameters.native;
+  if (native.reverseTravel) {
     cutFraction = 1.0 - cutFraction;
     extensionMm = -extensionMm;
   }
-  const M4d frame = external.modelInBase * external.edge.curve->frame(cutFraction);
+  const M4d frame = native.modelInBase * native.edge.curve->frame(cutFraction);
   const V3d advance = extensionMm * frame.col(0).head<3>();
   ChamferPathSample sample;
   sample.edgePoint = frame.topRightCorner<3, 1>() + advance;
@@ -291,7 +291,7 @@ QString ChamferPath::initializeLeadFrames()
 
 V3d ChamferPath::stagingPoint() const
 {
-  if (m_parameters.external) return stagingPose(ChamferPhase::LeadIn)->topRightCorner<3, 1>();
+  if (m_parameters.native) return stagingPose(ChamferPhase::LeadIn)->topRightCorner<3, 1>();
   // The ellipse center is the intersection of the end plane and cylinder axis.
   return m_parameters.edge.center + m_parameters.stagingDistance * m_outwardAxis;
 }
@@ -304,7 +304,7 @@ std::optional<M4d> ChamferPath::stagingPose(ChamferPhase lead) const
   if (!endpoint) return std::nullopt;
   // Copy the free-end rotation exactly; only the origin changes for the LIN endpoint.
   M4d pose = endpoint->tcp;
-  if (m_parameters.external) {
+  if (m_parameters.native) {
     pose.topRightCorner<3, 1>() -= m_parameters.stagingDistance * endpoint->radialNormal;
     if (!pose.allFinite()) return std::nullopt;
   } else pose.block<3, 1>(0, 3) = stagingPoint();
@@ -313,7 +313,7 @@ std::optional<M4d> ChamferPath::stagingPose(ChamferPhase lead) const
 
 std::optional<ChamferPathSample> ChamferPath::evaluate(double angleRad) const
 {
-  if (m_parameters.external) return std::nullopt;
+  if (m_parameters.native) return std::nullopt;
   return machiningSample(angleRad, true);
 }
 
@@ -335,7 +335,7 @@ std::optional<ChamferPathSample> ChamferPath::machiningSample(double angleRad,
   const V3d r = radial / radialLength;
   const V3d planeNormal = edge.majorAxis.cross(edge.minorAxis);
   // In the longitudinal (r,k) section, this direction lies on the end plane
-  // and points away from the hole. c measures length along the end plane.
+  // and has an outward radial component. c measures length along the end plane.
   const auto faceDirection = normalize(r - (planeNormal.dot(r)
       / planeNormal.dot(m_outwardAxis)) * m_outwardAxis);
   if (!faceDirection) return std::nullopt;
@@ -372,11 +372,11 @@ std::optional<ChamferPathSample> ChamferPath::evaluatePhase(ChamferPhase phase, 
 {
   if (!std::isfinite(progress) || progress < 0.0 || progress > 1.0)
     return std::nullopt;
-  if (const auto& external = m_parameters.external) {
+  if (const auto& native = m_parameters.native) {
     switch (phase) {
-    case ChamferPhase::LeadIn: return externalSample(0.0, (progress - 1.0) * external->leadInMm);
-    case ChamferPhase::Machining: return externalSample(progress, 0.0);
-    case ChamferPhase::LeadOut: return externalSample(1.0, progress * external->leadOutMm);
+    case ChamferPhase::LeadIn: return nativeSample(0.0, (progress - 1.0) * native->leadInMm);
+    case ChamferPhase::Machining: return nativeSample(progress, 0.0);
+    case ChamferPhase::LeadOut: return nativeSample(1.0, progress * native->leadOutMm);
     }
     return std::nullopt;
   }
@@ -452,20 +452,20 @@ std::optional<ChamferArcDifferential> ChamferPath::phaseArcDifferential(
 {
   if (!std::isfinite(progress) || progress < 0.0 || progress > 1.0)
     return std::nullopt;
-  if (const auto& external = m_parameters.external) {
+  if (const auto& native = m_parameters.native) {
     switch (phase) {
-    case ChamferPhase::LeadIn: return ChamferArcDifferential{external->leadInMm, 0.0};
+    case ChamferPhase::LeadIn: return ChamferArcDifferential{native->leadInMm, 0.0};
     case ChamferPhase::Machining: {
-      if (nativeSpan > static_cast<int>(external->edge.curve->breaks.size())) return std::nullopt;
-      const bool reverse = external->reverseTravel;
-      const auto section = external->edge.curve->section(reverse ? 1.0 - progress : progress, nativeSpan);
+      if (nativeSpan > static_cast<int>(native->edge.curve->breaks.size())) return std::nullopt;
+      const bool reverse = native->reverseTravel;
+      const auto section = native->edge.curve->section(reverse ? 1.0 - progress : progress, nativeSpan);
       const double offset = m_tcpInSection(1, 3);
       const double speed = section.offsetSpeed(offset);
       const double derivative = section.speedDerivative - offset * section.turnDerivative;
       if (!positiveFinite(speed) || !std::isfinite(derivative)) return std::nullopt;
       return ChamferArcDifferential{speed, reverse ? -derivative : derivative};
     }
-    case ChamferPhase::LeadOut: return ChamferArcDifferential{external->leadOutMm, 0.0};
+    case ChamferPhase::LeadOut: return ChamferArcDifferential{native->leadOutMm, 0.0};
     }
     return std::nullopt;
   }
@@ -499,7 +499,7 @@ std::optional<ChamferArcDifferential> ChamferPath::phaseArcDifferential(
 
 std::optional<std::array<double, 3>> ChamferPath::phaseCurvatureBounds() const
 {
-  if (m_parameters.external)
+  if (m_parameters.native)
     return std::array<double, 3>{0.0, m_cutCurvature, 0.0};
   const auto& edge = m_parameters.edge;
   const V3d& axis = m_outwardAxis;

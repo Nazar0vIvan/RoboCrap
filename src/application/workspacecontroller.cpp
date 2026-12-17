@@ -34,7 +34,7 @@ void WorkspaceController::synchronizeMode()
 {
   // The mode shows the other end-effector model.
   setToolSelected(false);
-  if (m_mode != Machining) m_machining->stop();
+  if (m_mode != Machining) m_machining->stopDryRun();
   // QML cancels the old editor before tool/input settings change.
   emit modeChanged();
   synchronizeCalibration();
@@ -82,7 +82,7 @@ bool WorkspaceController::acceptsObject(SceneObject* object) const
   if (!object) return false;
   if (m_mode == Machining && object->kind() == SceneObject::ScanPath)
     return false;
-  return m_scene->calibrationObject(object) == calibrationActive();
+  return m_scene->belongsToCalibrationWorkspace(object) == calibrationActive();
 }
 
 void WorkspaceController::selectObject(quint32 id, bool additive)

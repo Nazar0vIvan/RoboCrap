@@ -31,7 +31,7 @@ class SceneObject final : public QObject
   Q_PROPERTY(QUrl sourceUrl READ sourceUrl CONSTANT FINAL)
   Q_PROPERTY(quint32 planarTarget READ planarTarget CONSTANT FINAL)
   // The saved machining path's QObject; null for every other kind.
-  Q_PROPERTY(QObject* geometry READ geometry CONSTANT FINAL)
+  Q_PROPERTY(QObject* machiningPathData READ machiningPathData CONSTANT FINAL)
   // Formatted {label, value} rows for the Properties panel.
   Q_PROPERTY(QVariantList properties READ properties NOTIFY propertiesChanged FINAL)
 
@@ -40,7 +40,7 @@ public:
   Q_ENUM(Kind)
   enum Classification { Unclassified, Rough, Precise };
   Q_ENUM(Classification)
-  using Shape = std::variant<std::monostate, BoundedPlane, BoundedCylinder, SceneEdge, SceneSphere, SceneTouchPath, SceneWorkpiece>;
+  using Shape = std::variant<std::monostate, BoundedPlane, BoundedCylinder, SceneEdge, SceneSphere, SceneTouchPath, SceneCadOwner>;
 
   std::optional<RoboCrap3D::DrawingObject> drawing(bool placementPreview = false) const;
   RoboCrap3D::DrawingDiagnostics drawingDiagnostics() const;
@@ -56,11 +56,11 @@ public:
   const BoundedCylinder* cylinder() const { return std::get_if<BoundedCylinder>(&m_shape); }
   const SceneEdge* edge() const { return std::get_if<SceneEdge>(&m_shape); }
   const SceneSphere* sphere() const { return std::get_if<SceneSphere>(&m_shape); }
-  const SceneWorkpiece* workpiece() const { return std::get_if<SceneWorkpiece>(&m_shape); }
+  const SceneCadOwner* cadOwner() const { return std::get_if<SceneCadOwner>(&m_shape); }
   const SceneTouchPath* touchPath() const { return std::get_if<SceneTouchPath>(&m_shape); }
   void setWorkpieceError(const QString& error);
-  quint32 planarTarget() const { return isRefineScan() && !touchPath()->source.sphereScan() ? touchPath()->source.target : 0; }
-  bool isRefineScan() const { return touchPath() && touchPath()->source.target != 0; }
+  quint32 planarTarget() const { return isScanPath() && !touchPath()->source.sphereScan() ? touchPath()->source.target : 0; }
+  bool isScanPath() const { return touchPath() && touchPath()->source.target != 0; }
   const ChamferMotion* machiningPath() const { return m_machiningPath ? &m_machiningPath->motion() : nullptr; }
   std::shared_ptr<const TimedMotion> playbackMotion() const;
   QVariantList properties() const;
@@ -69,7 +69,7 @@ public:
   Kind kind() const { return m_kind; }
   Classification classification() const {
     if (const auto* ball = sphere()) return ball->scanFolder.isEmpty() ? Rough : Precise;
-    if (const auto* part = workpiece()) return part->precise() ? Precise : Rough;
+    if (const auto* part = cadOwner()) return part->precise() ? Precise : Rough;
     return m_classification;
   }
   bool visible() const { return m_visible; }
@@ -79,7 +79,7 @@ public:
   bool showBallCenterSphere() const { return m_showBallCenterSphere; }
   bool showCompensatedSphere() const { return m_showCompensatedSphere; }
   QUrl sourceUrl() const { return m_sourceUrl; }
-  QObject* geometry() const { return m_machiningPath; }
+  QObject* machiningPathData() const { return m_machiningPath; }
 
 signals:
   void propertiesChanged();

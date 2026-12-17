@@ -2,7 +2,7 @@
 
 #include "trajectories/probetouchplan.h"
 #include "trajectories/timedmotion.h"
-#include "geometry/refinecontacts.h"
+#include "geometry/planarcontacts.h"
 #include "geometry/searchprofile.h"
 
 #include <QString>
@@ -74,11 +74,11 @@ struct ProbeScanObservation
 class ProbeTouchMotion
 {
 public:
-  static ProbeTouchMotionResult create(const ProbeTouchPlan& plan, const ChamferRobotSetup& robot);
+  static ProbeTouchMotionResult create(const ProbeTouchPlan& plan, const MotionRobotSetup& robot);
   // Nominal touch poses of the calibration and verification passes that the motion executes.
   const ProbeTouchPlan& plan() const { return m_plan; }
-  const QVector<ChamferJointPoint>& points() const { return m_timed.points(); }
-  const ChamferRobotSetup& robot() const { return m_timed.robot(); }
+  const QVector<TimedJointPoint>& points() const { return m_timed.points(); }
+  const MotionRobotSetup& robot() const { return m_timed.robot(); }
   std::variant<M4d, QString> measuredTcp(const V6d& joints) const;
   QVector<ProbeScanObservation> acquireScan(const QVector<SampledProbeSearch>& searches,
                                             const QVector<ProbeTouchDetection>& detections) const;
@@ -103,12 +103,12 @@ struct ProbeTouchMotionResult
 };
 
 // Numerical input owned by the worker during a standalone three-plane solve.
-struct RefineScan
+struct PlanarScan
 {
-  std::array<RoboCrap3D::RefinePlaneContacts, 3> planes;
-  ProbeGaugeMount mounting;
+  std::array<RoboCrap3D::PlanarFaceContacts, 3> planes;
+  CadMount mounting;
   double ballRadius = 0.0;
-  std::optional<ProbeTouchPlanParameters> sphere;
+  std::optional<SphereTouchParameters> sphere;
   std::optional<Eigen::AlignedBox3d> tableTop;
-  ProbeTouchMotionResult solve(const ChamferRobotSetup& robot, int group, double searchFeed) const;
+  ProbeTouchMotionResult solve(const MotionRobotSetup& robot, int group, double searchFeed) const;
 };

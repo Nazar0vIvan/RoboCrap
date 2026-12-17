@@ -16,7 +16,7 @@ DECL INT SUCCESS
 ; Number of job steps to execute; 0 executes all. Set on the smartPAD for the first runs.
 DECL INT StepLimit=0
 
-; Filled by READ_JOB from /RoboCrapJobs/shared_data.txt (header 4;1).
+; Filled by READ_JOB from /RoboCrapJobs/shared_data.txt (operation 1).
 DECL INT StepCount=393
 DECL INT StepKind[600]
 DECL INT StepTouch[600]

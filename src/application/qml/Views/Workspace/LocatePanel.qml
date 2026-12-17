@@ -20,18 +20,18 @@ QxPropertiesPanel {
   property string error: ""
 
   function loadFile(file: url) {
-    setPreview(threePlanes ? App.Calibration.previewGaugeFile(file) : App.Calibration.previewSphereFile(file))
+    setPreview(threePlanes ? App.Measuring.previewThreePlaneFile(file) : App.Measuring.previewSphereFile(file))
   }
   function setPreview(result: var) {
     preview = result
     error = result.error ?? ""
   }
   Component.onCompleted: {
-    if (workpiece) setPreview(App.Calibration.openWorkpiece(targetId))
+    if (workpiece) setPreview(App.Measuring.openWorkpiece(targetId))
     else loadFile("")
   }
   Connections {
-    target: App.Calibration
+    target: App.Measuring
     function onWorkpiecePreviewChanged(result) {
       if (root.workpiece) root.setPreview(result)
     }
@@ -50,7 +50,7 @@ QxPropertiesPanel {
     id: cadBrowse
     title: qsTr("Workpiece CAD model")
     nameFilters: [qsTr("STEP models (*.stp *.step *.STP *.STEP)")]
-    onAccepted: root.setPreview(App.Calibration.selectWorkpieceCad(selectedFile))
+    onAccepted: root.setPreview(App.Measuring.selectWorkpieceCad(selectedFile))
   }
 
   Label {
@@ -176,7 +176,7 @@ QxPropertiesPanel {
       text: qsTr("Apply")
       enabled: root.threePlanes ? !!root.preview.ready : !!root.preview.count
       onClicked: {
-        const failure = root.threePlanes ? App.Calibration.applyGaugePlacement() : App.Calibration.applySpherePlacement()
+        const failure = root.threePlanes ? App.Measuring.applyThreePlanePlacement() : App.Measuring.applySpherePlacement()
         if (!failure) root.closed()
         else root.applyFailed(failure)
       }

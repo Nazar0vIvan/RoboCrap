@@ -8,9 +8,8 @@ The repository stores the calibration SRC/DAT in `controller/krl/R1/Program/RSI/
 configuration in `controller/rsi_config/` and the shared KRL helpers in `controller/krl/R1/Program/UTILS/`.
 - `RSI_Probe_Calibration.src` and `RSI_Probe_Calibration.dat` (module `RSI_Probe_Calibration`) with
   the shared `PROBE_SEARCH()` and local `READ_JOB()`.
-- The caller creates only `RSI_ProbeMotion.rsi`. The Probe runtime export passed static review. The operator confirms the installed program and context match the repository. Equipment acceptance remains separate (see [hardware setup](../hardware_context/HARDWARE_SETUP.md)).
-- `REMOUNT_SHARE.src`, `READ_POS.src` and `READ_FRAME.src`: the helpers of
-  `RSI_Chamfer`.
+- The caller creates only `RSI_ProbeMotion.rsi`. The Probe runtime export passed static review. The operator's earlier confirmation covered the then-current program and context, not deployment of the operation-only reader. Equipment acceptance remains separate (see [hardware setup](../hardware_context/HARDWARE_SETUP.md)).
+- All three programs share `REMOUNT_SHARE.src`, `READ_POS.src`, `READ_FRAME.src`, `JOB_IO_STATUS.src` and `JOB_NOTIFY.src`. Both probe programs also use `READ_PROBE_STEPS()` in the Calibration SRC.
 
 PC side: Combined Generate and Sampling require current scan-qualified Precise placements of both SPH25 and EG22, the measuring TCP and the selected Search Feed. Neither Rough placement nor a calibration-derived sphere centre alone qualifies. There is no separate requirement for an applied calibration record. Sampling binds the generated combined path, measuring setup, SPH25 instance and accepted placement, and EG22 owner, session-local placement revision, transform matrix and current CAD. A replacement at the same pose is not the sampled mounting.
 The worker runs `sampleProbeCalibrationRsi` on the submitted motion. With RSI connected, the PC writes
@@ -20,7 +19,7 @@ operation/job acknowledgement, current fixture and tool inputs and live file dig
 ## AUT EXT start
 
 *Start Calibration* requires the selected, current measured combined job, its installed RSI table and current PLC Run conditions.
-Preparation opens the execution session, binds the operation, sampled job ID and execution UUID in memory and checks the live file against its sampled SHA-256 before requesting program 1.
+SceneJobController opens the attempt through RobotProgramRun, which retains the operation, sampled job ID and execution UUID. SceneJobController checks the live file against its sampled SHA-256 before RobotProgramRun requests program 1.
 For a new Start, the PLC sends PGNO 0 and `CELL.SRC` calls `RSI_Probe_Calibration ( )` in CASE 0 (`controller/krl/R1/cell.src`). After a Passive STOP, acknowledge the message on the smartPAD before using *Resume* to continue the same attempt.
 A new start requires `$IN_HOME`, because the program
 begins with `PTP HOME` and in AUT EXT there is no BCO run; after a `StepLimit` end or a missed search
@@ -90,10 +89,9 @@ one Search profile per sampled touch. For the M5 reference route, 1–48 are Cal
 
 ## shared_data.txt
 
-The controller reads `/RoboCrapJobs/shared_data.txt` after `REMOUNT_SHARE()`, from the PC share `C:/RoboCrapJobs/`. The sampled record stores the SHA-256 of the serialized file in `inputs.shared_data_sha256`. Live export uses the same byte array. A failed export publishes no new sampled folder and leaves the recorder unarmed. Earlier completed archives survive. The PC also checks the working bytes on Resume; continuation of the loaded step loop is not a fresh program entry. Version 4, CRLF rows, `;`
-separators, six-decimal floats and decimal integer S/T:
+The controller reads `/RoboCrapJobs/shared_data.txt` after `REMOUNT_SHARE()`, from the PC share `C:/RoboCrapJobs/`. The sampled record stores the SHA-256 of the serialized file in `inputs.shared_data_sha256`. Live export uses the same byte array. A failed export publishes no new sampled folder and leaves the recorder unarmed. Earlier completed archives survive. The PC also checks the working bytes on Resume; continuation of the loaded step loop is not a fresh program entry. The PC writes CRLF rows, `;` separators, six-decimal reals (XYZ in mm, ABC in degrees) and decimal integer S/T:
 
-1. `4;1` identifies job format 4 and operation 1 (Calibration).
+1. `1` alone identifies Combined Calibration. There is no format version.
 2. ToolFrame: flange-to-TCP XYZABC, without S/T.
 3. `$VEL.CP` in m/s: the Generate transfer feed (mm/s) / 1000.
 4. `$ACC.CP` in m/s²: the Generate transfer acceleration (mm/s²) / 1000.
@@ -111,21 +109,29 @@ Every target is the saved animation TCP of the step's end point, reproduced with
 CIRC auxiliary point lies on the start shell (sphere of radius contact distance + 3 mm) halfway
 along the arc, with the target's orientation.
 
-The row descriptions above specify what the PC writes. The local `READ_JOB()` requires
-`#DATA_OK`, Version 4 and Operation 1 on the header read. A mismatch closes the file before
-ToolFrame is read. Deploy the PC writer and both KRL readers together and repeat Sampling.
+After initial HOME, `READ_JOB()` requires exactly `1\r\n` before ToolFrame. Both rates must
+be positive and within `$VEL_MA.CP` and `$ACC_MA.CP` respectively. The reader checks 1–600
+steps before indexing, kinds 1–5, consecutive SEARCH numbers from 1, touch 0 otherwise
+and exactly one final HOME. A failure returns before applying job data or calling `RSI_CREATE`.
 
-`READ_FRAME` checks the ToolFrame read for `#DATA_OK`; the two CP scalar reads also check
-status, not the live CP limits. The reader requires `#DATA_OK` for the step count (1–600)
-and each command header (kind 1–5, initially 0; touch initially −1). SEARCH numbers must
-be consecutive from 1, every other kind must carry touch 0, and HOME must occur exactly
-once, as the last command. For each required POS, `READ_POS` checks `#DATA_OK`, S in 0–7
-and T in 0–63. None of these reads checks the exact conversion count. A successful job
-also requires a successful close. A read failure returns after the initial HOME and before
-`RSI_CREATE`; the next remount closes any file left open.
+### Shared reader checks
+
+With exclusive file access, `OPEN_JOB` remounts the share and opens the file in binary read mode.
+`JOB_HEADER` checks the program's own ASCII digit, CR and LF separately with synchronous
+`krl_fgetc`. A failed read or different byte rejects the header without reading payload.
+Every numeric `krl_fscanf` requires `RET1==#DATA_OK`, not a hit count. Check principal ABC
+(absolute limits 180°, 90°, 180°), S in 0–7 and T in 0–63 for poses with S/T.
+Conversion status alone does not establish exact payload row boundaries.
+
+Stop reading on failure. Only a valid payload proceeds to the tail: accept CR or LF until a
+non-successful `krl_fgetc` reports `MSG_NO=-4`. Reject any other byte or error. Close each
+opened handle once, including on header rejection. A close error fails the job independently.
+Log the failing operation and available status in Logbuch before cleanup; notifications never
+authorize motion. Follow the [reader-only checks and paired deployment](../WORKFLOW_VALIDATION.md#shared-job-readers-and-deployment)
+for the desktop, all three modules and helpers. Repeat Sampling before use.
 
 The PC removes the file with the other released controller exports at startup, accepted job replacement
-(External Chamfer, Planar or Sphere Scan or Calibration), source invalidation and orderly shutdown. Recovery retains ownership
+(Chamfer, Planar or Sphere Scan or Calibration), source invalidation and orderly shutdown. Recovery retains ownership
 until release. A removal failure is reported and blocks replacement. With the file absent KRL stops after HOME.
 
 ## KRL flow and failures
@@ -149,7 +155,7 @@ touch's `search_step` from that job's plan and include its retract. The M5 first
 
 Calibration RSI Sampling saves `plan.csv`, `shared_data.txt` and format-1 `session.json` with outcome `sampled` in its own timestamped calibration folder.
 Each **Start Calibration** opens one execution session. Passive STOP and Resume belong to that session.
-Leaving AUT EXT or the first stale PLC feedback before confirmed completion fails the session and revokes corrections. Fresh feedback cannot resume a failed attempt. Fresh Start permits drive preparation. From takeover, drive loss or unexplained APPL_RUN loss requires T1 recovery and a new attempt. ProbeRun must be in its running phase with no command pending when a subsequent PLC I/O frame
+Leaving AUT EXT or the first stale PLC feedback before confirmed completion fails the session and revokes corrections. Fresh feedback cannot resume a failed attempt. Fresh Start permits drive preparation. From takeover, drive loss or unexplained APPL_RUN loss requires T1 recovery and a new attempt. RobotProgramRun must be in its running phase with no command pending when a subsequent PLC I/O frame
 shows PGNO_REQ and PRO_ACT on, APPL_RUN off, step IDLE and IN_HOME on, with `$PERI_RDY` high, `$STOPMESS` clear and the PLC runner reporting Finished. P00 can clear APPL_RUN before raising PGNO_REQ. Wait through that frame only if every other handover condition except Finished holds. Recheck all conditions at PGNO_REQ. The PC must observe X1.1 low during the acknowledged application, then high and still high at CELL handover. Resume reports program 0 and preserves the original program 1 and both observations locally. A shortened StepLimit never sets output 2. The KRL program clears it before INI and sets it only after executing the validated final HOME and WAIT SEC 0.
 `calibration_completion.json` preserves the PLC evidence. The fit requires the complete ordered finite detection
 sequence, current sampled sources and the final capture acknowledgement for the same job and execution UUID.

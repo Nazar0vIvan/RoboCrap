@@ -2,9 +2,9 @@
 
 
 #include "robotgraphics.h"
-#include "refinecontacts.h"
 #include "stepimport.h"
-#include "geometry/straightedge.h"
+#include "geometry/planarcontacts.h"
+#include "geometry/nativechamferedge.h"
 
 #include <QObject>
 #include <QHash>
@@ -55,7 +55,7 @@ struct DrawingSphere {
 struct DrawingModel {
   QString path; // Absolute source locator.
   M4d modelInBase = M4d::Identity(); // Rigid placement of the native CAD frame in {B}, mm.
-  QString workpieceId = {};
+  QString cadOwnerId = {};
   CadSource imported = {}; // Pins the selected STEP topology independently of the source path.
   CadSource source(const QHash<QString, CadSource>& deployed) const {
     return imported ? imported : deployed.value(path);
@@ -125,14 +125,14 @@ struct DrawingFaceSelection {
   bool showAllPoints = false;
   QPoint highlighted;
   bool pickingPoints = false;
-  QString revisionError() const;
+  QString sourceFileDigestError() const;
   DrawingDiagnostics markers() const;
   DrawingGridPreview preview(QSize counts, QSizeF spacing, const QStringList& margins) const;
 };
 
 struct DrawingEdge {
   quint32 target = 0;
-  QString workpieceId, path, revision;
+  QString workpieceId, path, modelSha256;
   QByteArray fileSha256;
   M4d modelInBase = M4d::Identity();
   int index = 0;
@@ -157,8 +157,8 @@ struct ChamferEdgeSource {
 using EdgePick = std::variant<DrawingEdge, QString>;
 
 struct DrawingDocument {
-  const DrawingModel* workpieceModel(quint32 id) const;
-  DrawingFaceSelection workpieceFaces(quint32 id) const;
+  const DrawingModel* cadOwnerModel(quint32 id) const;
+  DrawingFaceSelection cadOwnerFaceSelection(quint32 id) const;
   DrawingFaceSelection face;
   DrawingChamferPreview chamfer;
   std::shared_ptr<const DrawingEdge> edge;
@@ -171,10 +171,10 @@ struct DrawingDocument {
 
 struct DrawingPose {
   QList<M4d> links;
-  M4d tool = M4d::Identity(); // Flange; places the spindle model.
-  std::optional<M4d> tcp;
-  std::optional<M4d> collet;
-  M4d measuringTool = M4d::Identity(); // Places the measuring model.
+  M4d spindleModelInBase = M4d::Identity(); // At the flange.
+  std::optional<M4d> spindleTcpInBase;
+  std::optional<M4d> erInBase;
+  M4d probeModelInBase = M4d::Identity();
 };
 
 class CadLoadWorker;
@@ -216,18 +216,18 @@ public:
   void setShowSpindleCollet(bool visible);
   void setActiveTool(RobotTool tool);
   void setSpindleFrames(const std::optional<M4d>& tcp, const std::optional<M4d>& collet);
-  Q_INVOKABLE void setRefineTarget(quint32 objectId);
-  Q_INVOKABLE QString showRefineFace(int index, bool reversed, bool picking);
-  RefineContacts refineContacts(const QJsonObject& job, quint32 liveTarget, const QString& revision) const;
-  Q_INVOKABLE QVariantMap restoreRefineGrids(const QJsonObject& job);
-  std::pair<QJsonObject, QString> planarDefinition(quint32 target, const QJsonArray& planes) const;
-  Q_INVOKABLE QVariantMap updateRefineGrid(QSize counts, QSizeF spacing, const QStringList& margins);
+  Q_INVOKABLE void setPlanarScanTarget(quint32 objectId);
+  Q_INVOKABLE QString showPlanarFace(int index, bool reversed, bool picking);
+  PlanarContactsResult planarContacts(const QJsonObject& definition, quint32 liveTarget, const QString& revision) const;
+  Q_INVOKABLE QVariantMap restorePlanarGrids(const QJsonObject& definition);
+  std::pair<QJsonObject, QString> makePlanarDefinition(quint32 target, const QJsonArray& planes) const;
+  Q_INVOKABLE QVariantMap updatePlanarGrid(QSize counts, QSizeF spacing, const QStringList& margins);
   Q_INVOKABLE void setGridVisibility(bool showAll, const QList<int>& assignedFaces);
   Q_INVOKABLE void setGridSelection(const QList<QPoint>& skipped, QPoint highlighted, bool picking);
-  const DrawingModel* workpieceModel(quint32 id) const { return m_document.workpieceModel(id); }
-  Q_INVOKABLE QString workpieceModelRevision(quint32 objectId) const;
-  QString workpieceRevisionError(quint32 id) const { return m_document.workpieceFaces(id).revisionError(); }
-  QString workpieceRevisionError(quint32 id, const QString& expected, const QString& changedMessage) const;
+  const DrawingModel* cadOwnerModel(quint32 id) const { return m_document.cadOwnerModel(id); }
+  Q_INVOKABLE QString cadModelSha256(quint32 objectId) const;
+  QString cadSourceError(quint32 id) const { return m_document.cadOwnerFaceSelection(id).sourceFileDigestError(); }
+  QString cadSourceError(quint32 id, const QString& expected, const QString& changedMessage) const;
   Q_INVOKABLE void setSelectedObjects(const QList<quint32>& ids);
   EdgePick pickedEdge(quint32 target);
   QString chamferBindingError(const DrawingEdge& binding) const;
@@ -241,7 +241,7 @@ public:
   Q_INVOKABLE void detachViewWindow(QWindow* window);
 
 signals:
-  void workpieceModelsChanged();
+  void cadModelsChanged();
   void stepLoaded(quint64 request, const RoboCrap3D::StepImport& result);
   void modelLoadFinished(const QString& path);
   void showSpindleTcpChanged();

@@ -37,16 +37,16 @@ public:
   virtual std::optional<PathTarget> target(qsizetype index, double seconds) const = 0;
 };
 
-// LIN or CIRC of a LinearProfile under one phase label.
-class LinearPath final : public TimedPath
+// LIN or CIRC of a TransferProfile under one phase label.
+class TransferPath final : public TimedPath
 {
 public:
-  LinearPath(const LinearProfile& profile, const QString& label) : m_profile(profile), m_label(label) {}
+  TransferPath(const TransferProfile& profile, const QString& label) : m_profile(profile), m_label(label) {}
   PathSchedule schedule() const override;
   std::optional<PathTarget> target(qsizetype index, double seconds) const override;
 
 private:
-  LinearProfile m_profile;
+  TransferProfile m_profile;
   QString m_label;
 };
 
@@ -55,11 +55,11 @@ private:
 class MotionBuilder
 {
 public:
-  explicit MotionBuilder(const ChamferRobotSetup& robot);
-  const ChamferTcpSolver& solver() const { return m_solver; }
+  explicit MotionBuilder(const MotionRobotSetup& robot);
+  const TcpSolver& solver() const { return m_solver; }
   // Configuration of the last point, the seed of the next IK.
   const RoboCrap3D::Kr10Kinematics::IkSolution& seed() const { return m_seed; }
-  const QVector<ChamferJointPoint>& points() const { return m_data.points; }
+  const QVector<TimedJointPoint>& points() const { return m_data.points; }
   RoboCrap3D::Kr10Kinematics::IkSolution home() const;
   // Smoothstep PTP from the last point to end, which becomes the seed.
   QString appendPtp(const RoboCrap3D::Kr10Kinematics::IkSolution& end, const QString& label);
@@ -73,10 +73,10 @@ private:
     qsizetype index = 0; // Path-local point of the failure.
     QString message; // Empty when the rates are accepted.
   };
-  RateIssue rateIssue(const QVector<ChamferJointPoint>& points, const QVector<V3d>& targets) const;
+  RateIssue rateIssue(const QVector<TimedJointPoint>& points, const QVector<V3d>& targets) const;
 
-  const ChamferRobotSetup& m_robot;
-  ChamferTcpSolver m_solver;
+  const MotionRobotSetup& m_robot;
+  TcpSolver m_solver;
   TimedMotionData m_data;
   RoboCrap3D::Kr10Kinematics::IkSolution m_seed;
 };
