@@ -64,7 +64,7 @@ set(runtime_roots
         "-DROBOCRAP_DEPLOY_CONFIG=${deploy_config}"
         "-DROBOCRAP_DEPLOY_DEST=$<TARGET_FILE_DIR:${target}>"
         -P "${deploy_script}"
-      COMMENT "Deploying OCCT libraries, resources, and CAD assets"
+      COMMENT "Deploying OCCT libraries, resources, CAD assets and icons"
       VERBATIM
     )
     install(CODE "
@@ -106,6 +106,18 @@ if(NOT EXISTS "${ROBOCRAP_DEPLOY_DEST}/devices.json")
   configure_file("${CMAKE_CURRENT_LIST_DIR}/../resources/deploy/config/devices.json"
                  "${ROBOCRAP_DEPLOY_DEST}/devices.json" COPYONLY)
 endif()
+# Discover defaults only during deployment. Keep locally replaced icons on subsequent deployments.
+set(icon_dest "${ROBOCRAP_DEPLOY_DEST}/resources/icons")
+file(GLOB icons "${CMAKE_CURRENT_LIST_DIR}/../resources/deploy/icons/*.svg")
+if(NOT icons)
+  message(FATAL_ERROR "No SVG icons found in resources/deploy/icons.")
+endif()
+foreach(icon IN LISTS icons)
+  get_filename_component(icon_name "${icon}" NAME)
+  if(NOT EXISTS "${icon_dest}/${icon_name}")
+    file(COPY "${icon}" DESTINATION "${icon_dest}")
+  endif()
+endforeach()
 file(COPY ${runtime_roots} ${resolved} DESTINATION "${ROBOCRAP_DEPLOY_DEST}")
 file(MAKE_DIRECTORY "${ROBOCRAP_DEPLOY_DEST}/resources/cad/kr10")
 file(COPY "${cad_source}/" DESTINATION "${ROBOCRAP_DEPLOY_DEST}/resources/cad/kr10"

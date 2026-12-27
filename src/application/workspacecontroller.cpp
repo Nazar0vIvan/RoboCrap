@@ -57,7 +57,8 @@ void WorkspaceController::synchronizeCalibration()
   if (next == m_activeMeasurement) return;
   const auto previous = std::exchange(m_activeMeasurement, next);
   emit measuringWorkspaceChanged();
-  if (previous != Geometry || !selectedMachiningInputId()) clearSelection();
+  const auto* object = selectedObject();
+  if (previous != Geometry || m_mode != Machining || !object || !object->edge()) clearSelection();
   setToolSelected(false);
 }
 
@@ -79,10 +80,10 @@ QVariantList WorkspaceController::edgeProperties() const
 
 bool WorkspaceController::acceptsObject(SceneObject* object) const
 {
-  if (!object) return false;
-  if (m_mode == Machining && object->kind() == SceneObject::ScanPath)
-    return false;
-  return m_scene->belongsToCalibrationWorkspace(object) == calibrationActive();
+  if (!object || m_scene->belongsToCalibrationWorkspace(object) != calibrationActive()) return false;
+  if (m_mode == Measuring) return object->kind() != SceneObject::MachiningPath;
+  if (object->kind() == SceneObject::Edge) return object->edge() != nullptr;
+  return object->kind() != SceneObject::ScanPath && object->classification() != SceneObject::Rough;
 }
 
 void WorkspaceController::selectObject(quint32 id, bool additive)
@@ -113,6 +114,8 @@ void WorkspaceController::pickObject(quint32 id, bool additive, bool edge)
     return;
   }
   selectObject(id, additive);
+  if (edge || additive || !id) return;
+  if (auto* object = selectedObject(); object && object->objectId() == id) emit objectPicked(object);
 }
 
 void WorkspaceController::selectTool()
@@ -169,10 +172,10 @@ bool WorkspaceController::selectGenerated(quint32 id, quint64 submittedAction)
 
 void WorkspaceController::pruneSelection()
 {
-  if (m_edge && !m_scene->findObject(m_edge->target)) return clearSelection();
+  if (m_edge && !acceptsObject(m_scene->findObject(m_edge->target))) return clearSelection();
   auto ids = m_selectedIds;
-  for (quint32 id : m_selectedIds)
-    if (!m_scene->findObject(id)) ids.removeOne(id);
+  for (quint32 id : std::as_const(m_selectedIds))
+    if (!acceptsObject(m_scene->findObject(id))) ids.removeOne(id);
   if (ids != m_selectedIds) setSelection(std::move(ids));
 }
 

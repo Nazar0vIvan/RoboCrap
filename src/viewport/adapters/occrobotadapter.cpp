@@ -58,11 +58,7 @@ QString OccRobotAdapter::clear()
 {
   m_loaded = false;
   QStringList errors;
-  try {
-    synchronizeSpindleFrames();
-  } catch (const Standard_Failure& failure) {
-    errors.append(QStringLiteral("axes: ") + QString::fromUtf8(failure.what()));
-  }
+  if (const auto frames = setToolFrames({}, {}); !frames.accepted) errors.append(frames.error);
   for (qsizetype i = m_partIds.size(); i > 0; --i) {
     const auto id = m_partIds[i - 1];
     try {
@@ -93,36 +89,23 @@ ViewportOperationResult OccRobotAdapter::applyTransforms(const DrawingPose& pose
       if (!m_scene.setPartTransform(m_partIds[i], toOccTransform(measuring ? pose.probeModelInBase : pose.spindleModelInBase)))
         return {false, operation + QStringLiteral(" rejected")};
     }
-    m_spindleTcpFrame = pose.spindleTcpInBase;
-    m_spindleColletFrame = pose.erInBase;
-    operation = QStringLiteral("tool axes");
-    synchronizeSpindleFrames();
   } catch (const Standard_Failure& failure) {
     if (link < linkCount) operation += QStringLiteral(" %1").arg(link + 1);
     return {false, operation + QStringLiteral(": ") + QString::fromUtf8(failure.what())};
   }
-  return {true, {}};
+  return setToolFrames(pose.toolTcpInBase, pose.erInBase);
 }
 
-ViewportOperationResult OccRobotAdapter::setSpindleFrames(const std::optional<M4d>& tcp,
-                                                          const std::optional<M4d>& collet)
+ViewportOperationResult OccRobotAdapter::setToolFrames(const std::optional<M4d>& tcp,
+                                                       const std::optional<M4d>& collet)
 {
-  m_spindleTcpFrame = tcp;
-  m_spindleColletFrame = collet;
   try {
-    synchronizeSpindleFrames();
+    m_scene.setToolTcpFrame(m_loaded && tcp ? std::optional<gp_Trsf>{toOccTransform(*tcp)} : std::nullopt);
+    m_scene.setSpindleColletFrame(m_loaded && collet ? std::optional<gp_Trsf>{toOccTransform(*collet)} : std::nullopt);
   } catch (const Standard_Failure& failure) {
-    return {false, QStringLiteral("Spindle axes: %1").arg(QString::fromUtf8(failure.what()))};
+    return {false, QStringLiteral("Tool axes: %1").arg(QString::fromUtf8(failure.what()))};
   }
   return {true, {}};
-}
-
-void OccRobotAdapter::synchronizeSpindleFrames()
-{
-  m_scene.setSpindleTcpFrame(m_loaded && m_spindleTcpFrame
-      ? std::optional<gp_Trsf>{toOccTransform(*m_spindleTcpFrame)} : std::nullopt);
-  m_scene.setSpindleColletFrame(m_loaded && m_spindleColletFrame
-      ? std::optional<gp_Trsf>{toOccTransform(*m_spindleColletFrame)} : std::nullopt);
 }
 
 ViewportOperationResult OccRobotAdapter::setActiveTool(RobotTool active)

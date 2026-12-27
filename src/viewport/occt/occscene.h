@@ -49,7 +49,7 @@ public:
 
   void updateCameraDependentObjects();
   // BASE-relative frame; empty hides the non-selectable TCP axes.
-  void setSpindleTcpFrame(const std::optional<gp_Trsf>& frame);
+  void setToolTcpFrame(const std::optional<gp_Trsf>& frame);
   // BASE-relative frame; empty hides the non-selectable ER axes.
   void setSpindleColletFrame(const std::optional<gp_Trsf>& frame);
   // Called once, by the viewport after construction.
@@ -72,7 +72,7 @@ private:
   std::map<PartId, std::pair<Handle(AIS_Shape), bool>> m_selectedParts;
   bool m_edgePicking = true;
   OccWorldAxes m_worldAxes;
-  OccWorldAxes m_spindleTcpAxes;
+  OccWorldAxes m_toolTcpAxes;
   OccWorldAxes m_spindleColletAxes;
   OccViewCube m_viewCube;
 };

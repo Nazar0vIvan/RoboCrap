@@ -15,6 +15,7 @@
 
 #include <cmath>
 #include <functional>
+#include <limits>
 #include <utility>
 
 #include <Font_FontMgr.hxx>
@@ -158,13 +159,14 @@ void OccController::setPlanarScanTarget(quint32 objectId)
   if (auto* drawing = viewport()) applySelection(*drawing);
 }
 
-QString OccController::showPlanarFace(int index, bool reversed, bool picking)
+QString OccController::showPlanarFace(int index, bool picking)
 {
   auto& face = m_document.face;
+  if (!face.target || m_document.selected != QList<quint32>{face.target} || m_document.chamfer.edge)
+    return tr("Select the Planar Scan target again.");
   const auto previous = face;
   if (face.index != index) face.highlighted = {};
   face.index = index;
-  face.reversed = reversed;
   face.picking = picking;
   if (auto* drawing = viewport()) {
     const auto result = drawing->setSelection();
@@ -187,8 +189,6 @@ PlanarContactsResult OccController::planarContacts(const QJsonObject& definition
     return tr("The workpiece model has changed. Reassign the three faces.");
 
   const auto planes = definition.value("planes").toArray();
-  const auto datums = face.source->nativeXyzDatums();
-  if (!datums.error.isEmpty()) return datums.error;
   const auto checked = checkGrid(target, planes, std::move(face));
   if (!checked.error.isEmpty()) return checked.error;
 
@@ -200,19 +200,11 @@ PlanarContactsResult OccController::planarContacts(const QJsonObject& definition
     result.faceIndex = plane.value("faceIndex").toInt();
     const auto& grid = *checked.grids.constFind(result.faceIndex);
     result.normal = grid.normal;
-    if (plane.value("reversed").toBool()) result.normal = -result.normal;
-    const V3d outward = datums.normals.row(role).transpose();
-    if ((result.normal - outward).norm() > Precision::Angular()
-        || std::abs(outward.dot(grid.points.front()) - datums.offsets[role]) > datums.toleranceMm)
-      return tr("%1 must use the workpiece's native datum plane and its outward approach side.").arg(result.role);
-    result.points.reserve(grid.points.size() - grid.skipped.size());
+    result.points.reserve(grid.points.size());
     for (int row = 0; row * grid.columns < grid.points.size(); ++row) {
       for (int col = 0; col < grid.columns; ++col) {
         const int offset = row * grid.columns + (row % 2 ? grid.columns - 1 - col : col);
-        const QPoint index = grid.indexAt(offset);
-        if (grid.skipped.contains(index)) continue;
-        const auto& point = grid.points.at(offset);
-        result.points.append({index, point});
+        if (grid.included(offset)) result.points.append({grid.indexAt(offset), grid.points.at(offset)});
       }
     }
   }
@@ -235,24 +227,10 @@ QVariantMap OccController::restorePlanarGrids(const QJsonObject& definition)
 std::pair<QJsonObject, QString> OccController::makePlanarDefinition(quint32 target, const QJsonArray& planes) const
 {
   const auto* model = m_document.cadOwnerModel(target);
-  if (!model || target != m_document.face.target || model->path != m_document.face.path
+  if (!model || target != m_document.face.target || model->path != m_document.face.path || !m_document.face.source
       || m_document.face.source != model->source(m_document.models))
     return {{}, tr("Select the current placed workpiece again.")};
-  QJsonArray saved;
-  for (const auto& entry : planes) {
-    const auto plane = entry.toObject();
-    QJsonArray margins;
-    for (const auto& text : plane.value("margins").toArray()) {
-      bool ok;
-      const double value = text.toString().toDouble(&ok);
-      if (!ok || !std::isfinite(value) || value < 0) return {{}, tr("Enter a finite, nonnegative margin on each side.")};
-      margins.append(value);
-    }
-    saved.append(QJsonObject{{"faceIndex", plane.value("faceIndex")}, {"reversed", plane.value("reversed")},
-        {"countsUV", plane.value("countsUV")}, {"spacingMmUV", plane.value("spacingMmUV")},
-        {"marginsMmLeftTopBottomRight", margins}, {"skippedUV", plane.value("skippedUV")}});
-  }
-  return {QJsonObject{{"planes", saved}}, {}};
+  return {QJsonObject{{"planes", planes}}, {}};
 }
 
 OccController::CheckedGrid OccController::checkGrid(
@@ -264,59 +242,52 @@ OccController::CheckedGrid OccController::checkGrid(
     return {{}, tr("Select the current placed workpiece again.")};
   if (const QString error = face.sourceFileDigestError(); !error.isEmpty()) return {{}, error};
   if (planes.size() != 3) return {{}, tr("Assign XPlane, YPlane and ZPlane.")};
+  const auto datums = face.source->nativeXyzDatums();
+  if (!datums.error.isEmpty()) return {{}, datums.error};
 
   Eigen::Matrix3d normals;
-  QSet<int> faces;
   QHash<int, DrawingGrid> grids;
   QVariantList spacing;
   for (int role = 0; role < 3; ++role) {
-    const QString name = QStringLiteral("%1Plane").arg(QStringLiteral("XYZ").at(role));
-    const QString prefix = name + QStringLiteral(": ");
+    const QString prefix = QStringLiteral("%1Plane: ").arg(QStringLiteral("XYZ").at(role));
     const auto draft = planes.at(role).toObject();
+    if (draft.size() != 4) return {{}, prefix + tr("Expected only face, counts, paddings and skipped cells.")};
     face.index = draft.value("faceIndex").toInt();
     if (face.index <= 0) return {{}, prefix + tr("Assign a planar face.")};
-    if (faces.contains(face.index)) return {{}, prefix + tr("Choose a different face for each role.")};
-    faces.insert(face.index);
+    if (grids.contains(face.index)) return {{}, prefix + tr("Choose a different face for each role.")};
     const auto amounts = draft.value("countsUV").toArray();
-    const auto pitches = draft.value("spacingMmUV").toArray();
-    if (amounts.size() != 2 || pitches.size() != 2) return {{}, prefix + tr("Expected two counts and pitches.")};
+    if (amounts.size() != 2) return {{}, prefix + tr("Expected two point counts.")};
     const QSize counts(amounts.at(0).toInt(), amounts.at(1).toInt());
-    for (const auto& pitch : pitches)
-      if (!pitch.isNull() && pitch.toDouble() <= 0) return {{}, prefix + tr("Expected positive spacing or automatic.")};
-    const QSizeF requested(pitches.at(0).toDouble(-1), pitches.at(1).toDouble(-1));
-    QStringList margins;
-    for (const auto& value : draft.value("marginsMmLeftTopBottomRight").toArray())
-      margins.append(QString::number(value.toDouble(-1), 'g', 17));
-    auto preview = face.preview(counts, requested, margins);
-    if (!preview.grid.fits) return {{}, prefix + preview.status};
+    auto preview = face.preview(counts, draft.value("paddingsMmLeftTopBottomRight").toArray());
+    if (!preview.status.isEmpty()) return {{}, prefix + preview.status};
+    auto& grid = preview.grid;
+    const V3d outward = datums.normals.row(role).transpose();
+    if ((grid.normal - outward).norm() > Precision::Angular()
+        || std::abs(outward.dot(grid.points.front()) - datums.offsets[role]) > datums.toleranceMm)
+      return {{}, prefix + tr("Choose the native datum plane with its outward approach side.")};
 
     const auto skipped = draft.value("skippedUV");
-    if (!skipped.isArray() || !draft.value("reversed").isBool()) return {{}, prefix + tr("Invalid plane draft.")};
-    QSet<QPoint> excluded;
+    if (!skipped.isArray()) return {{}, prefix + tr("Expected an array of skipped cells.")};
     for (const auto& value : skipped.toArray()) {
       const auto pair = value.toArray();
       if (pair.size() != 2) return {{}, prefix + tr("Expected a skipped U,V pair.")};
-      const QPoint index(pair.at(0).toInt(), pair.at(1).toInt());
-      if (index.x() < 1 || index.x() > counts.width()
-          || index.y() < 1 || index.y() > counts.height() || excluded.contains(index))
-        return {{}, prefix + tr("Each skipped index must occur once and lie inside the grid.")};
-      excluded.insert(index);
+      const auto u = pair.at(0).toInteger();
+      const auto v = pair.at(1).toInteger();
+      constexpr int maxIndex = std::numeric_limits<int>::max();
+      if (u < 1 || v < 1 || u > maxIndex || v > maxIndex)
+        return {{}, prefix + tr("Skipped U,V indices must be integers from 1 to %1.").arg(maxIndex)};
+      const QPoint index{int(u), int(v)};
+      if (grid.skipped.contains(index)) return {{}, prefix + tr("Duplicate skipped cell (%1,%2).").arg(u).arg(v)};
+      grid.skipped.insert(index);
     }
     QList<V3d> included;
-    for (int i = 0; i < preview.grid.points.size(); ++i) {
-      const QPoint index = preview.grid.indexAt(i);
-      if (excluded.contains(index)) continue;
-      if (preview.grid.invalid.contains(i))
-        return {{}, prefix + tr("Point (%1,%2) is off the trimmed face. Skip it or change the grid.")
-                                 .arg(index.x()).arg(index.y())};
-      included.append(preview.grid.points.at(i));
-    }
+    for (int i = 0; i < grid.points.size(); ++i)
+      if (grid.included(i)) included.append(grid.points.at(i));
     if (included.size() < 3) return {{}, prefix + tr("At least three included points are required.")};
     const auto plane = Plane::fromPoints(included);
     if (!plane) return {{}, prefix + tr("Included points must be distinct and noncollinear.")};
     normals.row(role) = plane->normal().transpose();
-    preview.grid.skipped = std::move(excluded);
-    grids.insert(face.index, std::move(preview.grid));
+    grids.insert(face.index, std::move(grid));
     spacing.append(preview.spacing);
   }
   const Eigen::JacobiSVD<Eigen::Matrix3d> svd(normals);
@@ -327,10 +298,10 @@ OccController::CheckedGrid OccController::checkGrid(
   return {std::move(spacing), {}, std::move(grids)};
 }
 
-QVariantMap OccController::updatePlanarGrid(QSize counts, QSizeF spacing, const QStringList& margins)
+QVariantMap OccController::updatePlanarGrid(QSize counts, const QJsonArray& paddings)
 {
   auto& face = m_document.face;
-  auto [grid, status, usedSpacing] = face.preview(counts, spacing, margins);
+  auto [grid, status, usedSpacing] = face.preview(counts, paddings);
   const auto invalid = grid.invalid.values();
   if (face.index) {
     auto& stored = face.grids[face.index];
@@ -359,14 +330,21 @@ void OccController::setGridVisibility(bool showAll, const QList<int>& assignedFa
 void OccController::setGridSelection(const QList<QPoint>& skipped, QPoint highlighted, bool picking)
 {
   auto& face = m_document.face;
-  face.pickingPoints = picking && face.index && !face.picking;
+  const bool wasPicking = std::exchange(face.pickingPoints, picking && face.index && !face.picking);
   if (!face.index) return;
   auto& grid = face.grids[face.index];
   const QSet<QPoint> indices(skipped.begin(), skipped.end());
-  if (grid.skipped == indices && face.highlighted == highlighted) return;
-  grid.skipped = indices;
-  face.highlighted = highlighted;
-  if (auto* drawing = viewport()) applySelection(*drawing);
+  if (grid.skipped != indices || face.highlighted != highlighted) {
+    grid.skipped = indices;
+    face.highlighted = highlighted;
+    if (auto* drawing = viewport()) applySelection(*drawing);
+  } else if (wasPicking != face.pickingPoints) {
+    try {
+      if (auto* drawing = viewport()) drawing->clearHover();
+    } catch (const Standard_Failure& failure) {
+      emit message(tr("Cannot clear viewport hover: %1").arg(QString::fromUtf8(failure.what())), true);
+    }
+  }
 }
 
 void OccController::removeObject(quint32 id)
@@ -412,6 +390,13 @@ void OccController::setDraftAxis(const std::optional<DrawingAxis>& axis)
   if (!result.error.isEmpty()) emit message(result.error, true);
 }
 
+void OccController::setShowProbeTcp(bool visible)
+{
+  if (m_showProbeTcp == visible) return;
+  m_showProbeTcp = visible;
+  emit showProbeTcpChanged();
+}
+
 void OccController::setShowSpindleTcp(bool visible)
 {
   if (m_showSpindleTcp == visible) return;
@@ -433,13 +418,17 @@ void OccController::setActiveTool(RobotTool tool)
   if (m_window) m_window->setActiveTool(tool);
 }
 
-void OccController::setSpindleFrames(const std::optional<M4d>& tcp, const std::optional<M4d>& collet)
+void OccController::setToolFrames(const DrawingPose& pose)
 {
-  m_pose.spindleTcpInBase = tcp;
-  m_pose.erInBase = collet;
-  auto* drawing = viewport();
-  if (!drawing) return;
-  if (const auto frames = drawing->setSpindleFrames(tcp, collet); !frames.accepted) emit message(frames.error, true);
+  m_pose.toolTcpInBase = pose.toolTcpInBase;
+  m_pose.erInBase = pose.erInBase;
+  if (!isReady()) {
+    // Calibration may move the ball centre while the native surface is absent.
+    m_pose.probeModelInBase = pose.probeModelInBase;
+    return;
+  }
+  const auto frames = viewport()->setToolFrames(pose.toolTcpInBase, pose.erInBase);
+  if (!frames.accepted) emit message(frames.error, true);
 }
 
 EdgePick OccController::pickedEdge(quint32 target)
@@ -521,8 +510,8 @@ void OccController::createWindow()
   QObject::connect(m_window, &OccViewWindow::errorOccurred, this, &OccController::setError);
   QObject::connect(m_window, &QObject::destroyed, this, &OccController::onViewWindowDestroyed);
   QObject::connect(m_window, &OccViewWindow::deleteSelectionRequested, this, &OccController::deleteSelectionRequested);
-  if (m_visuals && m_shapes) m_window->setScene(*m_visuals, m_shapes);
   m_window->setActiveTool(m_activeTool);
+  if (m_visuals && m_shapes) m_window->setScene(*m_visuals, m_shapes);
   emit viewWindowChanged();
 }
 

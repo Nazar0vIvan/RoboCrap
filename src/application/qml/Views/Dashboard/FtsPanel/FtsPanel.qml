@@ -25,10 +25,12 @@ QxGroupBox {
       Layout.fillWidth: true
       Layout.minimumWidth: 0
       Layout.preferredWidth: 0
+      Layout.preferredHeight: Math.ceil(messageMetrics.height)
+      FontMetrics { id: messageMetrics; font: Fonts.body }
       opacity: recordingError || !root.connected ? 1 : 0
       text: recordingError || qsTr("Connect FTS in Settings.")
       color: recordingError ? Colors.maxColor : Colors.foreground.medium
-      font: Fonts.caption
+      font: recordingError ? Fonts.body : Fonts.caption
       clip: true
       textFormat: Text.PlainText
       maximumLineCount: 1

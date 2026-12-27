@@ -6,7 +6,6 @@
 #include "sceneendeffectors.h"
 #include "sceneplayback.h"
 
-#include <QList>
 #include <QObject>
 #include <QString>
 #include <QTimer>
@@ -119,7 +118,7 @@ private:
   bool selectGenerated(quint32 id) { return m_workspace->selectGenerated(id, m_submittedAction); }
   void finishCalculation();
   void finishCombined(ProbeTouchMotionResult result);
-  void onObjectAdded(SceneObject* object);
+  void synchronizeVisibility(SceneObject* object);
   void setError(const QString& error);
   void onMeasuringTcpChanged();
   void setCalibrationReviewError(const QString& error);
@@ -132,7 +131,6 @@ private:
   SceneScan m_scan;
   quint32 m_sphereId = 0;
   quint32 m_pathId = 0; // Combined sphere and gauge path.
-  QList<quint32> m_hiddenIds; // Objects hidden on entry, shown again on exit.
   QString m_error;
   QString m_sphereError; // Sphere restoration or drawing error for calibration.
   QJsonObject m_sphereDraft;

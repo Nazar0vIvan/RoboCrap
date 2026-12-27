@@ -48,7 +48,7 @@ public:
   Q_INVOKABLE bool belongsToCalibrationWorkspace(SceneObject* object) const;
   Q_INVOKABLE QJsonObject planarDefinition(quint32 target) const;
   QString planarMountError(quint32 target, const ProbeTouchPlan& plan) const;
-  QString cadBindingError(quint32 target, const QString& expected) const;
+  Q_INVOKABLE QString cadBindingError(quint32 target, const QString& expected) const;
   void removePlacementPaths(quint32 target);
   QList<quint32> scanPathIds(quint32 target = 0) const;
   std::pair<quint32, QString> publishScanPath(const ScanPathSource& source, ProbeTouchMotion motion, bool fromSaved);

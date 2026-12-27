@@ -377,9 +377,7 @@ SceneObject* SceneModel::addCombinedCalibrationPath(SceneTouchPath path, const Q
 
 void SceneModel::onObjectVisibilityChanged()
 {
-  auto* object = qobject_cast<SceneObject*>(sender());
-  if (m_viewport && object) m_viewport->setObjectVisible(object->objectId(), object->visible());
-  emit objectVisibilityChanged(object);
+  if (auto* object = qobject_cast<SceneObject*>(sender())) emit objectVisibilityChanged(object);
 }
 
 void SceneModel::onObjectDiagnosticOverlaysChanged()
@@ -458,6 +456,7 @@ QString SceneModel::restorePlacementDrawing(const QString& key, bool keepDraft)
       m_viewport->removeObject(id);
       return error;
     }
+    emit objectVisibilityChanged(current);
   } else {
     m_viewport->removeObject(id);
   }
@@ -470,9 +469,12 @@ SceneObject* SceneModel::acceptStagedPlacement(const QString& key)
   auto* staged = m_staged.take(key);
   Q_ASSERT(staged);
   if (auto* current = findObject(staged->objectId())) {
+    const auto classification = current->classification();
     current->setShape(staged->takeShape());
     delete staged;
+    emit objectVisibilityChanged(current);
     emit current->propertiesChanged();
+    if (current->classification() != classification) emit objectsChanged();
     return current;
   }
   return publishObject(staged);
@@ -487,7 +489,10 @@ bool SceneModel::setSphereDisplay(SceneObject* object, bool ballCenter, bool com
   if (!m_viewport) return true;
   // Inserting an installed id replaces its drawing only after the new one is accepted.
   const auto drawing = object->drawing();
-  if (drawing && m_viewport->insertObject(*drawing).accepted) return true;
+  if (drawing && m_viewport->insertObject(*drawing).accepted) {
+    emit objectVisibilityChanged(object);
+    return true;
+  }
   object->setSphereDisplay(ballCenterBefore, compensatedBefore);
   return false;
 }

@@ -131,7 +131,7 @@ QString OccSceneAdapter::removeParts(const std::vector<OccScene::PartId>& ids)
 }
 
 std::pair<OccSceneAdapter::Presentation, QString> OccSceneAdapter::createPresentation(
-    const DrawingObject& object, const M4d& markerPlacement)
+    const DrawingObject& object, const std::optional<M4d>& gridPlacement)
 {
   Presentation result;
   result.visible = object.visible;
@@ -163,16 +163,18 @@ std::pair<OccSceneAdapter::Presentation, QString> OccSceneAdapter::createPresent
       const auto markers = markerShape(*group);
       if (!markers) continue;
       OccPartProps props;
-      props.transform = toOccTransform(markerPlacement);
-      props.color = group == &object.diagnostics.redMarkers ? rgb(255, 0, 0)
-                                                               : Quantity_Color(1.0, 0.85, 0.15, Quantity_TOC_RGB);
+      if (gridPlacement) props.transform = toOccTransform(*gridPlacement);
       props.topmost = true;
       props.fitExcluded = true;
-      props.markerSize = 3.0;
       if (group == &object.diagnostics.highlightedMarkers) {
         props.markerType = Aspect_TOM_O;
-        props.markerSize *= 3;
+        props.markerSize = 9.0;
         props.color = kHoverColor;
+      } else {
+        props.markerSize = gridPlacement ? 5.0 : 3.0;
+        if (gridPlacement) props.markerType = Aspect_TOM_POINT;
+        props.color = group == &object.diagnostics.redMarkers ? rgb(255, 0, 0)
+                    : gridPlacement ? rgb(0, 255, 0) : Quantity_Color(1.0, 0.85, 0.15, Quantity_TOC_RGB);
       }
       props.wireframe = true;
       shapes.append({*markers, props});
@@ -275,15 +277,16 @@ ViewportOperationResult OccSceneAdapter::setDraftAxis(const std::optional<Drawin
                                                       const DrawingDiagnostics* faceGrid, const M4d& markerPlacement)
 {
   auto& parts = faceGrid ? m_faceAxisParts : m_axisParts;
-  if (!axis && parts.empty() && (!faceGrid || (faceGrid->markers.isEmpty() && faceGrid->redMarkers.isEmpty()
-      && faceGrid->normalLines.isEmpty() && faceGrid->highlightedMarkers.isEmpty())))
+  const bool hasGrid = faceGrid && (!faceGrid->markers.isEmpty() || !faceGrid->redMarkers.isEmpty()
+                                    || !faceGrid->highlightedMarkers.isEmpty());
+  if (!axis && parts.empty() && !hasGrid && (!faceGrid || faceGrid->normalLines.isEmpty()))
     return {true, {}};
   DrawingObject object;
   if (faceGrid) object.diagnostics = *faceGrid;
   if (axis) {
     object.parts.append({axis->arrowLines(), {{180, 35, 125}, 3.0, true, 0.0, faceGrid != nullptr}});
   }
-  auto [replacement, error] = createPresentation(object, markerPlacement);
+  auto [replacement, error] = createPresentation(object, hasGrid ? std::optional{markerPlacement} : std::nullopt);
   if (!error.isEmpty()) return {false, error};
   error = removeParts(parts);
   parts = replacement.parts();

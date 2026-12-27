@@ -34,8 +34,8 @@ Window {
   color: Colors.background.dp00
   width: minimumWidth
   height: minimumHeight
-  minimumWidth: 514
-  minimumHeight: !scan ? 415 : sphere ? 322 : 406
+  minimumWidth: !scan ? 400 : sphere ? 404 : 416
+  minimumHeight: !scan ? 328 : sphere ? 248 : 308
   maximumWidth: minimumWidth
   maximumHeight: minimumHeight
 
@@ -44,6 +44,12 @@ Window {
     color: Colors.foreground.high
     font: Fonts.body
     clip: true
+  }
+
+  component Divider: Rectangle {
+    Layout.fillWidth: true
+    implicitHeight: Metrics.w1
+    color: Colors.background.dp24
   }
 
   ColumnLayout {
@@ -55,24 +61,18 @@ Window {
       visible: root.scan
       Layout.fillWidth: true
       Layout.minimumWidth: 0
-      Layout.preferredHeight: 37
-      text: root.sphere ? qsTr("%1 centre in {B}").arg(root.targetName)
-                        : qsTr("%1 frame in {B}").arg(root.targetName)
+      Layout.preferredHeight: Metrics.h24
+      text: root.targetName
       font: Fonts.subtitle
       Accessible.name: text
     }
 
-    Rectangle {
-      visible: root.scan
-      Layout.fillWidth: true
-      Layout.preferredHeight: Metrics.w1
-      color: Colors.background.dp24
-    }
+    Divider { visible: root.scan }
 
     RowLayout {
       visible: root.scan
       Layout.fillWidth: true
-      Layout.fillHeight: true
+      Layout.fillHeight: false
       uniformCellSizes: true
       spacing: Metrics.sp0
 
@@ -84,15 +84,15 @@ Window {
           readonly property bool relative: index === 1
           Layout.fillWidth: true
           Layout.preferredWidth: 0
-          Layout.alignment: Qt.AlignBottom
 
           ResultText {
-            id: columnTitle
+            font: Fonts.subtitle
             width: section.width
-            height: 35
+            height: Metrics.sp36
+            verticalAlignment: Text.AlignVCenter
             text: section.relative
-                  ? (root.sphere ? qsTr("Displacement in {B}") : qsTr("Displacement in previous {W}"))
-                  : (root.sphere ? qsTr("Fitted centre") : qsTr("Fitted frame in {B}"))
+                  ? (root.sphere ? qsTr("Displacement in previous {S}") : qsTr("Displacement in previous {W}"))
+                  : (root.sphere ? qsTr("Fitted centre in {B}") : qsTr("Fitted frame in {B}"))
           }
 
           Repeater {
@@ -102,18 +102,19 @@ Window {
               required property int index
               required property real modelData
               width: section.width
-              height: 28
+              height: Metrics.sp20
               fixedLabelWidth: true
-              labelWidth: section.relative ? Metrics.sp40 : Metrics.w24
+              labelWidth: Metrics.w24
               labelText: (section.relative ? "Δ" : "") + "XYZABC"[axisRow.index]
-              labelFont: columnTitle.font
 
               ResultText {
                 Layout.fillWidth: true
-                rightPadding: Metrics.sp24
+                rightPadding: Metrics.sp36
                 horizontalAlignment: implicitWidth > width ? Text.AlignLeft : Text.AlignRight
-                text: (axisRow.modelData >= 0 ? "+" : "") + axisRow.modelData.toFixed(4)
-                      + (axisRow.index < 3 ? " mm" : "°")
+                text: {
+                  const value = Math.abs(axisRow.modelData) < 0.00005 ? 0 : axisRow.modelData
+                  return (value >= 0 ? "+" : "") + value.toFixed(4) + (axisRow.index < 3 ? " mm" : "°")
+                }
               }
             }
           }
@@ -121,73 +122,76 @@ Window {
       }
     }
 
-    ListView {
+    Column {
       id: calibrationRows
       visible: !root.scan
       Layout.fillWidth: true
-      Layout.fillHeight: true
-      Layout.minimumHeight: 0
-      clip: true
-      boundsBehavior: Flickable.StopAtBounds
-      ScrollBar.vertical: ScrollBar { id: rowScroll }
-      model: root.rows
-      delegate: RowLayout {
-        id: resultRow
-        required property var modelData
-        width: calibrationRows.width - rowScroll.implicitWidth
-        height: 28
-        spacing: Metrics.sp4
+      Layout.preferredWidth: 0
+      Layout.preferredHeight: 9 * Metrics.sp20
 
-        ResultText {
-          text: resultRow.modelData.label + ":"
-          textFormat: Text.RichText
-          Layout.alignment: Qt.AlignBaseline
-        }
+      Repeater {
+        model: root.rows
+        delegate: RowLayout {
+          id: resultRow
+          required property var modelData
+          width: calibrationRows.width
+          height: Metrics.sp20
+          spacing: Metrics.sp4
 
-        ResultText {
-          Layout.fillWidth: true
-          Layout.minimumWidth: 0
-          Layout.alignment: Qt.AlignBaseline
-          text: resultRow.modelData.value
+          ResultText {
+            text: resultRow.modelData.label + ":"
+            textFormat: Text.RichText
+            Layout.alignment: Qt.AlignBaseline
+          }
+
+          ResultText {
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            Layout.alignment: Qt.AlignBaseline
+            text: resultRow.modelData.value
+          }
         }
       }
     }
 
-    Flickable {
-      id: errorView
-      Layout.fillWidth: true
-      Layout.minimumHeight: root.scan ? Metrics.h32 : Metrics.sp20
-      Layout.maximumHeight: Layout.minimumHeight
-      contentHeight: errorText.implicitHeight
-      boundsBehavior: Flickable.StopAtBounds
-      clip: true
-      ScrollBar.vertical: ScrollBar { id: errorScroll }
-
-      Label {
-        id: errorText
-        width: errorView.width - errorScroll.implicitWidth
-        text: root.error
-        textFormat: Text.PlainText
-        color: Colors.maxColor
-        font: Fonts.body
-        wrapMode: Text.Wrap
-        onTextChanged: errorView.contentY = 0
-      }
-    }
+    Divider { Layout.topMargin: Metrics.sp8 }
 
     ResultText {
       Layout.fillWidth: true
-      Layout.preferredHeight: root.scan ? Metrics.h24 : 2 * Metrics.h24
+      Layout.fillHeight: true
+      Layout.topMargin: Metrics.sp10
+      verticalAlignment: Text.AlignTop
       text: !root.scan ? qsTr("Reassign the ball centre, sphere centre and effective radii\nbased on the calibration results?")
-                       : root.sphere ? qsTr("Apply this centre and recalculate affected Planar paths?")
-                                     : qsTr("Apply this frame and recalculate affected Planar paths?")
+                       : root.sphere ? qsTr("Apply this centre and recalculate affected Planar Scan paths?")
+                                     : qsTr("Apply this frame and recalculate its Planar Scan path, if saved?")
     }
 
     QxButton.ActionRow {
-      Layout.alignment: Qt.AlignHCenter
-      Layout.topMargin: Metrics.sp8
+      Layout.fillWidth: true
+      Layout.fillHeight: false
+
+      Flickable {
+        id: errorView
+        Layout.fillWidth: true
+        Layout.preferredHeight: reassign.implicitHeight
+        contentWidth: width
+        contentHeight: errorText.implicitHeight
+        boundsBehavior: Flickable.StopAtBounds
+        clip: true
+        ScrollBar.vertical: ScrollBar { id: errorScroll }
+
+        ResultText {
+          id: errorText
+          width: Math.max(0, errorView.width - errorScroll.implicitWidth)
+          text: root.error
+          color: Colors.maxColor
+          wrapMode: Text.Wrap
+          onTextChanged: errorView.contentY = 0
+        }
+      }
 
       QxButton {
+        id: reassign
         text: qsTr("Reassign")
         onClicked: root.reassignRequested()
       }

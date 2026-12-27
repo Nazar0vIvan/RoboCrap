@@ -100,10 +100,7 @@ else()
   )
 endif()
 
-target_sources(robocrap PRIVATE
-  "${PROJECT_SOURCE_DIR}/resources/qrc/icons.qrc"
-  "${PROJECT_SOURCE_DIR}/resources/qrc/fonts.qrc"
-)
+target_sources(robocrap PRIVATE "${PROJECT_SOURCE_DIR}/resources/qrc/fonts.qrc")
 target_include_directories(robocrap PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}
   ${CMAKE_CURRENT_SOURCE_DIR}/scene

@@ -18,25 +18,22 @@ QxPropertiesPanel {
   required property bool colletVisible
   signal closeRequested()
   signal posesRequested(var colletValues, var tcpValues)
-  signal measuringTcpRequested(var tcpValues)
   signal tcpVisibilityRequested(bool visible)
   signal colletVisibilityRequested(bool visible)
 
+  readonly property int axisLabelWidth: 15
+  readonly property int inputWidth: Math.max(0, Math.min(72,
+      Math.floor((scroll.availableWidth - 3 * root.axisLabelWidth - 2 * Metrics.sp8) / 3)))
   property list<string> drafts: []
   readonly property bool validDraft: root.drafts.length === 6
       && root.drafts.every(value => value.trim().length > 0 && isFinite(Number(value)))
 
   function formatReal(value) {
+    if (value === undefined) return ""
     return (Math.abs(value) < 0.00005 ? 0 : value).toFixed(4)
   }
-  function poseDraft(values) {
-    const result = []
-    for (let i = 0; i < 6; ++i)
-      result.push(i < values.length ? root.formatReal(values[i]) : root.measuring ? "" : "0.0000")
-    return result
-  }
   function loadTcpDraft() {
-    root.drafts = root.poseDraft(root.tcp)
+    root.drafts = root.measuring ? [] : root.tcp.map(value => root.formatReal(value))
   }
   function editValue(index, value) {
     const values = root.drafts.slice()
@@ -44,11 +41,24 @@ QxPropertiesPanel {
     root.drafts = values
   }
   onTcpChanged: root.loadTcpDraft()
-  // Reopening shows the stored pose, not edits left unapplied at Close.
+  // Reopening discards any unapplied spindle edits.
   onVisibleChanged: if (root.visible) root.loadTcpDraft()
   Component.onCompleted: root.loadTcpDraft()
-  title: root.measuring ? qsTr("Measuring End Effector") : qsTr("Spindle End Effector")
+  title: root.measuring ? qsTr("Probe End Effector") : qsTr("Spindle End Effector")
   implicitHeight: fields.implicitHeight + topPadding + bottomPadding
+
+  DoubleValidator {
+    id: tcpValidator
+    locale: "C"
+    decimals: 4
+    notation: DoubleValidator.StandardNotation
+  }
+
+  component Divider: Rectangle {
+    Layout.fillWidth: true
+    implicitHeight: Metrics.w1
+    color: Colors.background.dp24
+  }
 
   ScrollView {
     id: scroll
@@ -69,7 +79,7 @@ QxPropertiesPanel {
           required property int index
           required property string modelData
           Layout.fillWidth: true
-          spacing: Metrics.sp4
+          spacing: 0
           Label {
             Layout.fillWidth: true
             text: measurement.modelData
@@ -89,122 +99,102 @@ QxPropertiesPanel {
           }
         }
       }
-      Label {
-        Layout.fillWidth: true
-        visible: !root.measuring
-        text: qsTr("ER collet pose relative to flange")
-        clip: true
-        font: Fonts.body
-        color: Colors.foreground.medium
-      }
+      Divider { visible: root.measuring }
       Repeater {
-        model: 6
-        delegate: QxHField {
-          id: colletCoordinate
+        model: root.measuring ? 1 : 2
+        delegate: ColumnLayout {
+          id: pose
           required property int index
+          readonly property bool collet: !root.measuring && pose.index === 0
+          readonly property string frame: pose.collet ? qsTr("ER") : root.measuring ? qsTr("Probe TCP") : qsTr("Spindle TCP")
           Layout.fillWidth: true
-          visible: !root.measuring
-          labelWidth: Metrics.sp24
-          labelText: ["X", "Y", "Z", "A", "B", "C"][colletCoordinate.index]
-          QxTextInput {
-            Layout.fillWidth: true
-            Layout.minimumWidth: 0
-            readOnly: true
-            text: root.poseDraft(root.colletPose)[colletCoordinate.index]
-            Accessible.name: qsTr("ER %1").arg(colletCoordinate.labelText)
-          }
+          spacing: Metrics.sp10
+
           Label {
-            text: colletCoordinate.index < 3 ? qsTr("mm") : qsTr("deg")
-            font: Fonts.caption
+            Layout.fillWidth: true
+            text: pose.collet ? qsTr("ER collet pose relative to flange")
+                  : root.measuring ? qsTr("Ruby ball centre relative to flange") : qsTr("TCP pose relative to ER")
+            textFormat: Text.PlainText
+            clip: true
+            font: Fonts.subtitle
             color: Colors.foreground.medium
           }
-        }
-      }
-      QxHField {
-        Layout.fillWidth: true
-        visible: !root.measuring
-        labelText: qsTr("ER trihedron")
-        QxCheckBox {
-          checked: root.colletVisible
-          Accessible.name: qsTr("ER trihedron visible")
-          onClicked: root.colletVisibilityRequested(checked)
-        }
-        Label {
-          text: qsTr("Visible")
-          color: Colors.foreground.high
-          font: Fonts.body
-        }
-        Item { Layout.fillWidth: true }
-      }
-      Label {
-        Layout.fillWidth: true
-        text: root.measuring ? qsTr("Ruby ball centre relative to flange") : qsTr("TCP pose relative to ER")
-        clip: true
-        font: Fonts.body
-        color: Colors.foreground.medium
-      }
-      Repeater {
-        model: 6
-        delegate: QxHField {
-          id: coordinate
-          required property int index
-          Layout.fillWidth: true
-          labelWidth: Metrics.sp24
-          labelText: ["X", "Y", "Z", "A", "B", "C"][coordinate.index]
-          QxTextInput {
-            id: input
-            Layout.fillWidth: true
-            Layout.minimumWidth: 0
-            text: root.drafts[coordinate.index] ?? ""
-            Accessible.name: qsTr("TCP %1").arg(coordinate.labelText)
-            validator: DoubleValidator { locale: "C"; decimals: 4; notation: DoubleValidator.StandardNotation }
-            onTextEdited: root.editValue(coordinate.index, input.text)
-            onEditingFinished: {
-              if (input.acceptableInput)
-                root.editValue(coordinate.index, root.formatReal(Number(input.text)))
+          GridLayout {
+            Layout.fillWidth: false
+            Layout.alignment: Qt.AlignLeft
+            columns: 3
+            columnSpacing: Metrics.sp8
+            rowSpacing: Metrics.sp10
+            Repeater {
+              model: root.measuring ? 3 : 6
+              delegate: QxHField {
+                id: coordinate
+                required property int index
+                fixedLabelWidth: true
+                labelWidth: root.axisLabelWidth
+                labelText: "XYZABC"[coordinate.index]
+                spacing: 0
+
+                QxTextInput {
+                  id: input
+                  Layout.minimumWidth: root.inputWidth
+                  Layout.preferredWidth: root.inputWidth
+                  Layout.maximumWidth: root.inputWidth
+                  readOnly: pose.collet || root.measuring
+                  text: pose.collet ? root.formatReal(root.colletPose[coordinate.index])
+                        : root.measuring ? root.formatReal(root.tcp[coordinate.index])
+                        : root.drafts[coordinate.index] ?? ""
+                  Accessible.name: qsTr("%1 %2, %3").arg(pose.frame).arg(coordinate.labelText)
+                                   .arg(coordinate.index < 3 ? qsTr("mm") : qsTr("deg"))
+                  validator: input.readOnly ? null : tcpValidator
+                  onTextEdited: root.editValue(coordinate.index, input.text)
+                  onEditingFinished: {
+                    if (!input.readOnly && input.acceptableInput)
+                      root.editValue(coordinate.index, root.formatReal(Number(input.text)))
+                  }
+                }
+              }
             }
           }
-          Label {
-            text: coordinate.index < 3 ? qsTr("mm") : qsTr("deg")
-            font: Fonts.caption
-            color: Colors.foreground.medium
+          QxHField {
+            Layout.fillWidth: false
+            Layout.alignment: Qt.AlignLeft
+            labelText: qsTr("Visible")
+            QxCheckBox {
+              enabled: pose.collet || root.tcp.length === 6
+              checked: enabled && (pose.collet ? root.colletVisible : root.tcpVisible)
+              opacity: enabled ? 1 : Colors.states.disabled
+              Accessible.name: qsTr("%1 frame visible").arg(pose.frame)
+              onClicked: {
+                if (pose.collet) root.colletVisibilityRequested(checked)
+                else root.tcpVisibilityRequested(checked)
+              }
+            }
           }
+          Divider {}
         }
-      }
-      QxHField {
-        Layout.fillWidth: true
-        visible: !root.measuring
-        labelText: qsTr("TCP trihedron")
-        QxCheckBox {
-          checked: root.tcpVisible
-          enabled: root.tcp.length === 6
-          Accessible.name: qsTr("TCP trihedron visible")
-          onClicked: root.tcpVisibilityRequested(checked)
-        }
-        Label {
-          text: qsTr("Visible")
-          color: Colors.foreground.high
-          font: Fonts.body
-        }
-        Item { Layout.fillWidth: true }
       }
       QxButton.ActionRow {
+        Layout.topMargin: Metrics.sp12
         QxButton {
           text: qsTr("Apply")
-          enabled: root.applyAvailable && root.validDraft
+          enabled: root.measuring || (root.applyAvailable && root.validDraft)
           onClicked: {
+            if (root.measuring) {
+              root.closeRequested()
+              return
+            }
             const values = root.drafts.map((value, index) => {
               const entered = Number(value)
               return index < root.tcp.length && entered === Number(root.formatReal(root.tcp[index]))
                   ? root.tcp[index] : entered
             })
-            if (root.measuring) root.measuringTcpRequested(values)
             // ER fields are read-only: display rounding must not alter the stored ER transform.
-            else root.posesRequested(root.colletPose, values)
+            root.posesRequested(root.colletPose, values)
           }
         }
         QxButton {
-          text: qsTr("Close")
+          text: qsTr("Cancel")
           neutral: true
           onClicked: root.closeRequested()
         }

@@ -56,7 +56,7 @@ public:
   bool selectGenerated(quint32 id, quint64 submittedAction);
   // Also deselects the end-effector model.
   Q_INVOKABLE void selectObject(quint32 id, bool additive);
-  void pickObject(quint32 id, bool additive, bool edge);
+  Q_INVOKABLE void pickObject(quint32 id, bool additive, bool edge);
   // Viewport pick of the end-effector model: replaces the object selection.
   void selectTool();
   Q_INVOKABLE void deleteSelected();
@@ -69,6 +69,7 @@ signals:
   void submodeChanged();
   void selectionChanged(const QList<quint32>& ids);
   void selectionDetailsChanged();
+  void objectPicked(SceneObject* object);
   void toolSelectedChanged(bool selected);
   void edgeErrorChanged();
   void measuringWorkspaceChanged();

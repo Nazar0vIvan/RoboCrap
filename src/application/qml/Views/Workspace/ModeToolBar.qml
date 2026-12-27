@@ -120,13 +120,14 @@ ToolBar {
       anchors.verticalCenter: parent.verticalCenter
       width: Metrics.sz12
       height: Metrics.sp6
-      source: "qrc:/icons/arrow_dropdown.svg"
-      opacity: caption.owner.available ? 1 : 0.4
+      source: Icons.dropdown
+      opacity: caption.owner.available ? 1 : Colors.states.disabled
     }
   }
 
   component ToolMenu: Menu {
     id: menu
+    font: Fonts.body
     y: parent.height + Metrics.sp4
     popupType: Popup.Window
     padding: Metrics.sp8
@@ -155,7 +156,6 @@ ToolBar {
     delegate: MenuItem {
       id: menuItem
       padding: Metrics.sp8
-      font: Fonts.body
       palette.windowText: Colors.foreground.high
       palette.disabled.windowText: Colors.foreground.disabled
       background: Rectangle {
@@ -224,8 +224,8 @@ ToolBar {
         title: qsTr("Tool")
 
         Tool {
-          text: root.measuring ? qsTr("Measuring EE") : qsTr("Spindle EE")
-          iconSource: "qrc:/icons/settings.svg"
+          text: root.measuring ? qsTr("Probe EE") : qsTr("Spindle EE")
+          iconSource: root.measuring ? Icons.probeEE : Icons.spindleEE
           available: true
           onTriggered: root.toolSetupRequested()
         }
@@ -238,7 +238,7 @@ ToolBar {
         Tool {
           id: importTool
           text: qsTr("Import Geometry")
-          iconSource: "qrc:/icons/rough.svg"
+          iconSource: Icons.importGeo
           available: root.planeImportAvailable || root.cylinderImportAvailable
           onTriggered: importMenu.open()
 
@@ -250,19 +250,19 @@ ToolBar {
 
             Action {
               text: qsTr("Plane")
-              icon.source: "qrc:/icons/plane.svg"
+              icon.source: Icons.plane
               enabled: root.planeImportAvailable
               onTriggered: root.planeImportRequested()
             }
             Action {
               text: qsTr("Cylinder")
-              icon.source: "qrc:/icons/cylinder.svg"
+              icon.source: Icons.cylinder
               enabled: root.cylinderImportAvailable
               onTriggered: root.cylinderImportRequested()
             }
             Action {
               text: qsTr("Cone")
-              icon.source: "qrc:/icons/cone.svg"
+              icon.source: Icons.cone
               enabled: false
             }
           }
@@ -270,13 +270,13 @@ ToolBar {
 
         Tool {
           text: qsTr("Locate Workpiece")
-          iconSource: "qrc:/icons/pick.svg"
+          iconSource: Icons.pick
           available: root.placementAvailable
           onTriggered: root.locateWorkpieceRequested()
         }
         Tool {
           text: qsTr("Intersect Selected")
-          iconSource: "qrc:/icons/intersec.svg"
+          iconSource: Icons.intersect
           available: root.intersectionAvailable
           onTriggered: root.intersectionRequested()
         }
@@ -288,13 +288,13 @@ ToolBar {
 
         Tool {
           text: qsTr("Locate SPH25")
-          iconSource: "qrc:/icons/sphere.svg"
+          iconSource: Icons.sphere
           available: root.placementAvailable
           onTriggered: root.locateRequested(false)
         }
         Tool {
           text: qsTr("Locate EG22")
-          iconSource: "qrc:/icons/measuring.svg"
+          iconSource: Icons.measuringMode
           available: root.placementAvailable
           onTriggered: root.locateRequested(true)
         }
@@ -308,27 +308,21 @@ ToolBar {
           id: createScan
           text: qsTr("Create Scan")
           captionRow: MenuCaption { owner: createScan }
-          iconSource: "qrc:/icons/create_scan.svg"
+          iconSource: Icons.createScan
           available: root.placementAvailable
           onTriggered: methodMenu.open()
           ToolMenu {
             id: methodMenu
             parent: createScan
             Action { text: qsTr("Planar"); onTriggered: root.planarScanRequested() }
+            Action { text: qsTr("Sphere"); onTriggered: root.sphereScanRequested() }
           }
         }
 
         Tool {
-          visible: root.calibration
-          text: qsTr("Sphere Scan")
-          iconSource: "qrc:/icons/sphere.svg"
-          available: root.placementAvailable && !!App.Measuring.sphereScanTarget
-          onTriggered: root.sphereScanRequested()
-        }
-        Tool {
           visible: !root.geometryActive
           text: qsTr("Generate Path")
-          iconSource: "qrc:/icons/generate_path.svg"
+          iconSource: Icons.generatePath
           available: root.generationAvailable
           onTriggered: root.generationRequested()
         }
@@ -340,7 +334,7 @@ ToolBar {
         Tool {
           text: App.Playback.playing ? qsTr("Pause") : qsTr("Dry Run")
           reservedText: App.Playback.playing ? qsTr("Dry Run") : qsTr("Pause")
-          iconSource: App.Playback.playing ? "qrc:/icons/pause.svg" : "qrc:/icons/dry.svg"
+          iconSource: App.Playback.playing ? Icons.pause : Icons.dryRun
           preserveIconColors: true
           available: App.Playback.playing || (!root.placementOpen && !root.preparation.dryRunStatus.text)
           onTriggered: App.Playback.playing ? App.Playback.pause() : root.preparation.dryRun()
@@ -348,7 +342,7 @@ ToolBar {
 
         Tool {
           text: qsTr("Stop")
-          iconSource: "qrc:/icons/stop.svg"
+          iconSource: Icons.stop
           preserveIconColors: true
           available: App.Playback.active
           onTriggered: App.Playback.stop()
@@ -361,7 +355,7 @@ ToolBar {
         Tool {
           text: root.preparation.preparing ? qsTr("Sampling") : qsTr("RSI Sampling")
           reservedText: root.preparation.preparing ? qsTr("RSI Sampling") : qsTr("Sampling")
-          iconSource: "qrc:/icons/rsi_sampling.svg"
+          iconSource: Icons.rsiSampling
           available: !root.editorBlocksPreparation && !root.preparation.samplingStatus.text
           onTriggered: root.preparation.prepare()
         }
@@ -369,7 +363,7 @@ ToolBar {
         Tool {
           visible: root.calibration
           text: qsTr("Start Calibration")
-          iconSource: "qrc:/icons/run.svg"
+          iconSource: Icons.run
           preserveIconColors: true
           available: root.startAvailable && root.pathKind === App.SceneObject.CalibrationPath
           onTriggered: root.preparation.start(App.SceneObject.CalibrationPath)
@@ -386,7 +380,7 @@ ToolBar {
           implicitWidth: Math.max(100, executionFont.advanceWidth(qsTr("Start Machining")),
                                   executionFont.advanceWidth(qsTr("Stop machining")),
                                   executionFont.advanceWidth(qsTr("Release job")), executionFont.advanceWidth(qsTr("Start Scan"))) + 2 * Metrics.sp8
-          iconSource: root.measuring ? "qrc:/icons/start_scan.svg" : "qrc:/icons/run.svg"
+          iconSource: root.measuring ? Icons.startScan : Icons.run
           available: root.measuring ? root.startAvailable && root.pathKind === App.SceneObject.ScanPath
                      : executionTool.command === App.JobController.ReleaseMachining
                        || (executionTool.command === App.JobController.StartMachining
@@ -398,7 +392,7 @@ ToolBar {
         Tool {
           visible: root.measuring
           text: qsTr("Resume")
-          iconSource: "qrc:/icons/run.svg"
+          iconSource: Icons.run
           preserveIconColors: true
           available: root.preparation.canResumeProbeAttempt
           onTriggered: root.preparation.resumeProbeAttempt()

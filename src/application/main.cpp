@@ -14,7 +14,9 @@
 #include <QLocale>
 #include <QMetaType>
 #include <QQmlApplicationEngine>
+#include <QQmlContext>
 #include <QQmlEngine>
+#include <QUrl>
 
 #include "viewport/viewportqmltypes.h"
 #include "viewport/assetpaths.h"
@@ -191,6 +193,10 @@ int main(int argc, char* argv[])
   robotController.loadRobot();
 
   QQmlApplicationEngine engine;
+  const auto iconDirectory = QUrl::fromLocalFile(
+      QCoreApplication::applicationDirPath() + QStringLiteral("/resources/icons/"));
+  engine.rootContext()->setContextProperty(QStringLiteral("deployedIconDirectory"),
+                                          iconDirectory.toString(QUrl::FullyEncoded));
 
 #ifdef USE_FELGO_HOT_RELOAD
   felgo.initialize(&engine);

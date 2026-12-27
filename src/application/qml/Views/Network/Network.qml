@@ -12,7 +12,7 @@ ColumnLayout {
 
   Label {
     text: qsTr("Network")
-    font: Fonts.title
+    font: Fonts.subtitle
     color: Colors.foreground.high
   }
 

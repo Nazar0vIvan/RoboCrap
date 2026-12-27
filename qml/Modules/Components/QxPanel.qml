@@ -51,10 +51,10 @@ Control {
 
     text: root.title
     clip: true
-    opacity: root.enabled ? 1.0 : Colors.overlays.disabled
+    opacity: root.enabled ? 1.0 : Colors.states.disabled
     textFormat: Text.RichText
     color: Colors.foreground.medium
-    font: Fonts.body
+    font: Fonts.subtitle
 
     background: Rectangle {
       color: root.headerColor

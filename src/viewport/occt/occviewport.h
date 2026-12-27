@@ -6,12 +6,14 @@
 #include "adapters/occrobotadapter.h"
 #include "adapters/occsceneadapter.h"
 
+#include <Graphic3d_WorldViewProjState.hxx>
 #include <QString>
 #include <QList>
 #include <QTimer>
 
 #include <optional>
 
+class AIS_Point;
 class StdSelect_BRepOwner;
 class TopoDS_Face;
 
@@ -40,14 +42,15 @@ public:
                 const DrawingPose& pose);
   ViewportOperationResult applyTransforms(const DrawingPose& pose);
   // BASE-relative drawing frames; absent values hide the corresponding axes.
-  ViewportOperationResult setSpindleFrames(const std::optional<M4d>& tcp, const std::optional<M4d>& collet);
+  ViewportOperationResult setToolFrames(const std::optional<M4d>& tcp, const std::optional<M4d>& collet);
   ViewportOperationResult setActiveTool(RobotTool active);
   ViewportOperationResult insertObject(const DrawingObject& object);
   ViewportOperationResult removeObject(quint32 id);
   ViewportOperationResult setObjectVisible(quint32 id, bool visible);
   ViewportOperationResult setObjectDiagnostics(quint32 id, const DrawingDiagnostics& diagnostics);
   ViewportOperationResult setSelection();
-  QPoint pickedGridPoint(QPoint pos) const;
+
+  std::pair<QPoint, std::optional<gp_Pnt>> pickedGridPoint(QPoint pos);
   std::pair<int, QString> pickedFaceIndex(quint32 objectId) const;
   EdgePick pickedEdge(quint32 target) const;
   ViewportOperationResult setDraftAxis(const std::optional<DrawingAxis>& axis);
@@ -64,6 +67,7 @@ public:
 private:
   ViewportOperationResult displaySelection();
   void setFacePickShape(const Handle(AIS_Shape)& shape);
+  void setGridHover(const std::optional<gp_Pnt>& point);
   void applyInput(const OccInputResult& input);
   void fitInitialCamera();
   void requestRender();
@@ -77,6 +81,9 @@ private:
   OccInputController m_input;
   Handle(AIS_Shape) m_facePickShape;
   Handle(StdSelect_BRepOwner) m_selectedSubshape;
+  Handle(AIS_Point) m_gridHover;
+  Graphic3d_WorldViewProjState m_gridCamera;
+  QList<std::pair<QPoint, double>> m_gridPixels;
   QTimer m_timer;
   bool m_cameraAdjusted = false;
   bool m_exposed = false;

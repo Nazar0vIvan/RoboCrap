@@ -5,7 +5,6 @@
 
 #include <Standard_Handle.hxx>
 
-class AIS_ViewCubeOwner;
 class AIS_InteractiveContext;
 class V3d_View;
 
@@ -26,30 +25,21 @@ public:
 
   bool isValid() const;
 
-  OccInputResult mousePress(const QPoint& pos, Qt::MouseButton button);
+  OccInputResult mousePress(const QPoint& pos, Qt::MouseButton button, bool pickingPoints);
   OccInputResult mouseMove(const QPoint& pos);
-  OccInputResult mouseRelease(Qt::MouseButton button);
+  void mouseRelease(Qt::MouseButton button);
   OccInputResult wheel(const QPoint& pos, int angleDeltaY);
+  bool dragging() const { return m_gesture != Qt::NoButton; }
   void cancelGesture();
 
 private:
-  OccInputResult handleLeftButtonPress(const QPoint& pos);
-  OccInputResult handleRightButtonPress(const QPoint& pos);
-  OccInputResult handleMiddleButtonPress(const QPoint& pos);
+  OccInputResult handleLeftButtonPress(const QPoint& pos, bool pickingPoints);
 
-  OccInputResult handleRotationMove(const QPoint& pos);
-  OccInputResult handlePanMove(const QPoint& pos);
-  OccInputResult handleHoverMove(const QPoint& pos);
-  OccInputResult handleCube(const Handle(AIS_ViewCubeOwner)& owner);
-
-private:
   Handle(AIS_InteractiveContext) m_context;
   Handle(V3d_View) m_view;
 
   QPoint m_lastMousePos;
-
-  bool m_rotating = false;
-  bool m_panning = false;
+  Qt::MouseButton m_gesture = Qt::NoButton;
   // Zoom pixels not yet applied; precision devices send fractions of a notch.
   double m_wheelPixels = 0.0;
 };

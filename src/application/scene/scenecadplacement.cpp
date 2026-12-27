@@ -100,27 +100,26 @@ QString SceneCadPlacement::restoreOwners()
     if (owner.contains("planar")) {
       const auto definition = owner.value("planar").toObject();
       const auto planes = definition.value("planes").toArray();
-      if (!definition.value("group").isDouble() || !definition.value("searchFeedMmS").isDouble() || planes.size() != 3)
-        return section + tr(": expected numeric planar.group and planar.searchFeedMmS, plus three planes.");
-      for (const auto& entry : planes) {
-        const auto plane = entry.toObject();
+      if (definition.size() != 3 || !definition.value("group").isDouble()
+          || !definition.value("searchFeedMmS").isDouble() || planes.size() != 3)
+        return section + tr(": expected only numeric planar.group and planar.searchFeedMmS, plus three planes.");
+      for (int role = 0; role < 3; ++role) {
+        const auto plane = planes.at(role).toObject();
+        const auto prefix = section + QStringLiteral(".planar.%1Plane: ").arg(QStringLiteral("XYZ").at(role));
         const auto counts = plane.value("countsUV").toArray();
-        const auto spacing = plane.value("spacingMmUV").toArray();
-        const auto margins = plane.value("marginsMmLeftTopBottomRight").toArray();
+        const auto paddings = plane.value("paddingsMmLeftTopBottomRight").toArray();
         const auto skipped = plane.value("skippedUV");
-        if (!plane.value("faceIndex").isDouble() || !plane.value("reversed").isBool()
-            || counts.size() != 2 || spacing.size() != 2 || margins.size() != 4 || !skipped.isArray())
-          return section + tr(": malformed Planar plane.");
+        if (plane.size() != 4 || !plane.value("faceIndex").isDouble()
+            || counts.size() != 2 || paddings.size() != 4 || !skipped.isArray())
+          return prefix + tr("Expected only faceIndex, countsUV[2], paddingsMmLeftTopBottomRight[4] and skippedUV.");
         for (const auto& count : counts)
-          if (!count.isDouble()) return section + tr(": invalid countsUV.");
-        for (const auto& pitch : spacing)
-          if (!pitch.isNull() && !pitch.isDouble()) return section + tr(": invalid spacingMmUV.");
-        for (const auto& margin : margins)
-          if (!margin.isDouble()) return section + tr(": invalid Planar margin.");
+          if (!count.isDouble()) return prefix + tr("Invalid countsUV.");
+        for (const auto& padding : paddings)
+          if (!padding.isDouble()) return prefix + tr("Invalid padding.");
         for (const auto& cell : skipped.toArray()) {
           const auto pair = cell.toArray();
           if (pair.size() != 2 || !pair.at(0).isDouble() || !pair.at(1).isDouble())
-            return section + tr(": invalid skippedUV.");
+            return prefix + tr("Invalid skippedUV.");
         }
       }
     }

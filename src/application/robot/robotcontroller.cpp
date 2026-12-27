@@ -18,6 +18,7 @@ RobotController::RobotController(OccController* viewport, SceneEndEffectors* eff
   Q_ASSERT(viewport && effectors && playback);
   Q_ASSERT(viewport->thread() == thread() && effectors->thread() == thread() && playback->thread() == thread());
   connect(viewport, &OccController::readyChanged, this, &RobotController::synchronizeReadiness);
+  connect(viewport, &OccController::showProbeTcpChanged, this, &RobotController::synchronizeTools);
   connect(viewport, &OccController::showSpindleTcpChanged, this, &RobotController::synchronizeTools);
   connect(viewport, &OccController::showSpindleColletChanged, this, &RobotController::synchronizeTools);
   connect(effectors, &SceneEndEffectors::activeToolChanged, this, &RobotController::synchronizeTools);
@@ -68,15 +69,16 @@ DrawingPose RobotController::drawingPose(const QList<M4d>& links, const std::opt
   // Located ruby centre in the EE_WP-500 CAD model, mm.
   const V3d MeasuringModelBallCentre{0, 0, 127.7};
   const V3d offset = V3d{ball[0], ball[1], ball[2]} - MeasuringModelBallCentre;
-  DrawingPose result{links, links.back(), {}, {}, links.back() * makeTranslation(offset)};
-  if (m_endEffectors->activeTool() != SceneEndEffectors::Spindle) return result;
-  if (m_viewport->showSpindleTcp()) {
-    if (checkedTcp) result.spindleTcpInBase = checkedTcp;
-    else if (m_endEffectors->spindleTcpFrame())
-      result.spindleTcpInBase = (result.spindleModelInBase * *m_endEffectors->spindleTcpFrame()).eval();
+  const auto& flange = links.back();
+  DrawingPose result{links, flange, {}, {}, flange * makeTranslation(offset)};
+  const bool spindle = m_endEffectors->activeTool() == SceneEndEffectors::Spindle;
+  if (spindle ? m_viewport->showSpindleTcp() : m_viewport->showProbeTcp()) {
+    if (spindle && checkedTcp) result.toolTcpInBase = checkedTcp;
+    else if (const auto& tcp = spindle ? m_endEffectors->spindleTcpFrame() : m_endEffectors->measuringTcpFrame())
+      result.toolTcpInBase = (flange * *tcp).eval();
   }
-  if (m_viewport->showSpindleCollet() && m_endEffectors->spindleColletFrame())
-    result.erInBase = (result.spindleModelInBase * *m_endEffectors->spindleColletFrame()).eval();
+  if (spindle && m_viewport->showSpindleCollet() && m_endEffectors->spindleColletFrame())
+    result.erInBase = (flange * *m_endEffectors->spindleColletFrame()).eval();
   return result;
 }
 
@@ -85,16 +87,13 @@ void RobotController::synchronizeTools()
   const bool spindle = m_endEffectors->activeTool() == SceneEndEffectors::Spindle;
   m_viewport->setActiveTool(spindle ? RobotTool::Spindle : RobotTool::Measuring);
   if (!m_pose && !m_initialPose) return;
-  const auto drawing = drawingPose(m_pose ? *m_pose : *m_initialPose);
-  m_viewport->setSpindleFrames(drawing.spindleTcpInBase, drawing.erInBase);
+  m_viewport->setToolFrames(drawingPose(m_pose ? *m_pose : *m_initialPose));
 }
 
 void RobotController::synchronizeMeasuringTool()
 {
-  // Before readiness loadRobot has built the installation pose; the next applied pose uses this TCP.
-  if (!isReady()) return;
-  // OccController reports a rejected transform itself.
-  m_viewport->applyRobotTransforms(drawingPose(*m_pose));
+  if (isReady()) m_viewport->applyRobotTransforms(drawingPose(*m_pose));
+  else synchronizeTools();
 }
 
 ViewportOperationResult RobotController::loadRobot()

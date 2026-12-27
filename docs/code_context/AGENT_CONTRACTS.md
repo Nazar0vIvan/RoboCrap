@@ -55,15 +55,22 @@ in [ARCHITECTURE.md](ARCHITECTURE.md); this file states only constraints.
   CMAKE_RUNTIME_OUTPUT_DIRECTORY overrides.
 - Application, the executable's declaring directory, attaches the OCCT POST_BUILD deployment helper;
   root owns deployment setup and installation. Deployed CAD/resources stay beside the executable.
-  File/type moves require owning source-list/import updates; asset moves require resource-URL updates.
-- Source layout: resources/qrc/ holds the compiled resources (icons.qrc → qrc:/icons/, fonts.qrc →
-  qrc:/fonts/). Post-build and install copy `resources/deploy/config/devices.json` beside the executable
+  File/type moves require owning source-list/import updates. Export `Icons` as a Styles 1.0
+  singleton in both CMake and the source qmldir.
+- Post-build and install seed missing `resources/icons/*.svg` beside the executable from
+  `resources/deploy/icons/`, preserving local replacements. Discover SVGs at deployment only;
+  never embed them, track them as configure inputs or add compile/link dependencies.
+  In both hot-reload modes, before loading QML, main supplies `deployedIconDirectory` as the
+  encoded local file URL of `applicationDirPath()/resources/icons/` including the trailing slash.
+  Read only deployed icons at runtime. A same-name replacement requires just an application restart.
+- Source layout: resources/qrc/ holds the compiled fonts (fonts.qrc → qrc:/fonts/).
+  Post-build and install copy `resources/deploy/config/devices.json` beside the executable
   only if `devices.json` is absent there; never compile it into the application. resources/deploy/ holds what deployment copies
   beside the executable (cad/robot/kr10 BREPs, cad/**/*.stp converted to BREP); controller/
   holds KR C4 files (krl/R1/cell.src, krl/R1/Program/RSI/ programs, krl/R1/Program/UTILS/ helpers, templates/, rsi_config/, read-only
   snapshots/<date>/ copies of controller files); data/ holds input data that the application does not
-  produce (probe point files, workpiece models). The executable-side layout (resources/cad and
-  resources/occt) does not change with the source layout.
+  produce (probe point files, workpiece models). The executable-side layout (resources/cad,
+  resources/icons and resources/occt) does not change with the source layout.
 - `ROBOCRAP_RECORDS_DIR` is the CMake cache path for records (default `<repository>/records`,
   git-ignored). `SessionRecorder` writes a folder per recorded run. Manual FTS logs go directly
   under the records root. See [RECORDS_FORMAT.md](RECORDS_FORMAT.md).
@@ -82,16 +89,18 @@ in [ARCHITECTURE.md](ARCHITECTURE.md); this file states only constraints.
 - SPH25 and EG22 measured markers already use BASE coordinates. Never apply the CAD transform or a centre shift to them. Count all active readings even when drawing at most 256. Apply the mounting transform once to separate model-local Planar editor grids only. Neither display makes a preview a mounted owner.
 - OccController owns the accepted DrawingDocument and DrawingPose; its window borrows both read-only
   and is destroyed first. OccController calls the window's OccViewport directly (looked up per call,
-  null without a native surface) for document, selection, draft-axis and spindle-frame updates and
+  null without a native surface) for document, selection, draft-axis and tool-frame updates and
   re-applies selection after insert/remove/visibility changes. Replay follows stable ID order, restores
   visibility/diagnostics/selection/draft axis, never reallocates IDs, and needs no application QObject
   pointer, curve resampling or FK.
 - RobotController supplies DrawingPose with BASE-relative links, spindleModelInBase, probeModelInBase
-  and the optional spindleTcpInBase and erInBase matrices;
-  renderer axis setters take those absolute frames and compose no tool transforms. OccRobotAdapter
-  converts matrices to gp_Trsf; OccScene/OccPart keep OCCT types. OccPart applies style/transform at
+  and optional toolTcpInBase (active tool) and erInBase (spindle only). For the probe multiply the
+  current flange transform matrix by measuringTcpFrame() only when present and visible. Never use
+  the CAD origin or a playback substitute. Cache frames without a surface; on recreation select the
+  active tool before setRobot renders the cached pose. Renderer setters take absolute frames and
+  compose no transforms. OccRobotAdapter converts to gp_Trsf; OccScene/OccPart keep OCCT types. OccPart applies style/transform at
   creation and keeps its AIS shape/selection/topmost state. World/TCP/ER axes are separate
-  OccWorldAxes objects.
+  OccWorldAxes objects. Reuse one TCP axis set across tools; an absent frame hides its axes.
 - OccScene stores only live parts keyed by PartId; its optional increasing counter starts at zero,
   permits the final representable ID, stays exhausted afterward and is never reset by removal. Erase a
   part only after OCCT removal succeeds; OccSceneAdapter keeps the IDs of application-object parts whose
@@ -102,7 +111,8 @@ in [ARCHITECTURE.md](ARCHITECTURE.md); this file states only constraints.
   Preserve selection styling and decorative picking/fit exclusion. A part without face boundaries
   (DrawingSphere: seam and pole edges not drawn) gets no outline; a hidden DrawingPart is not
   installed; a transparent part gets its own Selected/LocalDynamic style copies with its transparency.
-- RobotViewport.qml hosts a native QWindow; no Qt Quick item draws over it; busy state goes to the
+- RobotViewport.qml hosts a native QWindow with its own arrow cursor. Leave cursor handling and drag
+  grabs on both splitters to SplitView. No Qt Quick item draws over the viewport; busy state goes to the
   status bar (docs/solutions/OCCT_SCENE_OVERLAY.md records the verified overlay method). CadLoadWorker parses
   CAD; robot state, QML properties and OCCT presentation stay on the GUI thread. viewportReady means
   viewer initialization; ready means robot-preview readiness for kinematics.
@@ -133,7 +143,8 @@ in [ARCHITECTURE.md](ARCHITECTURE.md); this file states only constraints.
   EE_WP-500.brep (measuring) and EE_GDZ-65-800A.brep (spindle); OccRobotAdapter installs them together
   and shows only the active tool. The spindle model sits at the flange matrix. The probe model keeps
   its CAD frame (ball centre at (0, 0, 127.7) mm) and sits at the flange matrix times the translation by
-  the measuring TCP position minus that point; an applied measuring TCP redraws the current pose.
+  the accepted ruby ball centre minus that point. On a changed centre update the model and axes
+  at the current pose, or retain the new placement and frames for installation if not ready.
   Only the displayed end-effector part is pickable (as a whole; links are not): a left click on it
   gives OccController::toolSelectionRequested, and DrawingDocument::toolSelected highlights it in
   the same OccScene selection as the selected objects.
@@ -145,9 +156,17 @@ in [ARCHITECTURE.md](ARCHITECTURE.md); this file states only constraints.
   Rendering, datum lookup, face picks and grids use the accepted import's indexed native faces.
   Set the AIS object's transform once. Drawings and face selections retain their immutable import.
 - Ordinary Measuring and Machining picks use the mounted AIS instance and the same detection for blue hover
-  and orange selection. Activate whole-solid and edge owners for mounted workpieces. A face interior targets
+  and orange selection. Activate whole-solid and edge owners only for mounted workpieces admitted
+  in the active workspace. A Rough workpiece remains inspectable in Geometry, not in Machining. A face interior targets
   the whole object. Ctrl targets whole objects. Planar face picking uses only
-  face owners on its assigned solid. Grid-point picking retains its screen-space hit test.
+  face owners on its assigned solid. In Instances to Skip, bypass CAD hover and use the same active-grid
+  pixel tolerance, clipping and depth tie-break for hover and click. Return the hit index and position
+  for both included and excluded points. Only manual exclusions can be toggled.
+  Keep transient feedback out of the drawing document. Invalidate projected pixels on grid, placement,
+  camera or viewport size changes. Do not rebuild grid geometry on pointer movement.
+  Restore the active face on that mounted instance even before the first interactive
+  face pick. Resolve the matching native face owner, not just a registered object. Retain normal
+  whole-object and permitted edge modes outside face Pick; never hide genuine selection failures.
 - Index edges, their distinct incident faces and vertices on the loaded CAD shape. Before accepting an
   edge verify the instance, native shape and source file digest. Return its curve type, trimmed curve length,
   adjacent face indices and available native endpoints with the instance, revision and placement. Replay
@@ -263,13 +282,21 @@ producer/consumer; for OCCT adapters or robot presentation also Viewport and CAD
   computes only the three-joint transform needed for the wrist. Callers run full FK and flange/TCP
   checks and derive the accepted configuration from those frames. IkSolution has no FK frames; there
   is no angles-only checked IK; callers carry the accepted IkSolution as seed.
-- SceneEndEffectors owns accepted tool XYZABC and its optional reconstructed transform on the GUI
+- SceneEndEffectors owns accepted tool coordinates and their reconstructed transform matrices on the GUI
   thread. Robot presentation and ellipse-path IK reuse spindleTcpFrame. Native-edge IK uses the product of the accepted ER/TCP pair.
   Generate snapshots both tool matrices in the path. Reconstruct spindleTcpFrame from accepted coordinates,
   not the raw Apply product or rounded display values; compose FLANGE_ER * ER_TCP in that order.
   Commit coupled list/frame values before notifications; unchanged values must not invalidate paths;
   a collet change still emits the TCP notification even when the TCP is equivalent.
-  Restore both spindle poses in restoreTools without writing. A changed Apply commits the complete pair before changing live frames. Require null or one complete applied Combined calibration, including both EG22 radii, reference and matching statistics. Measuring Apply commits XYZ and known ABC together, clearing applied compensation only when the ball centre changes. A rejected write leaves the previous tools and calibration live; retain the draft and display the failure in the Status Bar. An unknown measuring orientation does not supply a motion frame. Preserve the flange-based Kr10Kinematics FK/IK APIs; there is no manual FK/IK command.
+  Restore both spindle poses and the probe centre with recorded ABC, if present, in restoreTools
+  without writing. Null orientation yields XYZ only and no measuringTcpFrame for drawing or motion.
+  Spindle Apply commits the complete pair before changing live frames. On rejection keep the old
+  values and draft and report the failure in the Status Bar.
+  Require null or one complete applied Combined calibration, including both EG22 radii, reference
+  and matching statistics. Only after Combined Reassign commits a changed flange ball centre call
+  acceptBallCentre(). Preserve ABC; measuringTcpChanged refreshes the drawing, invalidates dependent
+  probe motion and queues affected Planar recalculation. No manual probe write from the panel.
+  Preserve the flange-based Kr10Kinematics FK/IK APIs; there is no manual FK/IK command.
 - SceneModel owns SceneObject; QML changes scene state through model methods. SceneObject holds a
   plane, cylinder, intersection edge (with its two source IDs), EG22 or external STEP placement, calibration sphere or generated probe path
   (the shared immutable ProbeTouchMotion) by value in a std::variant; only a machining path has a child
@@ -281,8 +308,18 @@ producer/consumer; for OCCT adapters or robot presentation also Viewport and CAD
 - After viewport attachment, SceneModel decodes and installs the state table. Three finite `centerB` coordinates
   and positive finite `lengthX` and `widthY` define a horizontal rectangle in BASE, in mm.
   The table has its own decorative drawing ID outside the scene tree and stays visible across modes.
-- EG22 and the one machining workpiece each own an optional Planar definition. Restore the editor types and array shapes only. A null pitch requests automatic spacing on that axis; derive it from matching CAD. Generate checks numeric limits, three distinct, trimmed native datum faces, signed approach, fitted grid and included contacts. Skipping off-trim points cannot make an oversized span fit. Each contact retains its face and cell. The selected group and positive search feed belong to the definition and immutable motion.
-  Check table clearance at every stored motion point (physical ruby radius and at least 2.999 mm clearance); check sphere and strut when present. Tool-body and mounting clearance still need visual review. Accept against the submitted owner, placement, CAD revision/bytes, setup and predecessor path, independently of selection or editor lifetime. Stage the drawing before the state write; on rejection retain the accepted definition and path. Only select the replacement if no later operator selection intervened. Internal invalidation keeps the definition; explicit Scan Path deletion removes it.
+- EG22 and the one machining workpiece each own an optional Planar definition. Use
+  only the [current fields](APPLICATION_STATE_FORMAT.md#package-4-planar-definition). Check keys, types
+  and array shapes at restore; no conversion, compatibility branch or automatic deletion.
+  Generate checks numeric limits, three distinct trimmed native datum faces and independently
+  derived outward sides. Use the same grid for preview, Generate, automatic regeneration and Sampling.
+  Classify against all trims, including holes. Keep inside and boundary cells unless manually skipped.
+  A geometry failure is not an exclusion. Preserve each positive unique one-based manual pair even
+  outside the current counts; only an existing cell can affect motion. Never save automatic exclusions.
+  Require at least three distinct noncollinear included points per face and independent planes.
+  Preserve alternating row order, source face and original cell. The selected group and positive
+  search feed belong to the definition and immutable motion.
+  Check table clearance at every stored motion point (physical ruby radius and at least 2.999 mm clearance); check sphere and strut when present. Tool-body and mounting clearance still need visual review. Accept against the submitted owner, placement, CAD revision/bytes, setup and predecessor path, independently of selection or editor lifetime. Stage the drawing before the state write; on rejection retain the accepted definition and path. Only select the replacement if no later operator selection intervened. Internal invalidation keeps the definition (grid handling after failed automatic recalculation following successful Reassign remains deferred); explicit Scan Path deletion removes it.
   At startup and after relevant changes, wait for applied probe calibration before automatically calculating a saved Planar definition. The motion uses the physical ruby radius, native grid, mounting, robot, measuring TCP and clearance geometry. A compensation-only change invalidates obsolete Sampling, not this motion: the selected group's effective radius is used for the measured fit. Relocating one owner does not invalidate the other's placement; moving SPH25 changes clearance for both. Publish only successful automatic calculations without saving, selecting, Sampling or Start. Do not restore Sphere or Combined paths.
 
 - Before import/intersection changes read the geometry factories and SceneSurfaceImporter/SceneModel
@@ -302,6 +339,13 @@ producer/consumer; for OCCT adapters or robot presentation also Viewport and CAD
   For every placed owner derive Precise from accepted `scanEvidence`, Rough from its absence. Store only the actual `session_folder` as execution reference. Fixture Scan evidence also requires a nonempty flat list of measured BASE triples in acquisition order.
   SPH25 requires accepted Sphere Scan evidence for both `scan` and `calibration` centres and none for `roughFit`. Combined Reassign replaces the centre and removes fit fields, preserving Precise qualification, the Scan folder and all prior Scan coordinates. Neither Scan nor Locate updates the calibration-time centre.
   Calibration shows the sphere, gauge and combined path; Scan Paths follow their target. Only Scan Paths can be deleted in Calibration. Hidden fixtures still supply clearance.
+- Apply the same workspace rules to Scene Panel rows, Viewport drawings and WorkspaceController
+  selection, including picks, retained selections and generated results. Geometry excludes Machining
+  Paths. Machining excludes Scan Paths, Rough workpieces and their native edges, and Rough source
+  surfaces. Preserve accepted data, valid paths and user visibility across workspace changes.
+  Do not filter by classification alone: the analytical intersection Edge inherits Rough from a
+  Rough plane and cylinder. Keep that Edge selectable in Machining and its hidden sources resolvable
+  by ID for offline Generate and Dry Run only. Never treat it as a Precise placement or native CAD edge.
 - Locate and precise Reassign update the existing physical owner. Workpiece Locate reopens an occupied slot regardless of selection. Keep the UUID across restart and relocation; issue a new UUID on Locate after deletion even for identical STEP bytes. Restore an unavailable STEP as a selectable owner with its measured placement and grid but without native geometry. Store only `cad.modelSha256` as the CAD digest: BREP bytes for EG22, source bytes and native import topology for STEP. Match the request, original scene ID and model digest; independently check current STEP bytes against the import's in-memory file digest. Relocation on unchanged CAD retains the grid; a confirmed model change clears it. Geometry and EG22 use the same planar acquisition and Reassign. Locate reopens the original rough measurements after a precise placement.
 
 - WorkspaceController owns either the whole-object IDs or a native CAD-edge binding. An edge binds its
@@ -336,7 +380,7 @@ Apply Geometry and scene to numerical changes.
 
 - SceneMachining exposes SceneMachiningSettings as settings; Main calls App.Machining.generate()
   (SceneMachining::generate), separate from dryRun, which only plays a prepared immutable
-  ChamferMotion. End-effector Apply actions are separate.
+  ChamferMotion. Spindle Apply is separate.
 - Animation code lives in src/trajectories/{chamfer,probe} on the motion module src/trajectories/motion,
   with published values in src/trajectories/include/trajectories, and calls no scene/device APIs.
   Inspect the relevant producer/consumer among chamferpath, chamferarclength, chamfercentralmotion,
@@ -398,7 +442,8 @@ Apply Geometry and scene to numerical changes.
   handle because callbacks may release the active motion. The coordinator owning the path starts/resumes
   it; stateChanged reports start/resume/pause/end, playbackChanged each presented time,
   failed(ownerId, error) a failure. RobotController runs one FK, checks all link matrices and the
-  saved-tool TCP even with hidden axes, and reuses that TCP in drawing. Commit the pose only after
+  saved-tool TCP even with hidden axes. Only spindle drawing reuses the checked playback TCP;
+  probe axes use the current flange and accepted probe frame. Commit the pose only after
   drawing acceptance; advance elapsed/phase only after success while playback stays active. Numerical
   errors use the robot console path; drawing errors the renderer path.
 - Saved animation points are nodal joint angles with timestamps, no velocity field. Keep FK-derived
@@ -606,11 +651,25 @@ registration, module names or resources.
   for both captions and use the shared QxButton dimensions for Connect and Disconnect.
 - Reuse qml/Modules/Components controls and Styles Colors/Fonts/Metrics. No explanatory/tutorial
   labels: concise field names, units, statuses and actionable errors; explanations go to docs/chat.
-- QxButton uses Fonts.body with 8 px horizontal and 6 px vertical padding. Reserve changing
-  captions; distinguish normal, hover, pressed and disabled states without resizing. Use
-  QxButton.ActionRow for compact affirmative and neutral Cancel/Close pairs with the Planar
-  8 px gap and side margins. Align left in panels and center in modal footers.
-- QxTextInput, QxSpinBox and QxComboBox use Metrics.h24, Fonts.caption (Roboto 12 px),
+- Only `qml/Modules/Styles/Icons.qml` combines `deployedIconDirectory` with SVG filenames. Select named icons or an
+  empty source in consumers; never construct filenames from labels, model roles or axes.
+  Locate and Planar share `Icons.datumPlane(axis)`. Pass complete URLs to `PlanarGridIconRow.iconSource`.
+  Keep action and state selection, sizing, tint, opacity and rotation in the controls.
+- Use Roboto Fonts.subtitle (13 px, Font.Medium) for panel, section, group and table headings,
+  Fonts.body (13 px Regular) for names, labels, information, fields, units, text buttons, menus,
+  popups and diagnostics, and Fonts.caption (12 px Regular) for compact PLC channel
+  indicators, auxiliary explanations and Toolbar captions. Match display, editing and measurement
+  fonts. Preserve CheckBox glyph and ViewCube fonts, Metrics, padding, spacing and fixed sizes.
+- QxButton uses native implicit sizing with Fonts.body, 8 px horizontal and 6 px vertical padding.
+  Reserve changing captions. Use QxButton.ActionRow for compact pairs with an 8 px gap. Align the
+  first button with ordinary content above in every right panel, without corrective offsets.
+  Preserve the separate Workflow ModeButton toggle, left icon and checked style.
+- Colors.states (StateFactors) supplies hovered (1.15 lightening), checked (0.32 QxToolButton
+  tint) and disabled (0.38 opacity, including QxToolButton and ModeToolBar dropdown arrows).
+  QxButton uses the same base when normal or pressed. Only enabled, unpressed hover applies
+  Qt.lighter(baseColor, Colors.states.hovered). Disabled uses the base at reduced overall opacity.
+  Keep focus, text, borders, neutral and externally checked bases without extra layers or state colors.
+- QxTextInput, QxSpinBox and QxComboBox use Metrics.h24, Fonts.body,
   6 px horizontal and 4 px vertical padding plus indicator space. Keep validation and caret
   behavior. Show newly assigned paths from the beginning without shortening the data.
 - Keep fixed fonts and stable layout through state, selection, playback and message changes.
@@ -618,17 +677,24 @@ registration, module names or resources.
   and copying. Allow wrapping for the full-width red STEP diagnostic under Geometry (path once)
   and inside fixed-height scrollable result errors. Keep the Calibration confirmation on fixed lines.
 - Panels in the right-hand Properties area inherit QxPropertiesPanel. It sets the QxPanel body to
-  Colors.background.dp01 and the header to Colors.background.dp08. Use Fonts.body (Roboto 14 px)
+  Colors.background.dp01 and the header to Colors.background.dp08. Use Fonts.body
   for ordinary labels and informational values. Keep values bright and unframed, including Last calibration.
 - Enabled editable QxTextInput fields use Colors.background.dp00, Colors.foreground.high text and a
   Colors.background.dp12 border that changes to Colors.primary.base on focus. Enabled read-only fields
   use Colors.background.dp04, Colors.foreground.medium text and a Colors.background.dp24 border even
   on focus. Preserve field dimensions, mouse selection and copying, including for ER coordinates.
   Disabled fields retain a transparent fill.
-- Measuring EE/Spindle EE settings open in the right Properties area; Close restores object
-  properties. Measuring EE edits the ruby ball centre TCP with Apply. End-effector numeric fields show
-  four decimals and accept at most four fractional digits. Apply passes the original TCP coordinate
-  whenever the entry equals its displayed numeric value. The read-only ER pose retains full precision.
+- Probe End Effector and Spindle End Effector share left-aligned three-column rows in Properties.
+  Set all input widths to floor((scroll.availableWidth - 61) / 3) clamped to 0–72 px (three
+  15 px labels and two 8 px gaps). Show four decimals. Keep probe XYZ and spindle ER XYZABC
+  read-only. Only spindle TCP relative to ER accepts edits, at most four fractional digits.
+  Apply passes unchanged ER and each original TCP coordinate when the entry equals its displayed
+  numeric value. Close via closeToolSetup() on an empty applySpindlePoses() result, even without
+  a TCP change. Otherwise report the error and keep the panel open with the draft intact.
+  Cancel discards the draft. Probe Apply and Cancel only close the panel.
+  Bind Visible to independent OccController preferences showProbeTcp, showSpindleTcp and
+  showSpindleCollet. Disable probe Visible without ABC; keep XYZ readable and the preference intact.
+  Update the drawing immediately. Never emit measuringTcpChanged, write state or invalidate paths on a toggle.
 - Use implicitWidth/implicitHeight for natural size and keep useful inherited sizing. Before
   overriding styled Controls inspect contentItem/background sizes, padding and insets; Item wrappers
   may need their own implicit size.
@@ -641,9 +707,16 @@ registration, module names or resources.
 - The workspace header scrolls its framed button groups together at their natural widths. Reserve
   height below the group titles for the scrollbar only on overflow and width for both playback and sampling captions.
 - Scene group hover and object hover/selection backgrounds span the full inner panel width.
-  Reserve the vertical scrollbar gutter inside row contents so names, badges and visibility buttons stay aligned.
+  Reserve the vertical scrollbar gutter inside row contents so names, Edit and visibility stay aligned.
+  Group SPH25 and EG22 in Calibration and the workpiece in Geometry under Rough Geometry or
+  Precise Geometry by SceneObject.classification. Keep State in Properties. No R/P indicators on
+  any row, including Edges. Keep paths separate from placed objects. Hide Machining Paths in
+  Geometry and Rough Geometry in Machining; retain the intersection Edge under Edges.
+- Ordinary path selection shows Properties; the eye changes visibility only. Machining Path Edit
+  in Machining opens the same Chamfer editor as Generate Path for that path's source and settings.
+  Preserve the session-only path and valid-predecessor replacement rules.
 - In Machining, Generate Path uses `App.Machining.hasGenerationInput` for input availability.
-  Rough workpiece edges remain selectable. For a CAD-bound input, keep Generate Path disabled unless
+  For a CAD-bound input, keep Generate Path disabled unless
   the target's current placement is Precise from an accepted Scan. For non-CAD inputs, retain the
   nonzero input ID check so intersection-derived edges can generate offline.
   On invocation, retain backend CAD edge admission and report any rejection in the fixed footer.
@@ -661,8 +734,8 @@ registration, module names or resources.
   Normal messages and inspection errors use the fixed footer. Selection changes preserve the panel and viewport size.
 - WorkspaceController owns mode/submode, selected IDs and toolSelected (the displayed end-effector
   model; exclusive with selected IDs, cleared by any object selection or mode change). Picking that
-  model opens its EE settings as the toolbar button does; their Close deselects it. Main binds them
-  read-only and sends selection/delete/intersection/mode requests. C++ connects viewport picks/Delete and selection
+  model outside Target Pick opens its panel like Probe EE or Spindle EE; closing deselects the tool.
+  Main reads workspace state and sends selection/delete/intersection/mode requests. C++ connects viewport picks/Delete and selection
   drawing notifications. SceneMachining restores the original draft settings before applying the next
   input's settings. Main hides the editor on machining input changes. Explicit Cancel and mode exit
   discard the active draft. Generate does not redirect an intervening choice. Main creation
@@ -674,23 +747,41 @@ registration, module names or resources.
   Enable Apply only for a complete preview. Calibration Locate actions target their named fixtures.
   Geometry enables rough surface import and scan preparation together. In Machining both measuring
   backends are inactive. Only a direct switch from Geometry to Machining retains a single selected
-  Edge or Machining Path as machining input. Other changes of effective measuring state clear selection.
-- Create Scan / Planar and the path-row edit icon open the same owner-bound plane editor. Ordinary selection shows Properties; the eye changes visibility only. In face-pick mode only faces of
+  analytical intersection Edge as machining input. Other changes of effective measuring state clear selection.
+- Keep one Create Scan button and menu in Calibration and Geometry. Declare two permanent,
+  enabled, text-only actions in order: Planar and Sphere. Preserve the button's placementAvailable
+  binding. Both methods use the same Target and adjacent Pick interaction. On Create, prefill
+  from WorkspaceController.selectedObject only when eligible: SPH25 for Calibration / Sphere,
+  EG22 for Calibration / Planar, workpiece for Geometry / Planar. Otherwise open unassigned with
+  Pick active. Geometry / Sphere has no eligible Target, so Generate stays disabled.
+  Pick assigns an eligible SceneObject, not a face or grid point. Display its name;
+  pass its objectId to generateScan. No first-match fallback, name lookup or separate target manager.
+  Require a valid assignment without bypassing existing admission checks. Scan Path Edit restores
+  the bound target and accepted inputs, including the session path's Search Feed for Sphere.
+  Do not persist Sphere paths or change the fixed Combined target.
+- Package 4 (UI-07–12): Create Scan / Planar and Planar row Edit always open on XPlane.
+  Keep XPlane current while awaiting Target Pick. Load all three assigned faces and inputs when available.
+  Same-target Pick within an open editor retains the draft and active slot. In face Pick only faces of
   the target solid are active on that solid. Keep its whole-object selection orange and face hover
-  blue. After acceptance, highlight only the active slot’s face and draw its signed approach arrow.
+  blue. Outside face Pick highlight only the active assigned face and draw its outward approach arrow.
   Slot indices share the target’s source path and loaded revision. Reject changed source CAD bytes on a pick.
-  Compute the active grid in metric workpiece coordinates from the oriented source face, independently
-  of approach side and camera. Refit untouched pitches after count or margin changes using usable extent
-  divided by interval count, rounded down to 0.001 mm. Keep a manually entered pitch until edited.
-  When margins cannot fit that span, report the fit error and keep its ends within the physical bounds
-  whenever the span fits the full axis. Display the pitch used to draw the grid.
-  Classify against all trim wires. Apply the mounting transform once
-  when displaying the marker groups. Markers are nonselectable AIS decorations and excluded from camera fitting.
-  In point-pick mode, hit-test the active face’s displayed grid in native pixels and send its 1-based U/V index
-  to the editor. Each slot retains its skipped indices through grid edits, including out-of-range rows.
-  Use red dots for skipped or off-trim points and keep the geometry reason on skipped off-trim rows.
-  Delete restores the selected exclusion. Esc, a native left-click miss or a click outside the exclusion
-  field in the main window ends picking. The Show points eye toggles all assigned grids. The active
+  Derive the approach from the solid, without Reverse side. Keep the oriented source face's metric U/V
+  directions independent of the camera. Use count SpinBoxes and four independent padding SpinBoxes
+  in mm (1 mm step, 0.001 mm input resolution). Preserve unedited numeric paddings. Reject invalid edits before switching or submitting.
+  Require at least two points per direction, at most 10,000 per face before exclusions and positive extents after paddings. Divide each inset extent by count minus one without rounding; include
+  both exact endpoints. Show both distances read-only. No clamped overflow preview or manual pitch.
+  Apply the mounting transform once. Included points are solid green; excluded points are solid red.
+  During Instances to Skip, show the hovered active-grid point in yellow, including manual and
+  automatic exclusions. Hover never changes membership. Restore the current fill on leave or mode exit.
+  Do not recolor measured points. Keep markers nonselectable
+  and excluded from camera fitting. Hit-test only the active grid in native pixels; report one-based
+  U/V indices. Retain manual pairs on count or padding edits, not coordinates. Indicate inactive
+  out-of-range rows without markers and keep the geometry reason on skipped off-face rows.
+  With an assigned face, the first click anywhere in the exclusion field starts picking, even
+  immediately after Edit. A row click also selects it. Preserve selection on blank space and
+  keep scrolling distinct from clicks. Delete removes a manual exclusion, never a trim restriction.
+  Esc, a native left-click miss or a click outside the exclusion field ends picking.
+  The Show points eye toggles all assigned grids. The active
   slot alone supplies the pickable indices, selected-row ring, selected face and approach arrow.
   Releasing the editor restores ordinary picking and removes its face presentation.
   Generate submits all three drafts, group and search feed together. Failed Generate retains the open draft and reports the reason in the Status Bar; Cancel discards only unsubmitted edits.
@@ -700,7 +791,8 @@ registration, module names or resources.
   or the combined path selected opens the Combined Calibration editor (title: Calibration Path). The target is fixed at SPH25 + EG22,
   Group is hidden and Search feed is the only editable field. Cancel discards the draft. Failure retains the draft and previous path for retry.
   Successful generation closes the editor and selects the replacement if no later selection intervened. An incompatible selection, workspace change or another editor closes the draft.
-  Sphere Scan uses the same panel (title: Scan Path) for SPH25 and G1 + G2 with only the search feed editable.
+  Sphere Scan uses the same panel (title: Scan Path) with Target assignment as above, fixed G1 + G2
+  and editable Search Feed. Combined Calibration has no Target Pick.
   Fixture Properties: Name, State, Visible, Show Points, Geometry. Points counts all active readings; Show Points draws markers from the same list. No workpiece Scan point display. EG22 shows nominal length, BASE origin and native axes. SPH25 shows nominal dimensions and one BASE origin.
   Rough JOG and Sphere Scan centres show stored Fit RMS, radius/diameter pairs and independent Ball-center and Compensated switches. JOG uses one shell and its radius minus the Rough ruby radius. Scan uses one switch for both saved G1/G2 shells and the nominal sphere for compensation. Calibration centres show only nominal geometry, without fit rows or switches. Keep Points and Show Points for the accepted Scan. Preserve fixture visibility and switches across staged replacement.
   Delete in Calibration is restricted to Scan Paths.
@@ -710,9 +802,9 @@ registration, module names or resources.
   Use `Colors.maxColor` for errors (including invalid input, incompatible paths and E-STOP),
   `Colors.minColor` for operator guidance, and `Colors.foreground.medium` for normal information and progress.
   An interruption or grid error displayed alongside progress or a picking prompt determines the line color.
-  For Combined, calibrationOutcomeReady reports an attempt failure or opens MeasurementResultWindow after matching archive success and review preparation. Main restores pending reviews on component recreation; snapshot Scan values before opening. Use fixed application-modal bodies: Calibration 514 × 415, Sphere 514 × 322, Planar 514 × 406 pixels. Reserve error space and a fixed footer. Keep the dark neutral Cancel style here, on Scan Path and in the Planar editor.
-  Calibration review and Last calibration share nine rows: local Date from folder prefix, flange ball centre, calibration-time BASE sphere centre, G1 and G2 effective radii separately, EG22 reference, quantile, repeatability with subscript and sets outside bound out of total. Render trusted labels separately from plain values. lastCalibrationChanged refreshes accepted rows only.
-  Scan complete names the original target. Show equal columns for absolute fit in BASE and signed displacement, four decimals in mm and degrees. Sphere: XYZ fitted minus sampled in BASE. Planar: XYZABC from the fitted matrix and from inverse sampled matrix times fitted matrix in the previous object frame, using principal angles. Confirm affected Planar recalculation before Reassign.
+  For Combined, calibrationOutcomeReady reports an attempt failure or opens MeasurementResultWindow after matching archive success and review preparation. Main restores pending reviews on component recreation; snapshot Scan values before opening. Share MeasurementResultWindow across Combined, Sphere and Planar reviews. Fix the application-modal client size by result kind, with 20 px margins. Keep the scrollable diagnostic on the left of the fixed footer, independent of message length, and Reassign / Cancel on the right. Keep the dark neutral Cancel style here, on Scan Path and in the Planar editor.
+  Calibration review and Last calibration share nine rows: local Date from folder prefix, flange ball centre, calibration-time BASE sphere centre, G1 and G2 effective radii separately, EG22 reference, quantile χ<sub>95</sub>, repeatability s<sub>rep</sub> and sets outside bound out of total. Render trusted labels separately from plain values. lastCalibrationChanged refreshes accepted rows only.
+  Scan complete names the original target above equal columns for signed fit in BASE {B} and signed displacement. For Sphere, subtract sampled XYZ from fitted XYZ; the previous sphere frame {S} has BASE-parallel axes. For Planar, extract XYZABC from the fitted matrix and from inverse sampled matrix times fitted matrix in the previous object frame {W}, using principal angles. Confirm affected Planar recalculation before Reassign. Format lengths and angles only for display, to four decimals without negative zero.
   Retain the OK-only Calibration failed dialog for capture or fit errors and native archive Retry/Cancel for either route. Keep failed commits retryable with inline errors. Cancel or native close leaves the archive and accepted values intact. Combined result errors also use
   the native “Calibration result” dialog. Parameter Apply errors belong in the Status Bar.
   With nothing selected,

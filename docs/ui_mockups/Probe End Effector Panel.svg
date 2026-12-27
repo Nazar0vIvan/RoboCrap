@@ -1,0 +1,43 @@
+<svg width="350" height="370" viewBox="0 0 350 370" fill="none" xmlns="http://www.w3.org/2000/svg">
+<rect x="0.5" y="0.5" width="349" height="369" fill="#1E1E1E"/>
+<rect x="0.5" y="0.5" width="349" height="369" stroke="#383838"/>
+<rect width="350" height="26" fill="#2F2F2F"/>
+<text fill="#A0A0A0" style="white-space: pre" xml:space="preserve" font-family="Roboto" font-size="14" font-weight="500" letter-spacing="0em"><tspan x="10" y="17.7852">Probe End Effector</tspan></text>
+<text fill="#E0E0E0" style="white-space: pre" xml:space="preserve" font-family="Roboto" font-size="13" letter-spacing="0em"><tspan x="10" y="205.443">X</tspan></text>
+<rect x="24.5" y="189.5" width="71" height="23" rx="3.5" fill="#272727"/>
+<rect x="24.5" y="189.5" width="71" height="23" rx="3.5" stroke="#383838"/>
+<text fill="#A0A0A0" style="white-space: pre" xml:space="preserve" font-family="Roboto" font-size="13" letter-spacing="0em"><tspan x="30" y="205.943">0.0161</tspan></text>
+<text fill="#E0E0E0" style="white-space: pre" xml:space="preserve" font-family="Roboto" font-size="13" letter-spacing="0em"><tspan x="104" y="205.443">Y</tspan></text>
+<rect x="118.5" y="189.5" width="71" height="23" rx="3.5" fill="#272727"/>
+<rect x="118.5" y="189.5" width="71" height="23" rx="3.5" stroke="#383838"/>
+<text fill="#A0A0A0" style="white-space: pre" xml:space="preserve" font-family="Roboto" font-size="13" letter-spacing="0em"><tspan x="124" y="205.943">-0.0273</tspan></text>
+<text fill="#E0E0E0" style="white-space: pre" xml:space="preserve" font-family="Roboto" font-size="13" letter-spacing="0em"><tspan x="198" y="205.443">Z</tspan></text>
+<rect x="212.5" y="189.5" width="71" height="23" rx="3.5" fill="#272727"/>
+<rect x="212.5" y="189.5" width="71" height="23" rx="3.5" stroke="#383838"/>
+<text fill="#A0A0A0" style="white-space: pre" xml:space="preserve" font-family="Roboto" font-size="13" letter-spacing="0em"><tspan x="218" y="205.943">126.9919</tspan></text>
+<text fill="#E0E0E0" style="white-space: pre" xml:space="preserve" font-family="Roboto" font-size="13" letter-spacing="0em"><tspan x="10" y="239.943">Visible</tspan></text>
+<text fill="#A0A0A0" style="white-space: pre" xml:space="preserve" font-family="Roboto" font-size="13" letter-spacing="0em"><tspan x="10" y="173.943">Ruby ball centre relative to flange</tspan></text>
+<text fill="#A0A0A0" style="white-space: pre" xml:space="preserve" font-family="Roboto" font-size="13" letter-spacing="0em"><tspan x="10" y="47.9434">Name</tspan></text>
+<text fill="#E0E0E0" style="white-space: pre" xml:space="preserve" font-family="Roboto" font-size="13" letter-spacing="0em"><tspan x="10" y="62.9434">WP-500 V6</tspan></text>
+<text fill="#A0A0A0" style="white-space: pre" xml:space="preserve" font-family="Roboto" font-size="13" letter-spacing="0em"><tspan x="10" y="85.9434">Ruby ball diameter, mm</tspan></text>
+<text fill="#E0E0E0" style="white-space: pre" xml:space="preserve" font-family="Roboto" font-size="13" letter-spacing="0em"><tspan x="10" y="100.943">3.0000</tspan></text>
+<text fill="#A0A0A0" style="white-space: pre" xml:space="preserve" font-family="Roboto" font-size="13" letter-spacing="0em"><tspan x="10" y="123.943">Stylus length, mm</tspan></text>
+<text fill="#E0E0E0" style="white-space: pre" xml:space="preserve" font-family="Roboto" font-size="13" letter-spacing="0em"><tspan x="10" y="138.943">37.2</tspan></text>
+<rect x="64" y="225" width="20" height="20" rx="4" fill="#FDB050"/>
+<g clip-path="url(#clip0_286_321)">
+<path d="M68.75 234.75L72.25 238.25L79.25 230.75" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke="#121212"/>
+</g>
+<line x1="10" y1="151.5" x2="338" y2="151.5" stroke="#383838"/>
+<line x1="10" y1="254.5" x2="338" y2="254.5" stroke="#383838"/>
+<rect x="10.5" y="275.5" width="46" height="28" rx="3.5" fill="#FDB050"/>
+<rect x="10.5" y="275.5" width="46" height="28" rx="3.5" stroke="#FDB050"/>
+<text fill="#121212" style="white-space: pre" xml:space="preserve" font-family="Roboto" font-size="13" letter-spacing="0em"><tspan x="17" y="293.943">Apply</tspan></text>
+<rect x="69.5" y="275.5" width="53" height="28" rx="3.5" fill="#353535"/>
+<rect x="69.5" y="275.5" width="53" height="28" rx="3.5" stroke="#E0E0E0"/>
+<text fill="#E0E0E0" style="white-space: pre" xml:space="preserve" font-family="Roboto" font-size="13" letter-spacing="0em"><tspan x="76" y="293.943">Cancel</tspan></text>
+<defs>
+<clipPath id="clip0_286_321">
+<rect width="12" height="9" fill="white" transform="translate(68 230)"/>
+</clipPath>
+</defs>
+</svg>

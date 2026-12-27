@@ -17,56 +17,40 @@ bool OccInputController::isValid() const
 
 void OccInputController::cancelGesture()
 {
-  m_rotating = false;
-  m_panning = false;
+  m_gesture = Qt::NoButton;
 }
 
-OccInputResult OccInputController::mousePress(const QPoint& pos, const Qt::MouseButton button)
+OccInputResult OccInputController::mousePress(const QPoint& pos, Qt::MouseButton button, bool pickingPoints)
 {
   if (!isValid()) return {};
 
   m_lastMousePos = pos;
 
-  switch (button) {
-    case Qt::LeftButton: return handleLeftButtonPress(pos);
-    case Qt::RightButton: return handleRightButtonPress(pos);
-    case Qt::MiddleButton: return handleMiddleButtonPress(pos);
-    default:  return {};
-  }
+  if (button == Qt::LeftButton) return handleLeftButtonPress(pos, pickingPoints);
+  if (button != Qt::RightButton && button != Qt::MiddleButton) return {};
+  m_gesture = button;
+  if (button == Qt::RightButton) m_view->StartRotation(pos.x(), pos.y());
+  return {true};
 }
 
 OccInputResult OccInputController::mouseMove(const QPoint& pos)
 {
   if (!isValid()) return {};
-
-  if (m_rotating) return handleRotationMove(pos);
-
-  if (m_panning) return handlePanMove(pos);
-
-  return handleHoverMove(pos);
+  if (!dragging()) {
+    m_context->MoveTo(pos.x(), pos.y(), m_view, false);
+  } else if (m_gesture == Qt::RightButton) {
+    m_view->Rotation(pos.x(), pos.y());
+  } else {
+    const QPoint delta = pos - m_lastMousePos;
+    m_view->Pan(delta.x(), -delta.y());
+  }
+  m_lastMousePos = pos;
+  return {true, true};
 }
 
-OccInputResult OccInputController::mouseRelease(const Qt::MouseButton button)
+void OccInputController::mouseRelease(Qt::MouseButton button)
 {
-  if (!isValid()) return {};
-
-  if (button == Qt::RightButton) {
-    m_rotating = false;
-
-    OccInputResult result;
-    result.accepted = true;
-    return result;
-  }
-
-  if (button == Qt::MiddleButton) {
-    m_panning = false;
-
-    OccInputResult result;
-    result.accepted = true;
-    return result;
-  }
-
-  return {};
+  if (button == m_gesture) cancelGesture();
 }
 
 OccInputResult OccInputController::wheel(const QPoint& pos, const int angleDeltaY)
@@ -87,100 +71,31 @@ OccInputResult OccInputController::wheel(const QPoint& pos, const int angleDelta
 
   m_view->Zoom(pos.x(), pos.y(), pos.x() + delta, pos.y() + delta);
 
-  OccInputResult result;
-  result.accepted = true;
-  result.needsRedraw = true;
-  result.cameraScaleChanged = true;
-  return result;
+  return {true, true, true};
 }
 
-OccInputResult OccInputController::handleLeftButtonPress(const QPoint& pos)
+OccInputResult OccInputController::handleLeftButtonPress(const QPoint& pos, bool pickingPoints)
 {
-  auto result = handleHoverMove(pos);
-  if (m_context->HasDetected()) {
-    const auto owner = Handle(AIS_ViewCubeOwner)::DownCast(m_context->DetectedOwner());
-    if (!owner.IsNull()) return handleCube(owner);
+  Handle(SelectMgr_EntityOwner) hit;
+  if (pickingPoints) {
+    // Keep ViewCube clicks without MoveTo highlighting the solid beneath a grid point.
+    const auto& selector = m_context->MainSelector();
+    selector->Pick(pos.x(), pos.y(), m_view);
+    hit = selector->OnePicked();
+  } else {
+    m_context->MoveTo(pos.x(), pos.y(), m_view, false);
+    hit = m_context->DetectedOwner();
   }
-  // The workspace decides whether this hit or miss changes ordinary selection.
-  result.selectionChanged = true;
-  return result;
-}
-
-OccInputResult OccInputController::handleRightButtonPress(const QPoint& pos)
-{
-  m_rotating = true;
-  m_panning = false;
-
-  m_view->StartRotation(pos.x(), pos.y());
-
-  OccInputResult result;
-  result.accepted = true;
-
-  return result;
-}
-
-OccInputResult OccInputController::handleMiddleButtonPress(const QPoint& pos)
-{
-  Q_UNUSED(pos);
-
-  m_panning = true;
-  m_rotating = false;
-
-  OccInputResult result;
-  result.accepted = true;
-
-  return result;
-}
-
-OccInputResult OccInputController::handleRotationMove(const QPoint& pos)
-{
-  m_view->Rotation(pos.x(), pos.y());
-  m_lastMousePos = pos;  // keep position current so pan-after-rotate has no jump
-
-  OccInputResult result;
-  result.accepted      = true;
-  result.needsRedraw   = true;
-  return result;
-}
-
-OccInputResult OccInputController::handlePanMove(const QPoint& pos)
-{
-  const QPoint delta = pos - m_lastMousePos;
-
-  m_view->Pan(delta.x(), -delta.y());
-
-  m_lastMousePos = pos;
-
-  OccInputResult result;
-  result.accepted = true;
-  result.needsRedraw = true;
-
-  return result;
-}
-
-OccInputResult OccInputController::handleHoverMove(const QPoint& pos)
-{
-  m_context->MoveTo(pos.x(), pos.y(), m_view, false);
-
-  OccInputResult input;
-  input.accepted = true;
-  input.needsRedraw = true;
-  return input;
-}
-
-OccInputResult OccInputController::handleCube(const Handle(AIS_ViewCubeOwner)& owner)
-{
-  const Handle(AIS_ViewCube) cube = Handle(AIS_ViewCube)::DownCast(owner->Selectable());
-
+  const auto owner = Handle(AIS_ViewCubeOwner)::DownCast(hit);
+  if (owner.IsNull()) {
+    OccInputResult result{true, !pickingPoints};
+    result.selectionChanged = true;
+    return result;
+  }
+  const auto cube = Handle(AIS_ViewCube)::DownCast(owner->Selectable());
   if (cube.IsNull()) return {};
-
   cube->HandleClick(owner);
-
-  OccInputResult input;
-  input.accepted = true;
-  input.needsRedraw = true;
-  input.cameraScaleChanged = true;
-  return input;
+  return {true, true, true};
 }
 
 } // namespace RoboCrap3D

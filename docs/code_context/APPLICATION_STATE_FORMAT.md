@@ -1,85 +1,183 @@
-# Installation state: application_state.json
+# application_state.json
 
-`ROBOCRAP_SETTINGS_DIR/application_state.json` is one externally provisioned UTF-8 JSON object for one installation. This contract describes the unversioned reader and writers, not the deployment status of any installation. The original installation file and intermediate versioned output are not startup formats for this reader.
+**Proposed format — not implemented.**
 
-## Read and write boundaries
+File: `ROBOCRAP_SETTINGS_DIR/application_state.json` (UTF-8 JSON).
 
-`main` parses the file once with Qt and checks the six sections below, without a second scan for duplicate members. `SceneEndEffectors::restoreTools` constructs the tool poses. After viewport attachment, `SceneModel::installTable` installs the rectangle and `SceneMeasuring::restorePlacement` restores SPH25 and calls `SceneCadPlacement::restoreOwners`. An unreadable file or invalid required value stops startup with the path and reason before device construction. External CAD availability is a separate check.
+The root object has exactly the six members shown below. All fields are required unless marked optional or conditional. Optional fields are absent when unused. `null` is valid only where specified. All numbers are finite and unrounded.
 
-Read the accepted centre or transform matrix directly. Decode only active fixture points for display, not unused Rough inputs. Do not open original measurement files or records, replay compensation, fit observations, recompute statistics or write unchanged state. Explicit Locate uses embedded Rough inputs unless the operator chooses a new file. A new measurement produces one result for review; Apply or Reassign uses that full-precision result, not a reconstruction from an archive or display text.
+## Data types
 
-The running application owns the file. Producers check new inputs and recheck the original target and predecessor before acceptance. Stage affected drawings first. `SceneModel::commitSections` merges changed sections into the latest root, skips identical content and uses `QSaveFile` without rereading or revalidating the document. Publish only after success; on failure keep the old state and restore the accepted drawing, reporting any restoration error. No session UI, motion, device settings, pending review, prepared job or execution permission belongs here.
+- XYZ: `[X, Y, Z]` in mm. ABC: `[A, B, C]` in degrees about Z, Y, X, respectively. Pose: `[X, Y, Z, A, B, C]`.
+- BASE: robot base frame. Lengths and positions use mm; angles use degrees; linear speeds use mm/s. Counts and indices have no unit.
+- Points: nonempty array of measured ball-centre XYZ in BASE, in acquisition order.
+- Transform: 4 × 4 rigid transform matrix. Rotation is right-handed and orthonormal; translation is in the last column; last row is `[0, 0, 0, 1]`.
+- Path: nonblank absolute path, path relative to the settings directory, `@source/` path relative to the source root, or `@cad/` path relative to deployed CAD.
+- SHA-256: 64 lowercase hexadecimal characters.
 
-## Six required sections
+## Structure
 
-Omit absent optional keys. Only the explicit null cases below use JSON `null`. Coordinates and lengths are finite numbers in mm; a triple is an array of three numbers. A pose is [X,Y,Z,A,B,C] with A/B/C in degrees about Z/Y/X. BASE is the robot base frame. Keep unrounded values.
+JSONC shows the field hierarchy, including conditional fields. Values are examples, not installation data. The state file is JSON without comments.
 
-| Key | Contents |
+```jsonc
+{
+  "table": {
+    "centre": [0, 0, 0], // horizontal table centre, XYZ in BASE
+    "length": 740, // X dimension > 0
+    "width": 935 // Y dimension > 0
+  },
+  "spindle": {
+    "colletInFlange": [0, 0, 0, 0, 0, 0], // ER collet pose in flange
+    "tcpInCollet": [0, 0, 0, 0, 0, 0] // spindle TCP pose in ER collet
+  },
+  "probe": {
+    "ballCentre": [0, 0, 0], // XYZ in flange; from the accepted calibration if present
+    "orientation": [0, 0, 0], // ABC in flange; null = unknown, [0, 0, 0] = known zero angles
+    "calibration": { // complete accepted Combined Calibration result; null = none
+      "session": "<sessionName>", // name of the successful Combined Calibration record folder, including any suffix; starts with yyyy-MM-dd_HH-mm-ss (local start)
+      "sphereCentre": [0, 0, 0], // XYZ in BASE at the time of calibration
+      "gauge": {
+        "radiusG1": 1.4, // effective radius, number > 0
+        "radiusG2": 1.4, // effective radius, number > 0
+        "referenceLength": 22, // number > 0
+        "referenceSource": "nominal" // nonblank reference length source
+      },
+      "statistics": {
+        "quantile95": 0.08, // 95% quantile, number > 0
+        "repeatability": 0.01, // number > 0
+        "setsOutsideBound": 1, // integer >= 0, residual sets outside bound
+        "setCount": 27 // integer > 0, total residual sets
+      }
+    }
+  },
+  "sphere": { // SPH25; null = no accepted placement
+    "radius": 12.5, // nominal radius, number > 0
+    "strutRadius": 5, // number > 0
+    "strutRecess": 1, // number > 0 and < 2 * radius
+    "roughInput": { // original JOG measurements, retained after Scan
+      "file": "SPH25_rough.json", // original JOG file, Path
+      "ballRadius": 1.5, // physical ruby radius at measurement, number > 0
+      "points": [[0, 0, 0]] // Points
+    },
+    "centre": { // accepted sphere centre
+      "position": [0, 0, 0], // accepted XYZ in BASE
+      "source": "scan", // method used to determine the accepted centre; see SPH25 field combinations
+      "ballCentreRadii": [13.9, 13.9], // conditional; positive radii; for source = scan: nominal sphere radius + effective probe radius used in each pass (G1, G2)
+      "fitRms": 0.01 // conditional; RMS of all radial residuals >= 0
+    },
+    "scan": { // conditional; data from the last accepted Sphere Scan, including when centre.source = calibration
+      "recordPath": "<path>", // nonblank path to the accepted Sphere Scan record folder, including any suffix
+      "points": [[0, 0, 0]] // Points
+    }
+  },
+  "endGauge": { // EG22; null = no accepted placement
+    "roughInput": { // original JOG measurements, retained after Scan
+      "file": "EG22_rough.json", // original JOG file, Path
+      "ballRadius": 1.5, // physical ruby radius at measurement, number > 0
+      "pointsByPlane": { // exactly X, Y, Z native datum planes
+        "X": [[0, 0, 0]], // Points
+        "Y": [[0, 0, 0]],
+        "Z": [[0, 0, 0]]
+      }
+    },
+    "cad": {
+      "sha256": "<sha256>" // SHA-256 of the deployed BREP file bytes
+    },
+    "placement": {
+      "transform": [ // native CAD frame in BASE, Transform
+        [1, 0, 0, 0],
+        [0, 1, 0, 0],
+        [0, 0, 1, 0],
+        [0, 0, 0, 1]
+      ],
+      "scan": { // optional; accepted Planar Scan data
+        "recordPath": "<path>", // nonblank path to the accepted EG22 Planar Scan record folder, including any suffix
+        "points": [[0, 0, 0]] // Points
+      }
+    },
+    "planar": { // optional; accepted Planar Scan Path parameters
+      "group": 2, // integer: 1 = G1, 2 = G2
+      "searchFeed": 1, // number > 0
+      "planes": [ // exactly three planes: X, Y, Z
+        {
+          "faceIndex": 1, // one-based face index of the bound native CAD solid
+          "counts": [3, 4], // U,V integers >= 2; product <= 10000
+          "paddings": [2, 3, 6, 10], // four numbers >= 0: top, right, bottom, left (+V,+U,-V,-U)
+          "skippedPoints": [[1, 2]] // unique manual [U,V] pairs; positive one-based integers; indices beyond counts are valid
+        },
+        { "faceIndex": 2, "counts": [3, 4], "paddings": [2, 3, 6, 10], "skippedPoints": [] },
+        { "faceIndex": 3, "counts": [3, 4], "paddings": [2, 3, 6, 10], "skippedPoints": [] }
+      ]
+    }
+  },
+  "workpiece": { // Workpiece; null = no accepted placement
+    "id": "<uuid>", // non-null UUID of the physical workpiece, independent of CAD identity
+    "cad": {
+      "file": "Blank.stp", // STEP Path (.stp or .step)
+      "sha256": "<sha256>" // SHA-256 of native import revision: STEP bytes, OCCT version, import convention and serialized native topology
+    },
+    "roughInput": { // same structure as endGauge.roughInput
+      "file": "Blank_rough.json",
+      "ballRadius": 1.5,
+      "pointsByPlane": { "X": [[0, 0, 0]], "Y": [[0, 0, 0]], "Z": [[0, 0, 0]] }
+    },
+    "placement": {
+      "transform": [ // native CAD frame in BASE, Transform
+        [1, 0, 0, 0],
+        [0, 1, 0, 0],
+        [0, 0, 1, 0],
+        [0, 0, 0, 1]
+      ],
+      "scan": { // optional; accepted Planar Scan data
+        "recordPath": "<path>" // nonblank path to the accepted Workpiece Planar Scan record folder, including any suffix
+      }
+    },
+    "planar": { // optional; same structure as endGauge.planar
+      "group": 2,
+      "searchFeed": 1,
+      "planes": [
+        { "faceIndex": 1, "counts": [3, 4], "paddings": [2, 3, 6, 10], "skippedPoints": [] },
+        { "faceIndex": 2, "counts": [3, 4], "paddings": [2, 3, 6, 10], "skippedPoints": [] },
+        { "faceIndex": 3, "counts": [3, 4], "paddings": [2, 3, 6, 10], "skippedPoints": [] }
+      ]
+    }
+  }
+}
+```
+
+## Field combinations
+
+The tables apply to non-null `sphere`, `endGauge` and `workpiece` objects. Field paths are relative to the object named in each heading.
+
+| Term | Definition |
 | --- | --- |
-| `table` | `centerB` (BASE triple), positive `lengthX` and `widthY`. For drawing and clearance use centre X and Y plus/minus half the respective span at centre Z. |
-| `spindle` | Poses `erInFlange` and `tcpInEr`. Multiply their transform matrices in that order for the flange-relative tool centre point (TCP). |
-| `measuring` | `ballCentreF` (TCP triple in the flange frame), `orientationAbcDeg` (A/B/C triple or null for unknown, not zero) and `appliedCalibration` (null or the complete object below). Unknown orientation supplies no motion frame. |
-| `sphere` | Null or SPH25 dimensions and `roughInput`, with `centre` when placed and `scanEvidence` when qualified. |
-| `endGauge` | Null or EG22 `roughInput`; a placed gauge also has `cad`, `placement` and optionally `planar`. |
-| `workpiece` | Null for an empty slot, otherwise one physical UUID `id`, `cad`, `roughInput`, `placement` and optionally `planar`. Identical STEP files do not identify the same blank. |
+| Present | The field must be present with a valid non-null value. |
+| Absent | The field must not be present. |
+| Optional | The field may be absent. If present, its value must be valid and non-null. |
 
-## Applied calibration
+### SPH25 (`sphere`)
 
-`measuring.appliedCalibration` is null when none applies. Otherwise require all four fields from one accepted Combined result. Neither block may be null or partial.
+| `centre.source` | `centre.ballCentreRadii` | `centre.fitRms` | `scan` |
+| --- | --- | --- | --- |
+| `roughFit` (Locate) | Array of one fitted radius | Present | Absent |
+| `scan` (Sphere Scan) | Array of two contact radii (G1, G2) | Present | Present |
+| `calibration` (Combined Calibration) | Absent | Absent | Present |
 
-| Key | Value |
-| --- | --- |
-| `source` | Sole calibration ID: actual successful execution folder basename including any collision suffix. Its local start prefix supplies Date. |
-| `sphereCentreB` | Calibration-time BASE triple, independent of later fixture positions. The matching flange ball centre is `measuring.ballCentreF`. |
-| `gauge` | Positive effective radii `radiusG1Mm`, `radiusG2Mm`, positive `referenceLengthMm` and nonblank length source `reference`. |
-| `statistics` | Positive `quantile95` and `repeatability` in mm, nonnegative integer `setsOutsideBound` and positive integer `setCount` (outside and total residual sets, not point counts). |
+- `roughFit`: `centre.ballCentreRadii[0] > roughInput.ballRadius`.
 
-Combined Reassign commits both centres, radii, reference and statistics together, preserving ABC. Manual XYZ changes clear the entire calibration without moving SPH25; ABC-only changes retain it. Last calibration uses these accepted values, not the current fixture or a pending result. Contact distances, verification values, touch totals, gauge job ID and residual sets are not applied fields.
+### EG22 and Workpiece (`endGauge`, `workpiece`)
 
-## Rough inputs and Scan evidence
+| `roughInput` | `cad` | `placement` | `placement.scan` | `planar` |
+| --- | --- | --- | --- | --- |
+| Present | Present | Present | Absent | Optional |
+| Present | Present | Present | Present | Optional |
 
-Null fixtures have no first-use readings. A sphere without `centre` or gauge with only `roughInput` offers first-use inputs, not placement. `roughInput` retains `file`, positive physical ruby `ballRadiusMm` and `points` even after Scan. Points are measured BASE ball-centre triples: one array for SPH25, or an object of arrays `X`, `Y`, `Z` by native datum plane for both Planar owners. Resolve ordinary relative paths from settings, `@source/` from the source root, `@cad/` from deployed CAD; preserve absolute paths.
+## Placement qualification
 
-A placed owner is Precise exactly when it has `scanEvidence`; otherwise it is Rough. Accepting a new Rough placement removes that evidence. The only execution reference is the nonblank original `session_folder` path including any suffix. Job ID and execution UUID belong to live matching and [records](RECORDS_FORMAT.md), not this file.
+| Object | Qualification field | Rough | Precise |
+| --- | --- | --- | --- |
+| SPH25 | `sphere.scan` | Absent | Present |
+| EG22 | `endGauge.placement.scan` | Absent | Present |
+| Workpiece | `workpiece.placement.scan` | Absent | Present |
 
-| Evidence location | Fields |
-| --- | --- |
-| `sphere.scanEvidence` | `session_folder`, `observations` (nonempty flat array of measured BASE triples in acquisition order). |
-| `endGauge.placement.scanEvidence` | `session_folder`, `observations` (nonempty flat array in the same format, never null). |
-| `workpiece.placement.scanEvidence` | `session_folder` only. Workpiece Scan readings stay in the execution archive; no observations key or count. |
-
-Fixture Points and Show Points use the Scan array when Precise and the JOG readings when Rough. Missing, null, empty or invalid Scan readings stop restoration; never substitute JOG points.
-
-## SPH25
-
-Store positive `radiusMm`, `strutRadiusMm` and `strutRecessMm` once on `sphere`. The recess must be smaller than the sphere diameter. The accepted `centre` contains `centerB` (BASE triple) and `source`. The source determines whether the following fit fields are present:
-
-| Source | Fit and presentation |
-| --- | --- |
-| `roughFit` | No Scan evidence. `ballCenterRadiiMm` contains one fitted radius. Subtract the Rough ruby radius for the compensated sphere. `fitRmsMm` is the stored root mean square (RMS) error. |
-| `scan` | Requires Sphere Scan evidence. `ballCenterRadiiMm` contains the two fixed distances in G1, G2 order. Sampling adds each effective radius to the current nominal sphere radius. Store `fitRmsMm` as the square root of the mean squared radial residual across all readings. The compensated sphere is nominal. |
-| `calibration` | Requires the prior accepted Sphere Scan evidence. No fit fields. Combined Reassign moves the nominal sphere and stand but preserves the Scan folder, measured BASE positions and Precise qualification. |
-
-## Planar placement, CAD and next path
-
-`placement` contains `workpieceInBase` and optional `scanEvidence`. The accepted transform matrix uses the same four rows of four numbers as the archive: right-handed orthonormal rotation, translation in the last column and final row [0,0,0,1]. Keep the workpiece UUID across restart and relocation. After deletion, Locate assigns a new UUID even for identical STEP bytes.
-
-EG22 `cad` contains only `modelSha256` for the deployed BREP bytes. Hold its decoded placement until matching CAD loads. STEP `cad` contains `file` and `modelSha256` (native import revision including source bytes, OCCT version, convention and topology). Match the original request, owner and model digest. Compare current STEP bytes with the raw digest held by the import, not a second stored digest. Missing STEP retains the slot, pose, qualification and grid without usable geometry or motion. A confirmed model change clears the grid and requires new face assignments. CAD completion uses the saved matrix without fitting.
-
-The placement revision is session-local, not a JSON field. First placement or restore starts each owner at 1. Reapplying unchanged Rough inputs to the same Rough mounting does nothing. Each new acceptance advances the revision once, even at the same pose. Match submitted work and acquired results to the original owner, revision, matrix and CAD. [Records](RECORDS_FORMAT.md) retain the sampled values, not a counter to resume on restart.
-
-`planar`, when present, defines the next path, not the acquisition that placed the owner. It contains `group` (1 or 2), positive `searchFeedMmS` (mm/s) and `planes` in X, Y, Z order. Each plane stores one-based `faceIndex`, boolean `reversed`, `countsUV` (two integers of at least 2), `spacingMmUV` (one entry per axis, null for automatic or a positive manual pitch), `marginsMmLeftTopBottomRight` (four nonnegative margins in that order) and `skippedUV` (array of one-based U/V index pairs). U and V are the grid axes. Store no fitted automatic pitch or separate flags.
-
-Startup reads the editor types and array shapes. Automatic Generate waits for matching CAD, robot, TCP, applied calibration and clearance inputs. Generate checks limits, faces, grid and motion and calculates automatic pitches from CAD, not measured points. It does not locate the owner, save or select the generated path, sample or start it. Calculation failure retains the definition and placement; explicit path deletion removes the definition.
-
-## External preparation on authorized copies
-
-Use the original single version 1 file of the stopped installation, not an intermediate conversion, another installation or the latest archive. Use Python 3.11+. The external tool needs NumPy only for an active original SPH25 `roughFit` lacking the fit. Supply `--records` for either a `scan` or a `calibration` centre:
-
-    py -3.11 tools/convert_application_state.py --from-state .\copy\settings\application_state.json --records .\copy\records --output .\converted\settings\application_state.json
-
-Preserve the workpiece UUID and each Planar matrix, model digest, Rough input and next grid, including independent automatic axes. Validate each original placement revision. For Precise, match the embedded Scan owner and CAD and require the sampled revision plus one to equal the accepted revision. Check available STEP byte digests for valid format and agreement. Do not copy either placement revision or the raw STEP digest. Extract EG22 triples in order; retain only the workpiece Scan folder. Reject partial applied results and competing claims on one Scan folder.
-
-Look up only the accepted Sphere Scan by its exact folder basename. Check the original job, successful SPH25 manifest, ordered G1/G2 touches and signed residuals against the archived centre and distances. Import all points, retaining radii and pooled RMS only for an active Scan centre. Refuse publication if the Scan reference, records directory, manifest or CSV is missing or the measurements are incomplete or conflicting. Never infer acceptance from an archive.
-
-The tool flushes a temporary file beside the destination and publishes without overwriting an existing name. Keep the original file and executable together. Preparation alone does not establish runtime compatibility or deployment.
+The table applies to objects with an accepted placement. A Precise workpiece must have a corresponding successful Planar Scan record. Workpiece Scan points are stored only in that record.

@@ -105,6 +105,7 @@ void SceneScan::generate(quint32 targetId, const QJsonObject& draft)
   if (const auto reason = m_measuring->placement().recordError(targetId); !reason.isEmpty()) { m_measuring->setError(reason); return; }
   const auto* viewport = m_scene->viewport();
   if (!viewport) { m_measuring->setError(tr("The CAD viewport is unavailable.")); return; }
+  if (draft.size() != 3) { m_measuring->setError(tr("Expected only Planar group, search feed and planes.")); return; }
   auto [definition, error] = viewport->makePlanarDefinition(targetId, draft.value("planes").toArray());
   if (!error.isEmpty()) { m_measuring->setError(error); return; }
   definition.insert("group", group);

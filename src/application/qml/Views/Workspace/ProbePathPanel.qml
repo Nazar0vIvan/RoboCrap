@@ -1,24 +1,37 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
+import robocrap_qml_module 1.0 as App
 import Components 1.0
 import Styles 1.0
 
 QxPropertiesPanel {
   id: root
-  property bool combinedPreset: false
-  required property bool spherePreset
-  required property string targetName
+  required property bool combinedPreset
+  required property App.SceneObject target
+  required property bool pickingTarget
   required property bool generationAvailable
+  signal pickRequested()
   signal generateRequested(real searchFeed)
   signal cancelRequested()
-  onSpherePresetChanged: if (scanFields) scanFields.feedText = "1.0"
+
+  function restoreSearchFeed(value: real) {
+    scanFields.feedText = String(value)
+  }
 
   title: root.combinedPreset ? qsTr("Calibration Path") : qsTr("Scan Path")
 
   component Field: QxTextInput {
     Layout.fillWidth: true
     Layout.minimumWidth: 0
+  }
+
+  component PickButton: QxToolButton {
+    implicitWidth: imageSize
+    implicitHeight: imageSize
+    imageSource: Icons.pick
+    imageSize: Metrics.sz24
+    padding: Metrics.sp0
   }
 
   component FieldLabel: Label {
@@ -30,11 +43,15 @@ QxPropertiesPanel {
 
   component Fields: GridLayout {
     id: grid
-    property alias targetName: target.text
+    required property App.SceneObject target
+    required property bool pickingTarget
+    property bool combinedPreset: false
+    property int labelColumnWidth: 0
+    property int trailingColumnWidth: 0
+    signal pickRequested()
     property alias feedText: searchFeed.text
-    readonly property bool feedAcceptable: searchFeed.acceptableInput
+    readonly property bool feedAcceptable: searchFeed.acceptableInput && isFinite(grid.feedValue) && grid.feedValue > 0
     readonly property real feedValue: Number(searchFeed.text)
-    property bool showGroup: true
 
     Layout.fillWidth: true
     Layout.maximumWidth: implicitWidth
@@ -49,21 +66,32 @@ QxPropertiesPanel {
       text: qsTr("Target")
     }
     Field {
-      id: target
       Layout.row: 0
       Layout.column: 1
       Layout.preferredWidth: Metrics.w200
       readOnly: true
+      text: grid.combinedPreset ? "SPH25 + EG22" : grid.target?.name ?? ""
       Accessible.name: targetLabel.text
+    }
+    PickButton {
+      Layout.row: 0
+      Layout.column: 2
+      Layout.leftMargin: Metrics.sp6
+      visible: !grid.combinedPreset
+      checked: grid.pickingTarget
+      Accessible.name: qsTr("Pick scan target")
+      onClicked: grid.pickRequested()
     }
     FieldLabel {
       Layout.row: 1
-      visible: grid.showGroup
+      visible: !grid.combinedPreset
       text: qsTr("Group")
     }
     FieldLabel {
       id: feedLabel
-      Layout.row: grid.showGroup ? 2 : 1
+      Layout.rightMargin: grid.labelColumnWidth > 0 ? Metrics.sp10 : Metrics.sp20
+      Layout.preferredWidth: Math.max(implicitWidth, grid.labelColumnWidth - Layout.rightMargin)
+      Layout.row: grid.combinedPreset ? 1 : 2
       text: qsTr("Search feed")
     }
     Field {
@@ -78,6 +106,7 @@ QxPropertiesPanel {
       Layout.row: feedLabel.Layout.row
       Layout.column: 2
       Layout.leftMargin: Metrics.sp6
+      Layout.preferredWidth: Math.max(implicitWidth, grid.trailingColumnWidth - Metrics.sp6)
       text: qsTr("mm/s")
       color: Colors.foreground.high
       font: Fonts.body
@@ -86,13 +115,15 @@ QxPropertiesPanel {
 
   Fields {
     id: scanFields
-    targetName: root.targetName
-    showGroup: !root.combinedPreset
+    target: root.target
+    pickingTarget: root.pickingTarget
+    combinedPreset: root.combinedPreset
+    onPickRequested: root.pickRequested()
     feedText: "1.0"
     Field {
       Layout.row: 1
       Layout.column: 1
-      visible: root.spherePreset
+      visible: !root.combinedPreset
       readOnly: true
       text: "G1 + G2"
       Accessible.name: qsTr("Group")
@@ -101,7 +132,7 @@ QxPropertiesPanel {
   QxButton.ActionRow {
     QxButton {
       text: qsTr("Generate")
-      enabled: root.generationAvailable && scanFields.feedAcceptable && isFinite(scanFields.feedValue) && scanFields.feedValue > 0
+      enabled: root.generationAvailable && scanFields.feedAcceptable
       onClicked: root.generateRequested(scanFields.feedValue)
     }
     QxButton {

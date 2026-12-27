@@ -21,11 +21,18 @@ the entry and exit staging poses. For an intersection-derived path, both origins
 
 - The robot model and both end-effector models (measuring tool MEE and spindle tool SEE) are fixed
   by the application. They cannot be loaded or replaced from the UI.
-- Spindle EE (Properties panel, Machining mode): the ER collet pose relative to the flange is
-  displayed read-only. The TCP pose relative to the ER collet is edited and committed with Apply.
-  Changing the spindle TCP invalidates saved machining paths until they are regenerated.
-- Measuring EE (Measuring mode): name, ruby ball diameter and stylus length are displayed
-  read-only. Apply commits the entered measuring TCP in the provisioned `settings/application_state.json`. Unknown orientation is not a zero pose. Changing XYZ clears the applied calibration without moving SPH25. Changing ABC alone retains calibration; a failed write retains the old pose, compensation and editable draft.
+- **Spindle End Effector** (Machining, **Spindle EE**) shows the ER collet pose relative to the flange
+  and the tool centre point (TCP) pose relative to ER, each as XYZ and ABC rows. Only the second pose
+  is editable. Apply closes the panel after saving a change or accepting an unchanged TCP. Only a
+  changed TCP invalidates dependent machining paths until regeneration. On failure the panel stays
+  open with the draft and the Status Bar shows the reason. Cancel discards edits and closes.
+- **Probe End Effector** (Measuring, **Probe EE**) shows the name, ruby ball diameter, stylus length
+  and one read-only XYZ row for the accepted ruby ball centre relative to the flange. Apply and Cancel
+  only close the panel. Combined Calibration Reassign updates the centre, preserving orientation.
+- **Visible** switches the corresponding axes immediately, not the model. Probe TCP, spindle TCP and
+  ER have independent session settings. The probe axes follow the flange at the accepted ball centre.
+  With unknown orientation, XYZ remains readable but Visible is disabled and no probe frame is available
+  for display or motion. Hiding axes never changes calibration, compensation or paths.
 - Intersection edges come from measured plane and cylinder point files (JSON). Native CAD edges come from a placed STEP solid. Internal and External describe the tool arrangement relative to the edge, not its source.
 - The [unversioned installation state](APPLICATION_STATE_FORMAT.md) restores tool poses, accepted centres and transform matrices directly, without opening records or original measurement files. A missing or invalid required state stops startup with the path and reason. External CAD is checked separately.
 - For each placed owner, the application saves one CAD digest, `modelSha256`, for the EG22 BREP bytes or the workpiece STEP bytes and imported topology. The raw STEP digest and placement revision stay in memory. Each owner's revision starts at 1 on first placement or restore. A new placement, even at the same pose, invalidates work submitted against the previous revision.
@@ -53,12 +60,12 @@ the entry and exit staging poses. For an intersection-derived path, both origins
    Select the generated Calibration Path for *Dry Run* or *RSI Sampling*. Combined sampling archives one
    124-touch job for the reference fixtures in `shared_data.txt` with first row `1`. The sampled plan lists the actual command number for each search. *Start Calibration* requires a live job prepared from both Precise placements,
    its installed RSI table and a ready PLC. Repeat Start requires fresh Sampling.
-   **Calibration complete** shows execution date and time, flange ball centre, BASE sphere centre, G1 and G2 effective radii, EG22 reference, 95th percentile, repeatability and residual sets outside bound out of total. With nothing selected, **Last calibration** shows the same nine rows for the applied result only, or “No calibration result.”
+   **Calibration complete** shows execution date and time, flange ball centre, BASE sphere centre, G1 and G2 effective radii, EG22 reference, 95th percentile χ<sub>95</sub>, repeatability s<sub>rep</sub> and **Model check - sets outside bound** with the count out of the total. With nothing selected, **Last calibration** shows the same nine rows for the applied result only, or “No calibration result.”
    **Reassign** accepts both centres, radii, reference and statistics together, keeping measuring ABC. The nominal sphere and stand move to the new centre. SPH25 stays Precise and keeps the accepted Sphere Scan folder and readings. Fit rows and switches disappear, but **Points** and **Show Points** still use the original BASE positions. A later Locate or Scan does not rewrite Last calibration. See the [Calibration contract](../controller/RSI_Probe_Calibration_CONTRACT.md).
 
    **Path / Sphere Scan** opens the SPH25 preset with fixed G1 + G2 groups. Set the search feed (default 1.0 mm/s)
    and choose **Generate**. *Dry Run* and physical Sphere Scan do not require a mounted EG22. Physical Scan requires complete applied Combined calibration. Sampling adds each group's EG22 effective radius to the current nominal SPH25 radius. Start and Resume use that prepared job.
-   **Scan complete** shows the fitted BASE centre beside fitted minus sampled XYZ in mm. After **Reassign**, SPH25 is Precise. One switch controls both saved G1/G2 ball-centre shells, the other the nominal sphere. Fit RMS covers both passes together.
+   **Scan complete** names the target and shows the fitted BASE centre beside the signed XYZ displacement in mm in the previous sphere frame {S}. Its origin is the sampled centre and its axes are parallel to BASE, so the displacement is fitted minus sampled XYZ. After **Reassign**, SPH25 is Precise. Obsolete Sphere motion is removed and eligible affected Planar paths recalculate. One switch controls both saved G1/G2 ball-centre shells, the other the nominal sphere. Fit RMS covers both passes together.
    Restart restores the accepted centre, points and applicable fit values directly from installation state without opening archives. Both Sphere Scan and Combined Calibration centres require the accepted Sphere Scan folder reference and measured readings. Incomplete evidence stops startup.
 
    Open **Create Scan / Planar** to edit the EG22 grid. Generate a G1 or G2 path and select it for
@@ -66,8 +73,8 @@ the entry and exit staging poses. For an intersection-derived path, both origins
    For EG22, *Start Scan* requires a measured mounting, the actual CAD digest, three passes in the same group (G1 or G2) at an attainable selected Search Feed, that group's effective radius from the applied Combined result, a matching installed RSI job, verified file bytes
    and fresh PLC feedback for Automatic External, idle and HOME. *Resume* follows the interrupted run from either
    measuring workspace. The status bar shows its progress and the result window presents the archived fit.
-   For EG22 or a workpiece, **Scan complete** shows the target's fitted XYZABC in BASE beside displacement in its previous frame. Reassign accepts the reviewed transform matrix and recalculates affected Planar paths.
-   Probe reviews require a matching successful execution archive; Scan also waits for release. Archive **Retry** saves the same measurements. Cancel leaves accepted values alone. A failed Reassign keeps the result available for retry on the original target.
+   For EG22 or a workpiece, **Scan complete** shows the target's fitted XYZABC in BASE beside displacement in its previous frame {W}. Reassign accepts the reviewed transform matrix and recalculates the target's Planar path if saved and eligible.
+   Probe reviews require a matching successful execution archive; Scan also waits for release. Archive **Retry** saves the same measurements. Review errors scroll on the left of the footer, with **Reassign** and **Cancel** fixed on the right. Cancel or native close leaves accepted values alone. A failed Reassign keeps the result available for retry on the original target.
    See the [Scan contract](../controller/RSI_Probe_Scan_CONTRACT.md).
 
 2. **Load measured geometry (Measuring mode, Geometry submode).**
@@ -81,8 +88,13 @@ the entry and exit staging poses. For an intersection-derived path, both origins
    ball radius, then Apply to save the workpiece. Locate reopens this physical blank regardless of selection. Restart and relocation retain its UUID. Delete the blank before locating another; the next Locate assigns a new UUID. Repositioning on the same import retains its grid; a confirmed CAD revision change clears the face assignments. A missing STEP leaves its measured placement and input definition intact.
 
    **Create Scan / Planar** or the edit icon beside a Planar Scan Path opens the owner's grid, group and search feed. Assign the three zero faces manually using the solid's outward sides. Generate replaces the definition and path only after successful calculation and storage. Startup calculates a new path from each saved definition when CAD, robot, TCP, applied calibration and clearance geometry are ready. It does not repeat Locate, select a path or prepare a job. Deleting the path deletes its definition, not the placement.
+
+   **For both EG22 and the workpiece.** Each opening starts on XPlane. The active assigned face alone is highlighted and its arrow points outward automatically. Set U/V counts and the four inward offsets under **Paddings · mm** with SpinBoxes; the read-only fields show the resulting distances between points.
+
+   Click anywhere in **Instances to Skip** to start picking on the assigned face. Both included (green) and excluded (red) points on the active grid turn yellow under the pointer. Move away to see the current color. Click a point to add or remove a manual exclusion. Points outside the face or inside holes remain excluded even if you remove a manual exclusion. A manually excluded one-based (U,V) index beyond the counts stays saved but has no effect until the cell returns. These markers are not measurements. Before the updated launch, the owner [renames the padding key](APPLICATION_STATE_FORMAT.md#package-4-owner-preparation-before-launch) without discarding count-driven grids. Only older grids with reversal and pitch need recreation through Generate.
+
    Select the path for *Dry Run* or *RSI Sampling*. Both fixtures may be absent. For an eligible external STEP, Sampling, Start and Resume bind the measured instance, actual bytes and native revision, probe setup, three passes in one group (G1 or G2) at the selected Search Feed and that group's applied EG22 radius.
-   Reassign advances the session-local placement revision and retains the actual execution folder as Scan evidence. Workpiece Scan readings stay in [records](RECORDS_FORMAT.md), not Properties or installation state. Editor grid points are planned contacts. Locate Workpiece still reopens the original Rough readings.
+   Reassign advances the session-local placement revision and retains the actual execution folder as Scan evidence. Workpiece Scan readings stay in [records](RECORDS_FORMAT.md), not Properties or installation state. Only included grid points become planned contacts. Grid markers are not acquired readings. Locate Workpiece still reopens the original Rough readings.
 
 3. **Generate the animation trajectory (Machining mode).**
    Select the plane–cylinder intersection edge and open *Generate Path*. In *Chamfer*,

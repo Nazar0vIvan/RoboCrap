@@ -30,7 +30,7 @@ QxPanel {
     padding: Metrics.sp8
     leftPadding: Metrics.sp6
     rightPadding: Metrics.sp6
-    font: Fonts.caption
+    font: Fonts.body
     spacing: Metrics.sp6
     display: AbstractButton.TextBesideIcon
     icon.width: Metrics.sz20
@@ -65,7 +65,7 @@ QxPanel {
   Label {
     text: qsTr("Mode")
     color: Colors.foreground.medium
-    font: Fonts.caption
+    font: Fonts.subtitle
   }
 
   RowLayout {
@@ -74,7 +74,7 @@ QxPanel {
 
     ModeButton {
       text: qsTr("Measuring")
-      icon.source: "qrc:/icons/measuring.svg"
+      icon.source: Icons.measuringMode
       enabled: root.measuringEnabled
       checked: root.mode === App.WorkspaceController.Measuring
       onClicked: root.modeRequested(App.WorkspaceController.Measuring)
@@ -82,7 +82,7 @@ QxPanel {
 
     ModeButton {
       text: qsTr("Machining")
-      icon.source: "qrc:/icons/machining.svg"
+      icon.source: Icons.machiningMode
       checked: root.mode === App.WorkspaceController.Machining
       onClicked: root.modeRequested(App.WorkspaceController.Machining)
     }
@@ -95,7 +95,7 @@ QxPanel {
     Label {
       text: qsTr("Submode")
       color: Colors.foreground.medium
-      font: Fonts.caption
+      font: Fonts.subtitle
     }
 
     RowLayout {
@@ -105,14 +105,14 @@ QxPanel {
 
       ModeButton {
         text: qsTr("Calibration")
-        icon.source: "qrc:/icons/calibration.svg"
+        icon.source: Icons.calibration
         checked: root.submode === App.WorkspaceController.Calibration
         onClicked: root.submodeRequested(App.WorkspaceController.Calibration)
       }
 
       ModeButton {
         text: qsTr("Geometry")
-        icon.source: "qrc:/icons/rough.svg"
+        icon.source: Icons.geo
         checked: root.submode === App.WorkspaceController.Geometry
         onClicked: root.submodeRequested(App.WorkspaceController.Geometry)
       }

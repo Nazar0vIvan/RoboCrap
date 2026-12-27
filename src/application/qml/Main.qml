@@ -45,14 +45,12 @@ ApplicationWindow {
     root.closeLocate()
     root.toolSetupOpen = false
     root.closeProbePathEditor()
-    planarScanEditor.active = false
     root.locateModel = model
   }
 
   function openToolSetup() {
     root.closeLocate()
     root.closeProbePathEditor()
-    planarScanEditor.active = false
     if (root.chamferEditorOpen) machiningPanel.cancelEditing()
     root.toolSetupOpen = true
   }
@@ -63,26 +61,29 @@ ApplicationWindow {
     if (App.WorkspaceController.toolSelected) App.WorkspaceController.selectObject(0, false)
   }
 
-  // A picked end-effector model opens its panel as the Measuring EE and Spindle EE buttons do.
   Connections {
     target: App.WorkspaceController
     function onEdgeErrorChanged() { statusBar.reportError("edge", App.WorkspaceController.edgeError) }
     function onMeasuringWorkspaceChanged() {
       root.closeProbePathEditor()
-      planarScanEditor.active = false
       root.toolSetupOpen = false
       root.locateModel = ""
     }
     function onSelectionDetailsChanged() {
-      if (!App.WorkspaceController.edgeSelected) return
-      planarScanEditor.active = false
+      if (root.pickingTarget || !App.WorkspaceController.edgeSelected) return
       if (root.locateModel) root.closeLocate()
       root.toolSetupOpen = false
       root.closeProbePathEditor()
     }
-    function onToolSelectedChanged(selected) {
-      if (selected) root.openToolSetup()
-      else root.toolSetupOpen = false
+    function onToolSelectedChanged(selected) { if (!selected) root.toolSetupOpen = false }
+    function onObjectPicked(owner) {
+      if (!root.pickingTarget || !root.acceptsScanTarget(root.probeEditor, owner)) return
+      if (root.scanTarget && owner !== root.scanTarget) {
+        root.openProbePathEditor(root.probeEditor, owner)
+        return
+      }
+      root.scanTarget = owner
+      root.pickingTarget = false
     }
   }
 
@@ -91,7 +92,6 @@ ApplicationWindow {
   property bool toolSetupOpen: false
   readonly property list<real> selectedObjectIds: App.WorkspaceController.selectedObjectIds
   readonly property App.SceneObject selectedSceneObject: App.WorkspaceController.selectedObject
-  property App.SceneObject planarOwner: null
   property string applyError: ""
   property bool locateApplyFailed: false
 
@@ -101,38 +101,82 @@ ApplicationWindow {
     statusBar.reportError("apply", error)
   }
 
-  function openPlanar(owner: App.SceneObject) {
-    if (!owner || !Viewport3D.OccController.cadModelSha256(owner.objectId)) {
-      root.reportApply(owner ? qsTr("Object CAD is unavailable.") : qsTr("Locate the object first."), false)
-      return
-    }
-    planarScanEditor.active = false
-    root.closeLocate()
-    root.closeProbePathEditor()
-    root.toolSetupOpen = false
-    root.reportApply("", false)
-    root.planarOwner = owner
-    root.sceneModel.setObjectVisible(owner, true)
-    App.WorkspaceController.selectObject(owner.objectId, false)
-    planarScanEditor.active = true
-  }
   readonly property bool scanPathSelected: root.measuring && root.selectedSceneObject?.kind === App.SceneObject.ScanPath
   readonly property bool combinedPathSelected: root.calibrationActive && root.selectedSceneObject?.kind === App.SceneObject.CalibrationPath
-  property App.SceneObject sphereScanTarget: null
-  property bool combinedEditor: false
-  readonly property bool sphereScanEditor: root.sphereScanTarget?.kind === App.SceneObject.Sphere
+  enum ProbeEditor { Closed, Combined, Sphere, Planar }
+  property int probeEditor: Main.Closed
+  property App.SceneObject scanTarget: null
+  property bool pickingTarget: false
+  readonly property bool pathEditAvailable: !App.Playback.active && !App.JobController.preparing
+                                            && !App.JobController.attemptActive && !App.JobController.scanRunning
+                                            && !calibrationResultWindow.visible && !scanResultWindow.visible
+                                            && !(root.measuring ? App.Measuring.calculating : App.Machining.calculating)
+  readonly property bool scanGenerationAvailable: modeTools.placementAvailable && !root.pickingTarget
+                                                   && root.acceptsScanTarget(root.probeEditor, root.scanTarget)
 
-  function closeProbePathEditor() {
-    root.combinedEditor = false
-    root.sphereScanTarget = null
+  function acceptsScanTarget(method: int, owner: App.SceneObject): bool {
+    if (!owner) return false
+    if (method === Main.Sphere) return root.calibrationActive && owner.kind === App.SceneObject.Sphere
+    return method === Main.Planar && ((root.calibrationActive && owner.kind === App.SceneObject.EndGauge)
+                                     || (root.geometryActive && owner.kind === App.SceneObject.Workpiece))
   }
 
-  function openProbePathEditor(source: App.SceneObject) {
+  function closeProbePathEditor() {
+    root.probeEditor = Main.Closed
+    root.scanTarget = null
+    root.pickingTarget = false
+  }
+
+  function openProbePathEditor(method: int, source: App.SceneObject) {
     root.closeLocate()
     root.toolSetupOpen = false
-    planarScanEditor.active = false
-    root.sphereScanTarget = source
-    root.combinedEditor = !source
+    root.closeProbePathEditor()
+    root.reportApply("", false)
+    if (root.acceptsScanTarget(method, source)) root.scanTarget = source
+    root.pickingTarget = method !== Main.Combined && !root.scanTarget
+    root.probeEditor = method
+  }
+
+  function editPath(path: App.SceneObject) {
+    if (!root.pathEditAvailable || !path || App.Scene.findObject(path.objectId) !== path
+        || !App.WorkspaceController.acceptsObject(path)) return
+    if (path.kind === App.SceneObject.MachiningPath) {
+      App.WorkspaceController.selectObject(path.objectId, false)
+      if (App.WorkspaceController.selectedObject === path) root.openChamferEditor()
+      return
+    }
+    if (path.kind !== App.SceneObject.ScanPath) return
+    const owner = App.Scene.findObject(path.scanTarget)
+    const method = owner?.kind === App.SceneObject.Sphere ? Main.Sphere : Main.Planar
+    if (!root.acceptsScanTarget(method, owner)) return
+    App.WorkspaceController.selectObject(owner.objectId, false)
+    root.openProbePathEditor(method, owner)
+    if (method === Main.Sphere) (probePathEditor.item as ProbePathPanel).restoreSearchFeed(path.scanSearchFeed)
+  }
+
+  function openChamferEditor() {
+    if (!modeTools.generationAvailable) return
+    root.toolSetupOpen = false
+    if (!root.chamferEditorOpen) {
+      if (!App.Machining.openEditor()) return
+      machiningPanel.beginEditing()
+      root.chamferEditorOpen = true
+    }
+    machiningPanel.focusEditor()
+  }
+
+  Connections {
+    target: Viewport3D.OccController
+    function onToolSelectionRequested() {
+      if (!root.pickingTarget) root.openToolSetup()
+    }
+  }
+
+  function generateScan(draft: var) {
+    if (!root.scanGenerationAvailable) return
+    const owner = App.Scene.findObject(root.scanTarget.objectId)
+    if (owner !== root.scanTarget || !root.acceptsScanTarget(root.probeEditor, owner)) return
+    App.Measuring.generateScan(owner.objectId, draft)
   }
 
   TapHandler {
@@ -164,12 +208,11 @@ ApplicationWindow {
 
   onSelectedObjectIdsChanged: {
     if (root.locateModel) root.closeLocate()
-    if (root.combinedEditor && root.selectedObjectIds.length && !root.combinedPathSelected) root.closeProbePathEditor()
+    if (root.probeEditor === Main.Combined && root.selectedObjectIds.length && !root.combinedPathSelected) root.closeProbePathEditor()
   }
   onSelectedSceneObjectChanged: {
-    if (root.selectedSceneObject !== root.planarOwner) planarScanEditor.active = false
+    if (!root.pickingTarget && root.scanTarget && root.selectedSceneObject !== root.scanTarget) root.closeProbePathEditor()
     root.reportApply("", false)
-    if (root.sphereScanEditor) root.sphereScanTarget = null
     root.toolSetupOpen = false
   }
 
@@ -200,10 +243,7 @@ ApplicationWindow {
       App.WorkspaceController.selectObject(objectId, false)
     }
     function onGeneratedCombinedPathSelected() { root.closeProbePathEditor() }
-    function onGeneratedScanPathSelected(objectId) {
-      root.closeProbePathEditor()
-      planarScanEditor.active = false
-    }
+    function onGeneratedScanPathSelected(objectId) { root.closeProbePathEditor() }
     function onCalibrationReviewErrorChanged() {
       if (App.Measuring.calibrationReviewError.length > 0) calibrationReviewErrorDialog.open()
     }
@@ -320,6 +360,9 @@ ApplicationWindow {
 
   Connections {
     target: root.sceneModel
+    function onObjectRemoved(objectId) {
+      if (root.scanTarget?.objectId === objectId) root.closeProbePathEditor()
+    }
     function onIntersectionFailed(message) {
       sceneError.showMessage(qsTr("Surface intersection failed"), message)
     }
@@ -494,9 +537,14 @@ ApplicationWindow {
         return {text: qsTr("%1 · %2 · %3 / %4 s").arg(App.Playback.playing ? qsTr("Playing") : qsTr("Paused"))
                      .arg(App.Playback.phase).arg(App.Playback.elapsed.toFixed(2)).arg(App.Playback.duration.toFixed(2))}
       if (root.chamferEditorOpen) return machiningPanel.status
+      if (root.pickingTarget) {
+        const prompt = root.probeEditor === Main.Sphere ? qsTr("Pick the calibration sphere.")
+                       : root.calibrationActive ? qsTr("Pick the end gauge.") : qsTr("Pick the workpiece.")
+        return {text: prompt, kind: App.Status.Guidance}
+      }
       if (planarScanEditor.active) return (planarScanEditor.item as PlanarScanPanel)?.status ?? {text: ""}
       if (root.measuring) {
-        if (root.sphereScanEditor) return {text: qsTr("Sphere Scan · SPH25 · G1 + G2")}
+        if (root.probeEditor === Main.Sphere) return {text: qsTr("Sphere Scan · %1 · G1 + G2").arg(root.scanTarget?.name ?? "")}
         if (root.scanPathSelected || root.combinedPathSelected) {
           const reason = preparation.selectedJobId ? preparation.startStatus : preparation.samplingStatus
           return {text: [preparation.selectedJobId ? preparation.summary : root.selectedSceneObject.name,
@@ -609,9 +657,7 @@ ApplicationWindow {
     anchors.left: workspace.left
     anchors.right: workspace.right
 
-    placementAvailable: !App.Measuring.calculating && !App.Playback.active && !App.JobController.preparing
-                        && !App.JobController.attemptActive && !App.JobController.scanRunning
-                        && !calibrationResultWindow.visible && !scanResultWindow.visible
+    placementAvailable: root.pathEditAvailable
     onLocateRequested: gauge => root.openLocate(gauge ? "EG22" : "SPH25")
     onLocateWorkpieceRequested: root.openLocate("Workpiece")
     mode: root.workflowMode
@@ -622,24 +668,13 @@ ApplicationWindow {
     editorBlocksPreparation: !!root.locateModel || root.chamferEditorOpen
     generationAvailable: root.measuring ? !root.locateModel && !App.JobController.attemptActive
                          && !calibrationResultWindow.visible && !scanResultWindow.visible && App.Measuring.canGenerateCombinedCalibration
-                         : !App.JobController.preparing && !App.Playback.active && !App.Machining.calculating
-                         && App.Machining.hasGenerationInput
-    onSphereScanRequested: root.openProbePathEditor(App.Measuring.sphereScanTarget)
+                         : root.pathEditAvailable && App.Machining.hasGenerationInput
+    onSphereScanRequested: root.openProbePathEditor(Main.Sphere, App.WorkspaceController.selectedObject)
     onToolSetupRequested: root.openToolSetup()
-    onPlanarScanRequested: root.openPlanar(App.Scene.objects.find(object =>
-        object.kind === (root.calibrationActive ? App.SceneObject.EndGauge : App.SceneObject.Workpiece)) ?? null)
+    onPlanarScanRequested: root.openProbePathEditor(Main.Planar, App.WorkspaceController.selectedObject)
     onGenerationRequested: {
-      if (root.measuring) {
-        if (App.Measuring.canGenerateCombinedCalibration) root.openProbePathEditor(null)
-        return
-      }
-      root.toolSetupOpen = false
-      if (!root.chamferEditorOpen) {
-        if (!App.Machining.openEditor()) return
-        machiningPanel.beginEditing()
-      }
-      root.chamferEditorOpen = true
-      machiningPanel.focusEditor()
+      if (!root.measuring) root.openChamferEditor()
+      else if (App.Measuring.canGenerateCombinedCalibration) root.openProbePathEditor(Main.Combined, null)
     }
     intersectionAvailable: root.intersectionAvailable
     onIntersectionRequested: App.WorkspaceController.intersectSelected()
@@ -691,11 +726,13 @@ ApplicationWindow {
         sceneModel: root.sceneModel
         selectedObjectIds: root.selectedObjectIds
         calibration: root.calibrationActive
-        showScanPaths: root.measuring
-        onEditPlanarRequested: target => root.openPlanar(App.Scene.findObject(target))
+        measuring: root.measuring
+        pathEditAvailable: root.pathEditAvailable
+        onEditPathRequested: path => root.editPath(path)
         onSelectionRequested: (objectId, additive) => {
-          planarScanEditor.active = false
-          App.WorkspaceController.selectObject(objectId, additive)
+          if (root.chamferEditorOpen) machiningPanel.cancelEditing()
+          if (root.scanTarget && !root.pickingTarget) root.closeProbePathEditor()
+          App.WorkspaceController.pickObject(objectId, additive, false)
         }
         onVisibilityRequested: (object, visible) => root.sceneModel.setObjectVisible(object, visible)
         onRenameRequested: (object, name) => root.sceneModel.renameObject(object, name)
@@ -716,12 +753,16 @@ ApplicationWindow {
         id: planarScanEditor
         onActiveChanged: if (!active) Viewport3D.OccController.setPlanarScanTarget(0)
         anchors.fill: parent
-        active: false
+        active: root.probeEditor === Main.Planar
         visible: active
         focus: active
         sourceComponent: PlanarScanPanel {
-          target: root.planarOwner
-          onCancelRequested: planarScanEditor.active = false
+          target: root.scanTarget
+          pickingTarget: root.pickingTarget
+          generationAvailable: root.scanGenerationAvailable
+          onPickRequested: root.pickingTarget = true
+          onGenerateRequested: draft => root.generateScan(draft)
+          onCancelRequested: root.closeProbePathEditor()
         }
       }
       Loader {
@@ -761,16 +802,16 @@ ApplicationWindow {
       Loader {
         id: probePathEditor
         anchors.fill: parent
-        active: root.combinedEditor || !!root.sphereScanTarget
+        active: root.probeEditor === Main.Combined || root.probeEditor === Main.Sphere
         sourceComponent: ProbePathPanel {
-          combinedPreset: root.combinedEditor
-          spherePreset: root.sphereScanEditor
-          targetName: combinedPreset ? "SPH25 + EG22" : spherePreset ? "SPH25" : ""
-          enabled: combinedPreset || spherePreset || !App.Measuring.calculating
-          generationAvailable: !App.Measuring.calculating && (spherePreset ? modeTools.placementAvailable : modeTools.generationAvailable)
+          combinedPreset: root.probeEditor === Main.Combined
+          target: root.scanTarget
+          pickingTarget: root.pickingTarget
+          onPickRequested: root.pickingTarget = true
+          generationAvailable: combinedPreset ? !App.Measuring.calculating && modeTools.generationAvailable : root.scanGenerationAvailable
           onGenerateRequested: searchFeed => {
             if (combinedPreset) App.Measuring.generateCombinedCalibration(searchFeed)
-            else App.Measuring.generateScan(root.sphereScanTarget.objectId, {searchFeedMmS: searchFeed})
+            else root.generateScan({searchFeedMmS: searchFeed})
           }
           onCancelRequested: root.closeProbePathEditor()
         }
@@ -785,15 +826,18 @@ ApplicationWindow {
         ballDiameter: App.EndEffectors.rubyBallDiameter
         stylusLength: App.EndEffectors.stylusLength
         colletPose: App.EndEffectors.erInFlange
-        tcp: measuring ? App.EndEffectors.measuringTcp : App.EndEffectors.tcpInEr
-        tcpVisible: !measuring && Viewport3D.OccController.showSpindleTcp
-        colletVisible: !measuring && Viewport3D.OccController.showSpindleCollet
-        onMeasuringTcpRequested: values => root.reportApply(App.EndEffectors.applyMeasuringTcp(values), false)
-        onTcpVisibilityRequested: visible => Viewport3D.OccController.showSpindleTcp = visible
+        tcp: root.measuring ? App.EndEffectors.measuringTcp : App.EndEffectors.tcpInEr
+        tcpVisible: root.measuring ? Viewport3D.OccController.showProbeTcp : Viewport3D.OccController.showSpindleTcp
+        colletVisible: Viewport3D.OccController.showSpindleCollet
+        onTcpVisibilityRequested: visible => {
+          if (root.measuring) Viewport3D.OccController.showProbeTcp = visible
+          else Viewport3D.OccController.showSpindleTcp = visible
+        }
         onColletVisibilityRequested: visible => Viewport3D.OccController.showSpindleCollet = visible
         onPosesRequested: (colletValues, tcpValues) => {
-          root.reportApply(App.EndEffectors.applySpindlePoses(colletValues, tcpValues), false)
-          if (!root.applyError) Viewport3D.OccController.showSpindleTcp = true
+          const error = App.EndEffectors.applySpindlePoses(colletValues, tcpValues)
+          root.reportApply(error, false)
+          if (!error) root.closeToolSetup()
         }
       }
       MachiningPanel {

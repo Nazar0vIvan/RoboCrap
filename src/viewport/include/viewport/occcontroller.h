@@ -101,11 +101,11 @@ struct DrawingAxis {
 struct DrawingGrid {
   QList<V3d> points; // Local positions with U varying fastest.
   int columns = 0;
-  bool fits = false;
   QSet<int> invalid;
   QSet<QPoint> skipped;
-  V3d normal = V3d::Zero(); // Oriented CAD face normal, before approach-side reversal.
+  V3d normal = V3d::Zero(); // Outward normal of the oriented CAD face.
   QPoint indexAt(int offset) const { return {1 + offset % columns, 1 + offset / columns}; }
+  bool included(int offset) const { return !invalid.contains(offset) && !skipped.contains(indexAt(offset)); }
 };
 
 struct DrawingGridPreview {
@@ -119,7 +119,6 @@ struct DrawingFaceSelection {
   QString path;
   std::shared_ptr<const CadLoadResult> source; // Immutable trimmed faces and BREP revision for all slots.
   int index = 0; // 1-based source face, zero for whole-workpiece selection.
-  bool reversed = false;
   bool picking = false;
   QHash<int, DrawingGrid> grids; // Keyed by the assigned source face index.
   bool showAllPoints = false;
@@ -127,7 +126,7 @@ struct DrawingFaceSelection {
   bool pickingPoints = false;
   QString sourceFileDigestError() const;
   DrawingDiagnostics markers() const;
-  DrawingGridPreview preview(QSize counts, QSizeF spacing, const QStringList& margins) const;
+  DrawingGridPreview preview(QSize counts, const QJsonArray& paddings) const;
 };
 
 struct DrawingEdge {
@@ -172,7 +171,7 @@ struct DrawingDocument {
 struct DrawingPose {
   QList<M4d> links;
   M4d spindleModelInBase = M4d::Identity(); // At the flange.
-  std::optional<M4d> spindleTcpInBase;
+  std::optional<M4d> toolTcpInBase;
   std::optional<M4d> erInBase;
   M4d probeModelInBase = M4d::Identity();
 };
@@ -186,6 +185,7 @@ class OccController final : public QObject
   Q_OBJECT
   Q_PROPERTY(QWindow* viewWindow READ viewWindow NOTIFY viewWindowChanged FINAL)
   Q_PROPERTY(bool ready READ isReady NOTIFY readyChanged FINAL)
+  Q_PROPERTY(bool showProbeTcp READ showProbeTcp WRITE setShowProbeTcp NOTIFY showProbeTcpChanged FINAL)
   Q_PROPERTY(bool showSpindleTcp READ showSpindleTcp WRITE setShowSpindleTcp NOTIFY showSpindleTcpChanged FINAL)
   Q_PROPERTY(bool showSpindleCollet READ showSpindleCollet WRITE setShowSpindleCollet NOTIFY showSpindleColletChanged FINAL)
   Q_PROPERTY(bool viewportReady READ isViewportReady NOTIFY viewportReadyChanged FINAL)
@@ -210,18 +210,20 @@ public:
   void setObjectVisible(quint32 id, bool visible);
   void setObjectDiagnostics(quint32 id, const DrawingDiagnostics& diagnostics);
   void setDraftAxis(const std::optional<DrawingAxis>& axis);
+  bool showProbeTcp() const { return m_showProbeTcp; }
+  void setShowProbeTcp(bool visible);
   bool showSpindleTcp() const { return m_showSpindleTcp; }
   void setShowSpindleTcp(bool visible);
   bool showSpindleCollet() const { return m_showSpindleCollet; }
   void setShowSpindleCollet(bool visible);
   void setActiveTool(RobotTool tool);
-  void setSpindleFrames(const std::optional<M4d>& tcp, const std::optional<M4d>& collet);
+  void setToolFrames(const DrawingPose& pose);
   Q_INVOKABLE void setPlanarScanTarget(quint32 objectId);
-  Q_INVOKABLE QString showPlanarFace(int index, bool reversed, bool picking);
+  Q_INVOKABLE QString showPlanarFace(int index, bool picking);
   PlanarContactsResult planarContacts(const QJsonObject& definition, quint32 liveTarget, const QString& revision) const;
   Q_INVOKABLE QVariantMap restorePlanarGrids(const QJsonObject& definition);
   std::pair<QJsonObject, QString> makePlanarDefinition(quint32 target, const QJsonArray& planes) const;
-  Q_INVOKABLE QVariantMap updatePlanarGrid(QSize counts, QSizeF spacing, const QStringList& margins);
+  Q_INVOKABLE QVariantMap updatePlanarGrid(QSize counts, const QJsonArray& paddings);
   Q_INVOKABLE void setGridVisibility(bool showAll, const QList<int>& assignedFaces);
   Q_INVOKABLE void setGridSelection(const QList<QPoint>& skipped, QPoint highlighted, bool picking);
   const DrawingModel* cadOwnerModel(quint32 id) const { return m_document.cadOwnerModel(id); }
@@ -244,6 +246,7 @@ signals:
   void cadModelsChanged();
   void stepLoaded(quint64 request, const RoboCrap3D::StepImport& result);
   void modelLoadFinished(const QString& path);
+  void showProbeTcpChanged();
   void showSpindleTcpChanged();
   void showSpindleColletChanged();
   void viewWindowChanged();
@@ -295,6 +298,7 @@ private:
   bool m_loading = false;
   bool m_shuttingDown = false;
   bool m_occtInitialized = false;
+  bool m_showProbeTcp = true;
   bool m_showSpindleTcp = true;
   bool m_showSpindleCollet = true;
 };

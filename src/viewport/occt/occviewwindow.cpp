@@ -22,6 +22,7 @@ OccViewWindow::OccViewWindow(const DrawingDocument& document, const DrawingPose&
   : m_document(document), m_pose(pose)
 {
   setSurfaceType(QSurface::OpenGLSurface);
+  setCursor(Qt::ArrowCursor); // Do not inherit the Quick window's SplitView cursor.
   qGuiApp->installEventFilter(this);
   QObject::connect(this, &QWindow::screenChanged, this, &OccViewWindow::resizeViewport);
 }
@@ -169,7 +170,7 @@ void OccViewWindow::mousePressEvent(QMouseEvent* event)
   m_viewport->setPickModifiers(event->modifiers());
   const auto picked = m_viewport->mousePress(pos, event->button());
   if (m_document.face.pickingPoints && event->button() == Qt::LeftButton) {
-    emit gridPointPicked(picked ? m_viewport->pickedGridPoint(pos) : QPoint{});
+    emit gridPointPicked(picked ? m_viewport->pickedGridPoint(pos).first : QPoint{});
   } else if (picked && m_document.face.picking) {
     const auto [index, error] = m_viewport->pickedFaceIndex(picked->objectId);
     emit facePicked(index, error);
@@ -237,8 +238,6 @@ void OccViewWindow::initializeViewport()
     m_viewport = std::move(viewport);
     const auto axis = m_viewport->setDraftAxis(m_document.axis);
     if (!axis.accepted) emit errorOccurred(axis.error);
-    if (const auto frames = m_viewport->setSpindleFrames(m_pose.spindleTcpInBase, m_pose.erInBase); !frames.accepted)
-      emit errorOccurred(frames.error);
     if (const auto selection = m_viewport->setSelection(); !selection.accepted)
       emit errorOccurred(selection.error);
     m_viewport->setExposed(true);
@@ -255,12 +254,13 @@ void OccViewWindow::attachRobot()
 {
   if (!isViewportReady() || !m_visuals || !m_shapes || isReady() || m_presentationFailed) return;
   try {
+    // setRobot renders the cached pose, including its tool axes, before returning.
+    attachActiveTool();
     const auto result = m_viewport->setRobot(*m_visuals, *m_shapes, m_pose);
     m_presentationFailed = !result.accepted;
     if (m_presentationFailed) {
       emit errorOccurred(result.error);
     } else {
-      attachActiveTool();
       // The end-effector part exists only now; a recreated surface restores its selection.
       if (const auto selection = m_viewport->setSelection(); !selection.accepted)
         emit errorOccurred(selection.error);

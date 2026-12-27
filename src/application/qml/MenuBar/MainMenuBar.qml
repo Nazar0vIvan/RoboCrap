@@ -12,6 +12,7 @@ MenuBar {
   signal settingsRequested()
 
   component ContentMenu: Menu {
+    font: Fonts.body
     popupType: Popup.Window
     height: opened ? implicitHeight : undefined
   }
@@ -34,7 +35,7 @@ MenuBar {
       verticalAlignment: Text.AlignVCenter
 
       text: menuBarItem.text
-      font: Fonts.caption
+      font: Fonts.body
       color: menuBarItem.hovered ? Colors.foreground.high : Colors.foreground.medium
     }
 
@@ -58,7 +59,7 @@ MenuBar {
     width: 20
     height: 20
 
-    source: "qrc:/icons/logo.svg"
+    source: Icons.logo
     fillMode: Image.PreserveAspectFit
     smooth: true
   }

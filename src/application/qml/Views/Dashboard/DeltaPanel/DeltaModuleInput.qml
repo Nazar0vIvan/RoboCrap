@@ -27,7 +27,7 @@ Item {
       id: label
 
       color: root.enabled ? Colors.foreground.high : Colors.foreground.disabled
-      font: Fonts.body
+      font: Fonts.caption
     }
     QxLed {
       Layout.alignment: Qt.AlignVCenter

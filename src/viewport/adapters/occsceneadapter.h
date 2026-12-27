@@ -34,7 +34,7 @@ private:
     std::vector<OccScene::PartId> parts() const;
   };
   std::pair<Presentation, QString> createPresentation(const DrawingObject& object,
-                                                      const M4d& markerPlacement = M4d::Identity());
+                                                      const std::optional<M4d>& gridPlacement = std::nullopt);
   QString removeParts(const std::vector<OccScene::PartId>& ids);
 
   OccScene& m_scene;

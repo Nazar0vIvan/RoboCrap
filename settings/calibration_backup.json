@@ -1,0 +1,34 @@
+{
+  "measuring": {
+    "appliedCalibration": {
+      "gauge": {
+        "radiusG1Mm": 1.3707406529645638,
+        "radiusG2Mm": 1.362593448876714,
+        "reference": "nominal",
+        "referenceLengthMm": 22
+      },
+      "source": "2026-12-12_16-56-25_calibration",
+      "sphereCentreB": [
+        1055.2540976494868,
+        -313.96028213806414,
+        456.68883968412314
+      ],
+      "statistics": {
+        "quantile95": 0.08893846097616809,
+        "repeatability": 0.012680338964438433,
+        "setCount": 27,
+        "setsOutsideBound": 10
+      }
+    },
+    "ballCentreF": [
+      0.016071523837352206,
+      -0.027320661892764254,
+      126.99190612703096
+    ],
+    "orientationAbcDeg": [
+      0,
+      0,
+      0
+    ]
+  }
+}

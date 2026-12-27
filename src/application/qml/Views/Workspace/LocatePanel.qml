@@ -72,7 +72,7 @@ QxPropertiesPanel {
       Accessible.name: field.label
     }
     QxToolButton {
-      imageSource: "qrc:/icons/folder_full.svg"
+      imageSource: Icons.folder
       Accessible.name: qsTr("Browse %1").arg(field.label)
       onClicked: field.browseRequested()
     }
@@ -114,14 +114,15 @@ QxPropertiesPanel {
     }
   }
   Repeater {
-    model: root.threePlanes ? ["XPlane", "YPlane", "ZPlane"] : []
+    model: root.threePlanes ? ["X", "Y", "Z"] : []
     delegate: ValueRow {
+      id: datum
       required property int index
       required property string modelData
-      readonly property var plane: root.preview.planes?.[index]
-      iconSource: root.workpiece ? "qrc:/icons/" + modelData.toLowerCase() + ".svg" : ""
-      label: qsTr("%1 · %2 points").arg(modelData).arg(plane?.count ?? 0)
-      value: plane?.rms !== undefined ? qsTr("RMS %1 mm").arg(plane.rms.toFixed(4)) : "—"
+      readonly property var plane: root.preview.planes?.[datum.index]
+      iconSource: root.workpiece ? Icons.datumPlane(datum.modelData) : ""
+      label: qsTr("%1 · %2 points").arg(datum.modelData + "Plane").arg(datum.plane?.count ?? 0)
+      value: datum.plane?.rms !== undefined ? qsTr("RMS %1 mm").arg(datum.plane.rms.toFixed(4)) : "—"
     }
   }
   ValueRow {
@@ -161,14 +162,15 @@ QxPropertiesPanel {
     value: qsTr("Native XYZ")
   }
   Label {
+    id: errorLabel
     Layout.fillWidth: true
     Layout.minimumWidth: 0
     Layout.preferredHeight: metrics.height
-    FontMetrics { id: metrics; font: Fonts.caption }
+    FontMetrics { id: metrics; font: errorLabel.font }
     text: root.error
     textFormat: Text.PlainText
     color: Colors.maxColor
-    font: Fonts.caption
+    font: Fonts.body
     clip: true
   }
   QxButton.ActionRow {

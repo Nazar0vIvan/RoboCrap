@@ -4,7 +4,7 @@ import Styles 1.0
 
 RowLayout {
   id: iconRow
-  required property string iconName
+  required property url iconSource
   property int iconAlignment: Qt.AlignHCenter
   Layout.fillWidth: true
   spacing: Metrics.sp8
@@ -13,7 +13,7 @@ RowLayout {
     Layout.preferredWidth: Metrics.sz20
     Layout.preferredHeight: Metrics.sz20
     Layout.alignment: iconRow.iconAlignment
-    source: "qrc:/icons/" + iconRow.iconName + ".svg"
+    source: iconRow.iconSource
     fillMode: Image.PreserveAspectFit
   }
 }

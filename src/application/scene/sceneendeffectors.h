@@ -52,7 +52,6 @@ public:
   Q_INVOKABLE QString applySpindlePoses(const QList<double>& colletPose, const QList<double>& tcpInCollet);
   QString restoreTools();
   void acceptBallCentre(const QJsonArray& centre);
-  Q_INVOKABLE QString applyMeasuringTcp(const QList<double>& pose);
   Q_INVOKABLE bool setActiveTool(Tool tool);
 
 signals:

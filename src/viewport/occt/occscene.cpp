@@ -35,7 +35,7 @@ OccScene::OccScene(
     : m_context(context)
       , m_view(view)
       , m_worldAxes(currentWorldAxisLength())
-      , m_spindleTcpAxes(currentWorldAxisLength())
+      , m_toolTcpAxes(currentWorldAxisLength())
       , m_spindleColletAxes(currentWorldAxisLength())
       , m_viewCube()
 {}
@@ -60,13 +60,13 @@ void OccScene::updateCameraDependentObjects()
   // The world axes appear with the first visible part, at the origin (identity frame).
   if (m_context->IsDisplayed(m_worldAxes.xAxis())) resizeFrameAxes(m_worldAxes);
   else if (hasVisibleParts()) setFrameAxes(m_worldAxes, gp_Trsf());
-  resizeFrameAxes(m_spindleTcpAxes);
+  resizeFrameAxes(m_toolTcpAxes);
   resizeFrameAxes(m_spindleColletAxes);
 }
 
-void OccScene::setSpindleTcpFrame(const std::optional<gp_Trsf>& frame)
+void OccScene::setToolTcpFrame(const std::optional<gp_Trsf>& frame)
 {
-  setFrameAxes(m_spindleTcpAxes, frame);
+  setFrameAxes(m_toolTcpAxes, frame);
 }
 
 void OccScene::setSpindleColletFrame(const std::optional<gp_Trsf>& frame)

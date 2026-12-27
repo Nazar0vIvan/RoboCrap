@@ -12,7 +12,7 @@ SpinBox {
   rightPadding: Metrics.sp6 + Metrics.sz16
   verticalPadding: Metrics.sp4
   editable: true
-  font: Fonts.caption
+  font: Fonts.body
   palette.text: Colors.foreground.high
   palette.highlight: Colors.primary.base
   palette.highlightedText: Colors.foreground.high
@@ -48,7 +48,7 @@ SpinBox {
       anchors.centerIn: parent
       width: Metrics.sp8
       height: Metrics.sp4
-      source: "qrc:/icons/arrow_dropdown.svg"
+      source: Icons.dropdown
       fillMode: Image.PreserveAspectFit
       rotation: parent.increase ? 180 : 0
     }

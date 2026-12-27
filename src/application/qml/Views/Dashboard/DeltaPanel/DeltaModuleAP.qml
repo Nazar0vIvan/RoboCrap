@@ -32,9 +32,9 @@ QxPanel {
 
       Text {
         text: root.xLabel
-        opacity: root.enabled ? 1.0 : Colors.overlays.disabled
+        opacity: root.enabled ? 1.0 : Colors.states.disabled
         textFormat: Text.RichText
-        font: Fonts.caption
+        font: Fonts.subtitle
         color: Colors.foreground.high
       }
 
@@ -60,9 +60,9 @@ QxPanel {
 
       Text {
         text: root.yLabel
-        opacity: root.enabled ? 1.0 : Colors.overlays.disabled
+        opacity: root.enabled ? 1.0 : Colors.states.disabled
         textFormat: Text.RichText
-        font: Fonts.caption
+        font: Fonts.subtitle
         color: Colors.foreground.high
       }
 

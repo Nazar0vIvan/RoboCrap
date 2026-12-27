@@ -15,53 +15,59 @@ QxPanel {
   required property Backend.SceneModel sceneModel
   required property list<real> selectedObjectIds
   required property bool calibration
-  required property bool showScanPaths
+  required property bool measuring
+  required property bool pathEditAvailable
 
   signal selectionRequested(double objectId, bool additive)
   signal visibilityRequested(Backend.SceneObject object, bool visible)
-  signal editPlanarRequested(double target)
+  signal editPathRequested(Backend.SceneObject path)
   signal renameRequested(Backend.SceneObject object, string name)
 
   // Groups and expansion are browser state, not properties of scene objects.
   ListModel {
     id: groups
-    ListElement { name: qsTr("Rough Geometry"); kind: "rough"; badge: "R"; expanded: true }
-    ListElement { name: qsTr("Precise Geometry"); kind: "precise"; badge: "P"; expanded: true }
-    ListElement { name: qsTr("Edges"); kind: "edges"; badge: ""; expanded: true }
-    ListElement { name: qsTr("Scan Paths"); kind: "scanPaths"; badge: ""; expanded: true }
-    ListElement { name: qsTr("Machining Paths"); kind: "machiningPaths"; badge: ""; expanded: true }
-    ListElement { name: qsTr("Calibration"); kind: "calibration"; badge: ""; expanded: true }
+    ListElement { name: qsTr("Rough Geometry"); kind: "rough"; expanded: true }
+    ListElement { name: qsTr("Precise Geometry"); kind: "precise"; expanded: true }
+    ListElement { name: qsTr("Edges"); kind: "edges"; expanded: true }
+    ListElement { name: qsTr("Scan Paths"); kind: "scanPaths"; expanded: true }
+    ListElement { name: qsTr("Machining Paths"); kind: "machiningPaths"; expanded: true }
+    ListElement { name: qsTr("Calibration"); kind: "calibration"; expanded: true }
   }
 
-  function objectsForGroup(kind: string): var {
-    return root.sceneModel.objects.filter(object => {
-      if (root.sceneModel.belongsToCalibrationWorkspace(object) !== root.calibration) return false
-      switch (kind) {
-      case "rough": return object.kind !== Backend.SceneObject.Edge && object.classification === Backend.SceneObject.Rough
-      case "precise": return object.kind !== Backend.SceneObject.Edge && object.classification === Backend.SceneObject.Precise
-      case "edges": return object.kind === Backend.SceneObject.Edge
-      case "scanPaths": return object.kind === Backend.SceneObject.ScanPath
-      case "machiningPaths": return object.kind === Backend.SceneObject.MachiningPath
-      case "calibration": return object.kind === Backend.SceneObject.Sphere
-                                 || object.kind === Backend.SceneObject.EndGauge
-                                 || object.kind === Backend.SceneObject.CalibrationPath
-      default: return false
+  // An empty list keeps the group header; an absent key hides the group.
+  readonly property var objectsForGroup: {
+    const rows = root.calibration ? { rough: [], precise: [], scanPaths: [], calibration: [] }
+               : root.measuring ? { rough: [], precise: [], edges: [], scanPaths: [] }
+               : { precise: [], edges: [], machiningPaths: [] }
+    root.sceneModel.objects.forEach(object => {
+      let group
+      switch (object.kind) {
+      case Backend.SceneObject.Edge: group = "edges"; break
+      case Backend.SceneObject.ScanPath: group = "scanPaths"; break
+      case Backend.SceneObject.MachiningPath: group = "machiningPaths"; break
+      case Backend.SceneObject.CalibrationPath: group = "calibration"; break
+      default:
+        if (object.classification === Backend.SceneObject.Rough) group = "rough"
+        else if (object.classification === Backend.SceneObject.Precise) group = "precise"
+        else return
       }
+      if (rows[group] && Backend.WorkspaceController.acceptsObject(object)) rows[group].push(object)
     })
+    return rows
   }
 
   function objectIcon(kind: int): url {
     switch (kind) {
-    case Backend.SceneObject.Plane: return "qrc:/icons/plane.svg"
-    case Backend.SceneObject.Cylinder: return "qrc:/icons/cylinder.svg"
-    case Backend.SceneObject.Cone: return "qrc:/icons/cone.svg"
-    case Backend.SceneObject.Edge: return "qrc:/icons/edge.svg"
-    case Backend.SceneObject.Sphere: return "qrc:/icons/sphere.svg"
-    case Backend.SceneObject.Workpiece: return "qrc:/icons/rough.svg"
-    case Backend.SceneObject.EndGauge: return "qrc:/icons/measuring.svg"
+    case Backend.SceneObject.Plane: return Icons.plane
+    case Backend.SceneObject.Cylinder: return Icons.cylinder
+    case Backend.SceneObject.Cone: return Icons.cone
+    case Backend.SceneObject.Edge: return Icons.edge
+    case Backend.SceneObject.Sphere: return Icons.sphere
+    case Backend.SceneObject.Workpiece: return Icons.geo
+    case Backend.SceneObject.EndGauge: return Icons.measuringMode
     case Backend.SceneObject.ScanPath:
     case Backend.SceneObject.MachiningPath:
-    case Backend.SceneObject.CalibrationPath: return "qrc:/icons/path.svg"
+    case Backend.SceneObject.CalibrationPath: return Icons.path
     default: return ""
     }
   }
@@ -113,8 +119,7 @@ QxPanel {
           required property string name
           required property string kind
           required property bool expanded
-          required property string badge
-          readonly property list<Backend.SceneObject> objects: root.objectsForGroup(group.kind)
+          readonly property list<Backend.SceneObject> objects: root.objectsForGroup[group.kind] ?? []
 
           readonly property color objectColor: group.kind === "rough" ? Colors.secondary.base
                                               : group.kind === "precise" ? Colors.primary.base
@@ -122,8 +127,7 @@ QxPanel {
                                               : Colors.minColor
 
           width: scroll.availableWidth
-          visible: group.kind === "scanPaths" ? root.showScanPaths
-                   : (group.kind === "calibration") === root.calibration
+          visible: root.objectsForGroup[group.kind] !== undefined
 
           ItemDelegate {
             id: groupButton
@@ -140,7 +144,7 @@ QxPanel {
               Image {
                 Layout.preferredWidth: Metrics.sz12
                 Layout.preferredHeight: Metrics.sz12
-                source: "qrc:/icons/arrow_dropdown.svg"
+                source: Icons.dropdown
                 fillMode: Image.PreserveAspectFit
                 rotation: group.expanded ? 0 : -90
               }
@@ -148,7 +152,7 @@ QxPanel {
               Image {
                 Layout.preferredWidth: Metrics.sz16
                 Layout.preferredHeight: Metrics.sz16
-                source: "qrc:/icons/folder_full.svg"
+                source: Icons.folder
                 fillMode: Image.PreserveAspectFit
               }
 
@@ -156,7 +160,7 @@ QxPanel {
                 Layout.fillWidth: true
                 text: group.name
                 color: Colors.foreground.high
-                font: Fonts.caption
+                font: Fonts.subtitle
                 clip: true
               }
             }
@@ -185,11 +189,6 @@ QxPanel {
 
                 property bool editing: false
                 readonly property bool selected: root.selectedObjectIds.indexOf(objectRow.modelData.objectId) >= 0
-                readonly property string badge: objectRow.modelData.kind !== Backend.SceneObject.Edge ? group.badge
-                                                : objectRow.modelData.classification === Backend.SceneObject.Rough ? "R"
-                                                : objectRow.modelData.classification === Backend.SceneObject.Precise ? "P" : ""
-                readonly property color iconColor: objectRow.badge === "R" ? Colors.secondary.base
-                                                   : objectRow.badge === "P" ? Colors.primary.base : group.objectColor
 
                 width: group.width
                 height: Metrics.h32
@@ -231,14 +230,13 @@ QxPanel {
                     bottomPadding: Metrics.sp0
                     Accessible.name: objectRow.modelData.name
                     Accessible.selected: objectRow.selected
-                    font: Fonts.caption
                     spacing: Metrics.sp8
                     display: AbstractButton.TextBesideIcon
                     icon.source: root.objectIcon(objectRow.modelData.kind)
                     icon.width: Metrics.sz16
                     icon.height: Metrics.sz16
                     // The sphere icon keeps its own colors.
-                    icon.color: objectRow.modelData.kind === Backend.SceneObject.Sphere ? "transparent" : objectRow.iconColor
+                    icon.color: objectRow.modelData.kind === Backend.SceneObject.Sphere ? "transparent" : group.objectColor
                     palette.text: objectRow.modelData.visible ? Colors.foreground.high : Colors.foreground.disabled
 
                     Label {
@@ -251,7 +249,7 @@ QxPanel {
                       height: nameEditor.implicitHeight
                       text: objectRow.editing ? "" : objectRow.modelData.name
                       textFormat: Text.PlainText
-                      font: objectButton.font
+                      font: nameEditor.font
                       color: objectButton.palette.text
                       verticalAlignment: Text.AlignVCenter
                       clip: true
@@ -302,23 +300,18 @@ QxPanel {
                     }
                   }
 
-                  Label {
-                    Layout.rightMargin: 4
-
-                    text: objectRow.badge
-                    color: objectRow.iconColor
-                    font: Fonts.caption
-                  }
-
                   RowIconButton {
-                    visible: objectRow.modelData.planarTarget !== 0
-                    icon.source: "qrc:/icons/edit.svg"
+                    visible: objectRow.modelData.kind === Backend.SceneObject.ScanPath
+                             || objectRow.modelData.kind === Backend.SceneObject.MachiningPath
+                    enabled: root.pathEditAvailable
+                    dimmed: !enabled
+                    icon.source: Icons.edit
                     Accessible.name: qsTr("Edit %1").arg(objectRow.modelData.name)
-                    onClicked: root.editPlanarRequested(objectRow.modelData.planarTarget)
+                    onClicked: root.editPathRequested(objectRow.modelData)
                   }
                   RowIconButton {
                     objectName: "sceneVisibilityButton"
-                    icon.source: "qrc:/icons/eye.svg"
+                    icon.source: Icons.visibility
                     dimmed: !objectRow.modelData.visible
                     Accessible.name: (objectRow.modelData.visible ? qsTr("Hide %1") : qsTr("Show %1")).arg(objectRow.modelData.name)
                     onClicked: root.visibilityRequested(objectRow.modelData, !objectRow.modelData.visible)

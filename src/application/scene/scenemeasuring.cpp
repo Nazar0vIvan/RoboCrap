@@ -5,6 +5,7 @@
 #include "geometry/spherefit.h"
 #include "geometry/utils.h"
 #include "viewport/assetpaths.h"
+#include "viewport/occcontroller.h"
 
 #include <QDebug>
 #include <QFileInfo>
@@ -27,7 +28,8 @@ namespace {
 
 QString fourDecimals(const QJsonValue& number)
 {
-  return QString::number(number.toDouble(), 'f', 4);
+  const double value = number.toDouble();
+  return QString::number(std::abs(value) < 0.00005 ? 0.0 : value, 'f', 4);
 }
 
 QString vectorText(const QJsonValue& vector)
@@ -74,7 +76,8 @@ SceneMeasuring::SceneMeasuring(WorkspaceController* workspace, SceneEndEffectors
   connect(&m_scan, &SceneScan::availabilityChanged, this, &SceneMeasuring::availabilityChanged);
   connect(&m_scan, &SceneScan::generatedPathSelected, this, &SceneMeasuring::generatedScanPathSelected);
   connect(m_scene, &SceneModel::objectRemoved, this, &SceneMeasuring::onObjectRemoved);
-  connect(m_scene, &SceneModel::objectAdded, this, &SceneMeasuring::onObjectAdded);
+  connect(m_scene, &SceneModel::objectAdded, this, &SceneMeasuring::synchronizeVisibility);
+  connect(m_scene, &SceneModel::objectVisibilityChanged, this, &SceneMeasuring::synchronizeVisibility);
   connect(effectors, &SceneEndEffectors::measuringTcpChanged, this, &SceneMeasuring::onMeasuringTcpChanged);
   connect(effectors, &SceneEndEffectors::activeToolChanged, this, &SceneMeasuring::selectionChanged);
   connect(playback, &ScenePlayback::robotModelChanged, this, &SceneMeasuring::invalidateProbeMotions);
@@ -97,7 +100,7 @@ void SceneMeasuring::changeWorkspace()
   cancelSpherePlacement();
   if (ownsPlayback()) m_playback->stop();
   if (m_workspace->calibrationActive() && !m_scan.attemptActiveOrScanReviewPending()) m_placement.reload();
-  for (auto* object : m_scene->objectList()) onObjectAdded(object);
+  for (auto* object : m_scene->objectList()) synchronizeVisibility(object);
   emit availabilityChanged();
 }
 
@@ -376,7 +379,6 @@ void SceneMeasuring::invalidatePath()
 
 void SceneMeasuring::onObjectRemoved(quint32 id)
 {
-  m_hiddenIds.removeOne(id);
   if (id == m_sphereId) {
     cancelSpherePlacement();
     m_sphereId = 0;
@@ -401,7 +403,7 @@ StatusMessage SceneMeasuring::probeSetupStatus() const
   if (calculating()) return {tr("Calculating trajectory…")};
   if (m_playback->active()) return {tr("Stop Dry Run before generating a trajectory."), Status::Guidance};
   if (!m_playback->robotModel() || !m_playback->robotAvailable()) return {tr("Robot preview is not ready."), Status::Error};
-  if (!m_effectors->measuringTcpFrame()) return {tr("Apply the measuring TCP first."), Status::Guidance};
+  if (!m_effectors->measuringTcpFrame()) return {tr("Probe TCP orientation is unavailable."), Status::Guidance};
   return {};
 }
 
@@ -510,21 +512,17 @@ void SceneMeasuring::finishCombined(ProbeTouchMotionResult result)
   } else if (auto* inserted = m_scene->addCombinedCalibrationPath(
                SceneTouchPath{std::make_shared<const ProbeTouchMotion>(std::move(*result.motion))},
                tr("Calibration path"))) {
+    if (const auto* previous = m_scene->findObject(m_pathId)) m_scene->setObjectVisible(inserted, previous->visible());
     m_scene->removeObjects({m_pathId});
     m_pathId = inserted->objectId();
     if (selectGenerated(m_pathId)) emit generatedCombinedPathSelected(m_pathId);
   } else setError(tr("Cannot insert the probe path: scene IDs or drawing installation failed."));
 }
 
-void SceneMeasuring::onObjectAdded(SceneObject* object)
+void SceneMeasuring::synchronizeVisibility(SceneObject* object)
 {
-  const auto id = object->objectId();
-  if (m_workspace->acceptsObject(object)) {
-    if (m_hiddenIds.removeOne(id)) m_scene->setObjectVisible(object, true);
-  } else if (object->visible()) {
-    m_hiddenIds.append(id);
-    m_scene->setObjectVisible(object, false);
-  }
+  if (auto* viewport = m_scene->viewport())
+    viewport->setObjectVisible(object->objectId(), object->visible() && m_workspace->acceptsObject(object));
 }
 
 void SceneMeasuring::setError(const QString& error)
@@ -542,7 +540,6 @@ void SceneMeasuring::onMeasuringTcpChanged()
   invalidatePath();
 }
 
-// Four decimals like the Properties panel.
 QVariantList SceneMeasuring::calibrationRows(const QJsonObject& measuring)
 {
   const auto calibration = measuring.value("appliedCalibration");
@@ -552,7 +549,7 @@ QVariantList SceneMeasuring::calibrationRows(const QJsonObject& measuring)
   const QString date = source.left(10) + ' ' + source.mid(11, 8).replace('-', ':');
   const auto gauge = applied.value("gauge").toObject();
   const auto stats = applied.value("statistics").toObject();
-  const auto length = QString::number(gauge.value("referenceLengthMm").toDouble(), 'g', 15);
+  const auto length = fourDecimals(gauge.value("referenceLengthMm"));
   const auto outside = tr("%1 of %2").arg(stats.value("setsOutsideBound").toInt()).arg(stats.value("setCount").toInt());
   return {
     resultRow(tr("Date"), date),
@@ -561,9 +558,9 @@ QVariantList SceneMeasuring::calibrationRows(const QJsonObject& measuring)
     resultRow(tr("Effective radius G1, mm"), fourDecimals(gauge.value("radiusG1Mm"))),
     resultRow(tr("Effective radius G2, mm"), fourDecimals(gauge.value("radiusG2Mm"))),
     resultRow(tr("End Gauge reference"), tr("EG22, %1 mm %2").arg(length, gauge.value("reference").toString())),
-    resultRow(tr("Quantile χ95, mm"), fourDecimals(stats.value("quantile95"))),
+    resultRow(tr("Quantile χ<sub>95</sub>, mm"), fourDecimals(stats.value("quantile95"))),
     resultRow(tr("Repeatability s<sub>rep</sub>, mm"), fourDecimals(stats.value("repeatability"))),
-    resultRow(tr("Model check: sets outside bound"), outside)
+    resultRow(tr("Model check - sets outside bound"), outside)
   };
 }
 

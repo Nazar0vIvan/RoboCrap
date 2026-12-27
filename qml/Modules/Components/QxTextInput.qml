@@ -18,7 +18,7 @@ TextField {
   bottomPadding: Metrics.sp4
   clip: true
   color: control.readOnly ? Colors.foreground.medium : Colors.foreground.high
-  font: Fonts.caption
+  font: Fonts.body
 
   selectionColor: Colors.primary.highlight
   selectedTextColor: Colors.foreground.high

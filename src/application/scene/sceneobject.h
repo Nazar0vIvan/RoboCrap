@@ -29,7 +29,8 @@ class SceneObject final : public QObject
   Q_PROPERTY(bool showBallCenterSphere READ showBallCenterSphere NOTIFY sphereDisplayChanged FINAL)
   Q_PROPERTY(bool showCompensatedSphere READ showCompensatedSphere NOTIFY sphereDisplayChanged FINAL)
   Q_PROPERTY(QUrl sourceUrl READ sourceUrl CONSTANT FINAL)
-  Q_PROPERTY(quint32 planarTarget READ planarTarget CONSTANT FINAL)
+  Q_PROPERTY(quint32 scanTarget READ scanTarget CONSTANT FINAL)
+  Q_PROPERTY(double scanSearchFeed READ scanSearchFeed CONSTANT FINAL)
   // The saved machining path's QObject; null for every other kind.
   Q_PROPERTY(QObject* machiningPathData READ machiningPathData CONSTANT FINAL)
   // Formatted {label, value} rows for the Properties panel.
@@ -61,6 +62,8 @@ public:
   void setWorkpieceError(const QString& error);
   quint32 planarTarget() const { return isScanPath() && !touchPath()->source.sphereScan() ? touchPath()->source.target : 0; }
   bool isScanPath() const { return touchPath() && touchPath()->source.target != 0; }
+  quint32 scanTarget() const { return isScanPath() ? touchPath()->source.target : 0; }
+  double scanSearchFeed() const { return isScanPath() ? touchPath()->motion->plan().searchFeed() : 0.0; }
   const ChamferMotion* machiningPath() const { return m_machiningPath ? &m_machiningPath->motion() : nullptr; }
   std::shared_ptr<const TimedMotion> playbackMotion() const;
   QVariantList properties() const;

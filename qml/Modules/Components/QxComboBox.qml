@@ -9,9 +9,9 @@ ComboBox {
   id: root
   implicitWidth: Metrics.w120
   implicitHeight: Metrics.h24
-  font: Fonts.caption
+  font: Fonts.body
   leftPadding: Metrics.sp6
-  rightPadding: Metrics.sp6 + indicator.width + Metrics.sp6
+  rightPadding: Metrics.sp6 + indicator.width + Metrics.sp8
   verticalPadding: Metrics.sp4
 
   contentItem: Text {
@@ -25,13 +25,13 @@ ComboBox {
   indicator: Image {
     anchors {
       right: parent.right
-      rightMargin: Metrics.sp6
+      rightMargin: Metrics.sp8
       verticalCenter: parent.verticalCenter
     }
 
-    width: Metrics.sz12
+    width: Metrics.sp8
     height: width
-    source: "qrc:/icons/arrow_dropdown.svg"
+    source: Icons.dropdown
     fillMode: Image.PreserveAspectFit
     rotation: root.popup.visible ? -90 : 0
     smooth: true

@@ -1,6 +1,6 @@
 import Styles 1.0
 
 QxPanel {
-  panelColor: "#181818" // Colors.background.dp01
+  panelColor: Colors.background.dp01 // "#181818"
   headerColor: Colors.background.dp08
 }

@@ -17,7 +17,8 @@ ColumnLayout {
     checkable: true
     checked: true
     text: root.title
-    horizontalPadding: Metrics.sp8
+    leftPadding: Metrics.sp10
+    rightPadding: Metrics.sp12
     verticalPadding: Metrics.sp0
 
     contentItem: RowLayout {
@@ -26,12 +27,12 @@ ColumnLayout {
         text: root.title
         clip: true
         color: Colors.foreground.medium
-        font: Fonts.caption
+        font: Fonts.subtitle
       }
       Image {
         Layout.preferredWidth: Metrics.sp8
         Layout.preferredHeight: Metrics.sp8
-        source: "qrc:/icons/arrow_dropdown.svg"
+        source: Icons.dropdown
         fillMode: Image.PreserveAspectFit
         rotation: header.checked ? 180 : 0
       }
@@ -45,9 +46,9 @@ ColumnLayout {
   ColumnLayout {
     id: body
     Layout.fillWidth: true
-    Layout.leftMargin: Metrics.sp8
+    Layout.leftMargin: Metrics.sp10
     Layout.rightMargin: Metrics.sp12
     visible: header.checked
-    spacing: Metrics.sp8
+    spacing: Metrics.sp10
   }
 }

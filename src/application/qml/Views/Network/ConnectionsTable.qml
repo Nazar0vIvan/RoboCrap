@@ -46,7 +46,7 @@ Item {
 
         leftPadding: headerCell.column === Backend.DeviceProfileModel.DeviceColumn ? Metrics.sp16 : 0
         text: headerCell.display
-        font: Fonts.body
+        font: Fonts.subtitle
         color: Colors.foreground.medium
         verticalAlignment: Text.AlignVCenter
 

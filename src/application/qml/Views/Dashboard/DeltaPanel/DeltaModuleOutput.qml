@@ -31,14 +31,14 @@ Item {
       id: label
 
       color: root.enabled ? Colors.foreground.high : Colors.foreground.disabled
-      font: Fonts.body
+      font: Fonts.caption
     }
     QxSwitch {
       id: sw
 
       barWidth: root.switchWidth
       barHeight: root.switchHeight
-      imageSource: "qrc:/icons/lock.svg"
+      imageSource: Icons.lock
       enabled: root.plugged && !root.displayOnly
       available: root.enabled
       displayOnly: root.displayOnly

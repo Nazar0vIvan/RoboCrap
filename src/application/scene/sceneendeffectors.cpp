@@ -93,28 +93,6 @@ void SceneEndEffectors::acceptBallCentre(const QJsonArray& centre)
   emit measuringTcpChanged();
 }
 
-QString SceneEndEffectors::applyMeasuringTcp(const QList<double>& pose)
-{
-  if (pose == m_measuringTcp && m_measuringTcpFrame) return {};
-  if (const auto* path = m_scene.ownedPath(); path && path->touchPath()) return tr("The probe attempt owns the measuring TCP.");
-  const auto frame = poseTransform(pose);
-  if (!frame) return tr("The measuring TCP requires six finite XYZABC values.");
-  auto measuring = m_scene.section("measuring");
-  const auto centre = poseArray(pose.mid(0, 3));
-  if (measuring.value("ballCentreF") != centre) {
-    measuring.insert("ballCentreF", centre);
-    measuring.insert("appliedCalibration", QJsonValue::Null);
-  }
-  measuring.insert("orientationAbcDeg", poseArray(pose.mid(3)));
-  const QString error = m_scene.commitSections({{"measuring", measuring}});
-  if (error.isEmpty()) {
-    m_measuringTcp = pose;
-    m_measuringTcpFrame = frame;
-    emit measuringTcpChanged();
-  }
-  return error;
-}
-
 std::optional<M4d> SceneEndEffectors::spindleTcpInErFrame() const
 {
   return poseTransform(m_tcpInEr);

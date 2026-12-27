@@ -17,7 +17,7 @@ GroupBox {
     textFormat: Text.RichText
     text: control.title
     color: Colors.foreground.high
-    font: Fonts.body
+    font: Fonts.subtitle
     background: Rectangle {
       color: Colors.background.dp04
       border {

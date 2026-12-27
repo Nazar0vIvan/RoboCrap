@@ -19,8 +19,13 @@ QString formatReal(double value)
   return QString::number(std::abs(value) < 0.00005 ? 0.0 : value, 'f', 4);
 }
 
-QString formatVector(const std::array<double, 3>& value)
+QString formatVector(std::array<double, 3> value, bool unitVector = false)
 {
+  if (unitVector) {
+    for (double& component : value) {
+      if (std::abs(component) < 1.0) component = std::clamp(component, -0.9999, 0.9999);
+    }
+  }
   return QStringLiteral("[%1; %2; %3]")
       .arg(formatReal(value[0]), formatReal(value[1]), formatReal(value[2]));
 }
@@ -155,7 +160,7 @@ QVariantList SceneObject::properties() const
   }
   if (const auto* value = plane()) {
     const auto& normal = value->coefficients();
-    return {propertyRow(tr("Normal"), formatVector({normal[0], normal[1], normal[2]})),
+    return {propertyRow(tr("Normal"), formatVector({normal[0], normal[1], normal[2]}, true)),
             propertyRow(tr("Origin"), formatVector(value->origin())),
             propertyRow(tr("Width"), formatReal(value->width())),
             propertyRow(tr("Height"), formatReal(value->height())),
@@ -164,7 +169,7 @@ QVariantList SceneObject::properties() const
   }
   if (const auto* value = cylinder()) {
     return {propertyRow(tr("Origin"), formatVector(value->origin())),
-            propertyRow(tr("Axis"), formatVector(value->axis())),
+            propertyRow(tr("Axis"), formatVector(value->axis(), true)),
             propertyRow(tr("Radius"), formatReal(value->radius())),
             propertyRow(tr("Diameter"), formatReal(2 * value->radius())),
             propertyRow(tr("Length"), formatReal(value->length())),
@@ -177,9 +182,9 @@ QVariantList SceneObject::properties() const
       return {QVariantMap{{QStringLiteral("message"), cadOwner->step().datums.error}}};
     const auto& frame = cadOwner->workpieceInBase;
     rows = {propertyRow(tr("Origin in {B}, mm"), formatVector(toArray(frame.col(3).head<3>()))),
-            propertyRow(tr("X of {W} in {B}"), formatVector(toArray(frame.col(0).head<3>()))),
-            propertyRow(tr("Y of {W} in {B}"), formatVector(toArray(frame.col(1).head<3>()))),
-            propertyRow(tr("Z of {W} in {B}"), formatVector(toArray(frame.col(2).head<3>())))};
+            propertyRow(tr("X of {W} in {B}"), formatVector(toArray(frame.col(0).head<3>()), true)),
+            propertyRow(tr("Y of {W} in {B}"), formatVector(toArray(frame.col(1).head<3>()), true)),
+            propertyRow(tr("Z of {W} in {B}"), formatVector(toArray(frame.col(2).head<3>()), true))};
     if (external) return rows;
     rows.prepend(propertyRow(tr("Nominal length, mm"), formatReal(22.0)));
   } else if (const auto* value = sphere()) {

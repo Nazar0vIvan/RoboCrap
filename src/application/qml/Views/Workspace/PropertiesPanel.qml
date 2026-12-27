@@ -142,7 +142,8 @@ QxPropertiesPanel {
         Layout.fillWidth: true
         text: root.calibrationRows.length > 0 ? qsTr("Last calibration") : qsTr("No calibration result.")
         color: Colors.foreground.medium
-        font: Fonts.body
+        font: root.calibrationRows.length > 0 ? Fonts.subtitle : Fonts.body
+        clip: true
       }
 
       Repeater {
@@ -343,7 +344,7 @@ QxPropertiesPanel {
         visible: root.selectedObject !== null && root.propertyRows.length > 0
         text: qsTr("Geometry")
         color: Colors.foreground.medium
-        font: Fonts.body
+        font: Fonts.subtitle
       }
 
       Repeater {
@@ -370,7 +371,7 @@ QxPropertiesPanel {
             visible: !!geometryRow.modelData.heading
             text: geometryRow.modelData.heading ?? ""
             color: Colors.foreground.medium
-            font: Fonts.body
+            font: Fonts.subtitle
           }
 
           QxHField {

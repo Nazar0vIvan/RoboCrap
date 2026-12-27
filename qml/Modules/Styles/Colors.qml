@@ -43,13 +43,13 @@ QtObject {
     readonly property color dark: "#ff920b"
   }
 
-  component OverlayPalette: QtObject {
-    readonly property real hovered: 0.08
-    readonly property real pressed: 0.32
+  component StateFactors: QtObject {
+    readonly property real hovered: 1.15
+    readonly property real checked: 0.32
     readonly property real disabled: 0.38
   }
 
   readonly property PrimaryPalette primary: PrimaryPalette { }
   readonly property SecondaryPalette secondary: SecondaryPalette { }
-  readonly property OverlayPalette overlays: OverlayPalette { }
+  readonly property StateFactors states: StateFactors { }
 }

@@ -1,4 +1,5 @@
 module Styles
 singleton Colors 1.0 Colors.qml
 singleton Fonts 1.0 Fonts.qml
+singleton Icons 1.0 Icons.qml
 singleton Metrics 1.0 Metrics.qml
