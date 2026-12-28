@@ -180,4 +180,4 @@ The tables apply to non-null `sphere`, `endGauge` and `workpiece` objects. Field
 | EG22 | `endGauge.placement.scan` | Absent | Present |
 | Workpiece | `workpiece.placement.scan` | Absent | Present |
 
-The table applies to objects with an accepted placement. A Precise workpiece must have a corresponding successful Planar Scan record. Workpiece Scan points are stored only in that record.
+The table applies to objects with an accepted placement. The Scan record folder referenced by `recordPath` does not need to exist. Workpiece Scan points are stored in the Scan record, not in the state file.
