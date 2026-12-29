@@ -746,9 +746,9 @@ ApplicationWindow {
     }
 
     Item {
-      SplitView.preferredWidth: 350
-      SplitView.minimumWidth: 280
-      SplitView.maximumWidth: 350
+      SplitView.preferredWidth: 330
+      SplitView.minimumWidth: 230
+      SplitView.maximumWidth: 330
       Loader {
         id: planarScanEditor
         onActiveChanged: if (!active) Viewport3D.OccController.setPlanarScanTarget(0)

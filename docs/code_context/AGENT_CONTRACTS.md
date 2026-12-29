@@ -150,7 +150,7 @@ in [ARCHITECTURE.md](ARCHITECTURE.md); this file states only constraints.
   the same OccScene selection as the selected objects.
 - Deployed DrawingModel BREP assets load once per path. A completed load redraws its users and keeps
   the original SHA-256 of its file bytes. Each external STEP selection queues a fresh request, including
-  a retry at the same path. Only the requesting draft or startup instance consumes its completion.
+  a retry at the same path. Only the matching Locate draft, startup instance or Browse request consumes its completion.
   Read and hash the same bytes, transfer in mm and retain one solid with its native locations.
   The STEP revision includes the source digest, OCCT version, import convention and serialized topology.
   Rendering, datum lookup, face picks and grids use the accepted import's indexed native faces.
@@ -346,7 +346,8 @@ producer/consumer; for OCCT adapters or robot presentation also Viewport and CAD
   Do not filter by classification alone: the analytical intersection Edge inherits Rough from a
   Rough plane and cylinder. Keep that Edge selectable in Machining and its hidden sources resolvable
   by ID for offline Generate and Dry Run only. Never treat it as a Precise placement or native CAD edge.
-- Locate and precise Reassign update the existing physical owner. Workpiece Locate reopens an occupied slot regardless of selection. Keep the UUID across restart and relocation; issue a new UUID on Locate after deletion even for identical STEP bytes. Restore an unavailable STEP as a selectable owner with its measured placement and grid but without native geometry. Store only `cad.modelSha256` as the CAD digest: BREP bytes for EG22, source bytes and native import topology for STEP. Match the request, original scene ID and model digest; independently check current STEP bytes against the import's in-memory file digest. Relocation on unchanged CAD retains the grid; a confirmed model change clears it. Geometry and EG22 use the same planar acquisition and Reassign. Locate reopens the original rough measurements after a precise placement.
+- Locate and precise Reassign update the existing physical owner. Workpiece Locate reopens an occupied slot regardless of selection. Keep the UUID across restart and relocation; issue a new UUID on Locate after deletion even for identical STEP bytes. Restore an unavailable STEP as a selectable owner with its measured placement and grid but without native geometry. Store only `cad.modelSha256` as the CAD digest: BREP bytes for EG22, source bytes and native import topology for STEP. Match the request, original scene ID and model digest; independently check current STEP bytes against the import's in-memory file digest. Relocation on unchanged CAD retains the grid; only a confirmed change at the saved path or accepting different CAD in Locate clears it. Geometry and EG22 use the same planar acquisition and Reassign. Locate reopens the original rough measurements after a precise placement.
+- Browse must match the original placement revision and current owner, respect attempt ownership and yield to Workpiece Locate. Reject import and datum errors before comparing identity. Never invalidate accepted CAD for a rejected candidate. Stage the drawing, commit only `workpiece.cad.file` in the latest state, then accept without advancing the placement revision. Roll back the drawing on failure and report cleanup errors. Retire obsolete motions and pending results; queue the saved Planar definition once through placementChanged.
 
 - WorkspaceController owns either the whole-object IDs or a native CAD-edge binding. An edge binds its
   parent scene ID, persistent workpiece ID, path, CAD revision, placement and native index. Changing edges
@@ -674,8 +675,12 @@ registration, module names or resources.
   behavior. Show newly assigned paths from the beginning without shortening the data.
 - Keep fixed fonts and stable layout through state, selection, playback and message changes.
   Clip ordinary text on the right without ellipses, shrinking or wrapping. Preserve selection
-  and copying. Allow wrapping for the full-width red STEP diagnostic under Geometry (path once)
-  and inside fixed-height scrollable result errors. Keep the Calibration confirmation on fixed lines.
+  and copying. In Workpiece Properties keep the native path in CAD and the saved Base frame and
+  axes visible even without a solid. Only the current STEP failure wraps below Z Axis inside
+  collapsible Geometry (full body width, plain text, Colors.maxColor, no path or loading message).
+  Check the resolved path on presentation and Browse. Enable the folder button only for a missing file,
+  even with cached geometry. Keep the original target through the dialog. Browse failures use the Status Bar only.
+  Allow wrapping inside fixed-height scrollable result errors. Keep the Calibration confirmation on fixed lines.
 - Panels in the right-hand Properties area inherit QxPropertiesPanel. It sets the QxPanel body to
   Colors.background.dp01 and the header to Colors.background.dp08. Use Fonts.body
   for ordinary labels and informational values. Keep values bright and unframed, including Last calibration.

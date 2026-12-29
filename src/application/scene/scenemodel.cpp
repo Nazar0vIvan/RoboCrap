@@ -449,19 +449,21 @@ QString SceneModel::restorePlacementDrawing(const QString& key, bool keepDraft)
   const auto id = staged->objectId();
   auto* current = findObject(id);
   const auto drawing = current ? current->drawing() : std::nullopt;
+  QString cleanup;
   if (drawing) {
     const auto result = m_viewport->insertObject(*drawing);
     if (!result.accepted) {
-      const auto error = tr("Cannot restore the accepted placement. %1").arg(result.error);
-      m_viewport->removeObject(id);
+      auto error = tr("Cannot restore the accepted placement. %1").arg(result.error);
+      if (const auto removal = m_viewport->removeObject(id); !removal.isEmpty()) error += "\n" + removal;
       return error;
     }
+    cleanup = result.error;
     emit objectVisibilityChanged(current);
   } else {
-    m_viewport->removeObject(id);
+    cleanup = m_viewport->removeObject(id);
   }
   if (!keepDraft) delete m_staged.take(key);
-  return {};
+  return cleanup.isEmpty() ? QString{} : tr("Cannot remove the staged drawing. %1").arg(cleanup);
 }
 
 SceneObject* SceneModel::acceptStagedPlacement(const QString& key)

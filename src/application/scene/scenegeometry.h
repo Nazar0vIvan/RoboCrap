@@ -141,8 +141,10 @@ struct SceneCadOwner : CadMount
   QJsonObject placementRecord; // The accepted placement, independent of the Planar definition.
   std::variant<QList<V3d>, RoboCrap3D::StepImport> data; // EG22 points or the external solid.
   const RoboCrap3D::StepImport& step() const { return std::get<RoboCrap3D::StepImport>(data); }
+  bool stepMissing() const;
   QString sectionName() const { return isWorkpiece() ? QStringLiteral("workpiece") : QStringLiteral("endGauge"); }
   QString modelPath;
+  QString stepFailure; // Saved STEP only, not loading guidance or placement errors.
   bool precise() const { return placementRecord.contains("scanEvidence"); }
   QJsonObject nextPlacementRecord(const QString& folder = {}) const;
   static QString endGaugeCadPath();

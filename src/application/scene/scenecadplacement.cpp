@@ -143,10 +143,10 @@ QString SceneCadPlacement::restoreOwners()
     value.modelPath = resolveSettingsPath(cad.value("file").toString());
     if (QUuid(value.cadOwnerId).isNull() || !stepPath(value.modelPath))
       return tr("Invalid workpiece id or STEP path.");
-    value.data.emplace<RoboCrap3D::StepImport>().datums.error = tr("Loading STEP: %1").arg(value.modelPath);
+    value.data.emplace<RoboCrap3D::StepImport>().datums.error = tr("STEP not loaded: %1").arg(value.modelPath);
     auto* object = m_scene->addUnavailableWorkpiece(value);
     if (!object) return tr("Cannot allocate the workpiece scene ID.");
-    m_restoring = {m_scene->requestStep(value.modelPath), object->objectId()};
+    m_restoring = {m_scene->requestStep(value.modelPath), object->objectId(), value.placementRevision};
   }
   return {};
 }
@@ -193,7 +193,9 @@ QString SceneCadPlacement::publish(Candidate candidate, const QString& folder)
   const auto& key = value.cadOwnerId;
   const auto section = value.sectionName();
   const bool scan = !folder.isEmpty();
-  const bool save = scan || !candidate.roughInput.isEmpty();
+  const bool locate = !candidate.roughInput.isEmpty();
+  const bool recover = candidate.action == Candidate::Recover;
+  const bool save = scan || locate || recover;
   const auto* prior = mount(target);
   auto owner = m_scene->section(section);
   QString error;
@@ -205,23 +207,27 @@ QString SceneCadPlacement::publish(Candidate candidate, const QString& folder)
   else if (!scan && fileDigest(value.modelPath) != (value.isWorkpiece() ? value.step().fileSha256 : value.modelSha256))
     error = tr("The CAD file changed since loading. Select it again.");
 
-  if (error.isEmpty() && candidate.unchanged) return m_scene->restorePlacementDrawing(key);
+  if (recover && !error.isEmpty()) return error;
+  if (error.isEmpty() && candidate.action == Candidate::Unchanged) return m_scene->restorePlacementDrawing(key);
   if (error.isEmpty() && scan && value.placementRevision == std::numeric_limits<int>::max())
     error = tr("Placement revision exhausted.");
-  if (error.isEmpty() && save) {
+  if (error.isEmpty() && (scan || locate)) {
     value.placementRecord = value.nextPlacementRecord(folder);
     ++value.placementRevision;
     owner.insert("placement", value.placementRecord);
-    if (!scan) {
-      if (owner.value("cad").toObject().value("modelSha256") != value.modelSha256) owner.remove("planar");
+  }
+  if (error.isEmpty() && (locate || recover)) {
+    auto cad = owner.value("cad").toObject();
+    if (locate) {
+      if (cad.value("modelSha256") != value.modelSha256) owner.remove("planar");
       owner.insert("roughInput", candidate.roughInput);
-      QJsonObject cad{{"modelSha256", value.modelSha256}};
-      if (value.isWorkpiece()) {
-        owner.insert("id", key);
-        cad.insert("file", encodeSettingsPath(value.modelPath));
-      }
-      owner.insert("cad", cad);
+      if (value.isWorkpiece()) owner.insert("id", key);
+      cad = QJsonObject{{"modelSha256", value.modelSha256}};
+    } else if (cad.value("modelSha256") != value.modelSha256) {
+      return tr("The saved workpiece CAD identity changed.");
     }
+    if (value.isWorkpiece()) cad.insert("file", encodeSettingsPath(value.modelPath));
+    owner.insert("cad", cad);
   }
   if (error.isEmpty()) error = m_scene->stagePlacement(target, value, false);
   if (error.isEmpty() && save) error = m_scene->commitSections({{section, owner}});
@@ -238,7 +244,7 @@ QString SceneCadPlacement::publish(Candidate candidate, const QString& folder)
     emit invalidated();
   }
   emit placementChanged(id);
-  if (value.isWorkpiece() && save && !scan) emit workpieceLocated(id);
+  if (value.isWorkpiece() && locate) emit workpieceLocated(id);
   return {};
 }
 
@@ -399,7 +405,7 @@ QVariantMap SceneCadPlacement::stagePreview(const RoughDraft& draft)
   error = m_scene->stagePlacement(draft.target, value, true);
   if (error.isEmpty()) {
     view.insert("ready", true);
-    m_draft = Candidate{std::move(value), draft.target, draft.roughInput, same};
+    m_draft = Candidate{std::move(value), draft.target, draft.roughInput, same ? Candidate::Unchanged : Candidate::Install};
   }
   view.insert("error", error);
   return view;
@@ -407,6 +413,7 @@ QVariantMap SceneCadPlacement::stagePreview(const RoughDraft& draft)
 
 QVariantMap SceneCadPlacement::openWorkpiece(quint32 target)
 {
+  if (!m_restoring.candidatePath.isEmpty()) m_restoring = {};
   cancel();
   auto& draft = m_workpieceDraft.emplace();
   const auto* object = m_scene->findObject(target);
@@ -430,6 +437,7 @@ QVariantMap SceneCadPlacement::selectWorkpieceCad(const QUrl& url)
   if (!m_workpieceDraft) return {{"error", tr("Open Locate Workpiece first.")}};
   auto& draft = *m_workpieceDraft;
   auto& step = draft.source.data.emplace<RoboCrap3D::StepImport>();
+  draft.source.stepFailure.clear();
   draft.source.modelSha256.clear();
   draft.source.modelPath = resolveSettingsPath(url.toLocalFile());
   draft.request = 0;
@@ -438,20 +446,55 @@ QVariantMap SceneCadPlacement::selectWorkpieceCad(const QUrl& url)
   return stagePreview(draft);
 }
 
-void SceneCadPlacement::finishRestore(quint32 target, const RoboCrap3D::StepImport& imported)
+QString SceneCadPlacement::recoverWorkpieceCad(quint32 target, const QUrl& url)
 {
+  const auto* current = mount(target);
+  if (!current || !current->isWorkpiece()) return tr("The workpiece was removed.");
+  if (m_workpieceDraft) return tr("Finish Locate Workpiece first.");
+  if (!m_restoring.candidatePath.isEmpty()) m_restoring = {};
+  if (m_scene->ownsInput(target)) return tr("The current robot attempt owns this placement.");
+  if (!current->stepMissing()) return tr("Browse requires a missing STEP file.");
+  const auto path = resolveSettingsPath(url.toLocalFile());
+  if (!stepPath(path)) return tr("Select a local .stp or .step file.");
+  m_restoring = {m_scene->requestStep(path), target, current->placementRevision, path};
+  return {};
+}
+
+void SceneCadPlacement::finishRestore(StepRequest pending, const RoboCrap3D::StepImport& imported)
+{
+  const auto target = pending.target;
   auto* object = m_scene->findObject(target);
-  if (!object || !object->cadOwner() || object->cadOwner()->step().source) return;
+  if (!object || !object->cadOwner() || object->cadOwner()->placementRevision != pending.revision) return;
   auto source = *object->cadOwner();
+  if (pending.candidatePath.isEmpty() && source.step().source) return;
   source.data = imported;
-  QString error = imported.datums.error;
-  if (!imported.datums.modelSha256.isEmpty() && source.modelSha256 != imported.datums.modelSha256)
-    error = fileDigest(source.modelPath) == imported.fileSha256 ? changedCad(source.sectionName())
-        : tr("STEP changed during import. Select it again in Locate Workpiece.");
+  if (!pending.candidatePath.isEmpty()) {
+    if (!imported.datums.error.isEmpty()) emit restoreFailed(imported.datums.error);
+    else if (!imported.source || imported.datums.modelSha256.isEmpty())
+      emit restoreFailed(tr("Cannot identify the imported STEP solid."));
+    else if (imported.datums.modelSha256 != source.modelSha256)
+      emit restoreFailed(tr("The selected STEP model does not match the saved workpiece."));
+    else if (!source.stepMissing()) emit restoreFailed(tr("Browse requires a missing STEP file."));
+    else {
+      source.modelPath = std::move(pending.candidatePath);
+      source.stepFailure.clear();
+      const auto error = publish({std::move(source), target, {}, Candidate::Recover});
+      if (!error.isEmpty()) emit restoreFailed(error);
+    }
+    return;
+  }
+  QString stepFailure = imported.datums.error;
+  QString error = stepFailure;
+  if (!imported.datums.modelSha256.isEmpty() && source.modelSha256 != imported.datums.modelSha256) {
+    const bool confirmed = fileDigest(source.modelPath) == imported.fileSha256;
+    stepFailure = confirmed ? tr("The imported CAD revision changed.")
+                            : tr("STEP changed during import. Select it again in Locate Workpiece.");
+    error = confirmed ? changedCad(source.sectionName()) : stepFailure;
+  }
   if (error.isEmpty()) error = publish({source, target});
   if (!error.isEmpty()) {
     if (!error.contains(source.modelPath)) error += " " + source.modelPath;
-    object->setWorkpieceError(error);
+    object->setWorkpieceError(error, stepFailure);
     emit restoreFailed(error);
   }
   if (m_workpieceDraft && m_workpieceDraft->target == target && !m_workpieceDraft->request
@@ -463,12 +506,8 @@ void SceneCadPlacement::finishRestore(quint32 target, const RoboCrap3D::StepImpo
 
 void SceneCadPlacement::onStepLoaded(quint64 request, const RoboCrap3D::StepImport& imported)
 {
-  if (request && request == m_restoring.first) {
-    const auto target = m_restoring.second;
-    m_restoring = {};
-    finishRestore(target, imported);
-    return;
-  }
+  if (request && request == m_restoring.request)
+    return finishRestore(std::exchange(m_restoring, {}), imported);
   if (!m_workpieceDraft || m_workpieceDraft->request != request) return;
   m_workpieceDraft->request = 0;
   m_workpieceDraft->source.data = imported;

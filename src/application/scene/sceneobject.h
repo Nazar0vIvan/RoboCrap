@@ -33,7 +33,7 @@ class SceneObject final : public QObject
   Q_PROPERTY(double scanSearchFeed READ scanSearchFeed CONSTANT FINAL)
   // The saved machining path's QObject; null for every other kind.
   Q_PROPERTY(QObject* machiningPathData READ machiningPathData CONSTANT FINAL)
-  // Formatted {label, value} rows for the Properties panel.
+  // Formatted Properties rows, including the workpiece's read-only CAD field.
   Q_PROPERTY(QVariantList properties READ properties NOTIFY propertiesChanged FINAL)
 
 public:
@@ -59,7 +59,7 @@ public:
   const SceneSphere* sphere() const { return std::get_if<SceneSphere>(&m_shape); }
   const SceneCadOwner* cadOwner() const { return std::get_if<SceneCadOwner>(&m_shape); }
   const SceneTouchPath* touchPath() const { return std::get_if<SceneTouchPath>(&m_shape); }
-  void setWorkpieceError(const QString& error);
+  void setWorkpieceError(const QString& error, const QString& stepFailure);
   quint32 planarTarget() const { return isScanPath() && !touchPath()->source.sphereScan() ? touchPath()->source.target : 0; }
   bool isScanPath() const { return touchPath() && touchPath()->source.target != 0; }
   quint32 scanTarget() const { return isScanPath() ? touchPath()->source.target : 0; }

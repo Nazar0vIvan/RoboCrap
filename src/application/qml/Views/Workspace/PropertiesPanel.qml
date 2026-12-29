@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
+import QtQuick.Dialogs as Dialogs
 import QtQuick.Layouts
 
 import Components 1.0
@@ -19,9 +20,11 @@ QxPropertiesPanel {
   // Rows {label, value} of the last calibration result.
   required property var calibrationRows
   readonly property bool calibrationShown: root.calibrationActive && root.selectionCount === 0 && !root.edgeRows.length
+  readonly property bool workpiece: root.selectedObject?.kind === Backend.SceneObject.Workpiece
   readonly property bool fixture: root.selectedObject !== null
       && (root.selectedObject.kind === Backend.SceneObject.Sphere || root.selectedObject.kind === Backend.SceneObject.EndGauge)
   readonly property int labelColumnWidth: {
+    if (root.workpiece) return Metrics.w80
     if (root.fixture) return 132
     const labels = root.selectedObject ? [qsTr("Name"), qsTr("Type"), qsTr("State"), qsTr("Source"),
         qsTr("Visible"), qsTr("Show Points"), qsTr("Show Normals")] : []
@@ -41,14 +44,14 @@ QxPropertiesPanel {
           || root.selectedObject.kind === Backend.SceneObject.Cylinder
           || root.selectedObject.kind === Backend.SceneObject.Cone
           || root.selectedObject.kind === Backend.SceneObject.Edge)
-  // Rows built by the selected object: {label, value}, {message}, {separator} or {label, toggle}, where
-  // toggle names the object's showBallCenterSphere or showCompensatedSphere property.
+  // Workpieces start with {cadFile, missing, message}; refresh when the panel reopens.
   readonly property var propertyRows: {
     if (!root.selectedObject) return root.edgeRows
+    if (root.workpiece && !root.visible) return []
     const rows = root.selectedObject.properties
+    if (root.selectedObject.kind !== Backend.SceneObject.ScanPath) return rows
     const job = Backend.JobController.selectedJobId
-    return root.selectedObject.kind === Backend.SceneObject.ScanPath && job
-           ? [...rows, {label: qsTr("Sampled job"), value: job}] : rows
+    return job ? [...rows, {label: qsTr("Sampled job"), value: job}] : rows
   }
 
   signal renameRequested(Backend.SceneObject object, string name)
@@ -71,33 +74,22 @@ QxPropertiesPanel {
     }
   }
 
-  // Selectable plain text, single-line by default.
-  component ValueText: TextEdit {
-    Layout.fillWidth: true
-    Layout.minimumWidth: 0
-    clip: true
-    readOnly: true
-    selectByMouse: true
-    textFormat: TextEdit.PlainText
-    wrapMode: TextEdit.NoWrap
-    Layout.preferredHeight: wrapMode === TextEdit.NoWrap ? Math.ceil(labelMetrics.height) : implicitHeight
-    selectionColor: Colors.primary.highlight
-    selectedTextColor: Colors.foreground.high
-    color: Colors.foreground.high
-    font: Fonts.body
-  }
-
-  component PropertyValue: QxHField {
-    property alias valueText: valueLabel.text
-
+  component PropertyField: QxHField {
     Layout.fillWidth: true
     labelWidth: root.labelColumnWidth
     fixedLabelWidth: true
+  }
 
-    ValueText { id: valueLabel }
+  component PropertyValue: PropertyField {
+    property alias valueText: valueLabel.text
+    property alias valueColor: valueLabel.color
+
+    QxPropertiesPanel.ValueText { id: valueLabel }
   }
 
   title: qsTr("Properties")
+  leftPadding: root.workpiece ? Metrics.sp0 : Metrics.sp10
+  rightPadding: leftPadding
 
   // Commit any pending edit to its original object before displaying another.
   onSelectedObjectChanged: {
@@ -107,6 +99,14 @@ QxPropertiesPanel {
   onSelectionCountChanged: {
     if (nameInput && root.selectionCount !== 1)
       nameInput.focus = false
+  }
+
+  Dialogs.FileDialog {
+    id: cadBrowse
+    property double targetId: 0
+    title: qsTr("Workpiece CAD model")
+    nameFilters: [qsTr("STEP models (*.stp *.step *.STP *.STEP)")]
+    onAccepted: Backend.Measuring.recoverWorkpieceCad(cadBrowse.targetId, cadBrowse.selectedFile)
   }
 
   Label {
@@ -126,7 +126,8 @@ QxPropertiesPanel {
     clip: true
     Component.onCompleted: (contentItem as Flickable).boundsBehavior = Flickable.StopAtBounds
     contentWidth: availableWidth
-    contentHeight: propertiesContent.visible ? propertiesContent.implicitHeight
+    contentHeight: propertiesContent.visible
+                   ? propertiesContent.implicitHeight + (stepMessage.visible ? stepMessage.implicitHeight : 0)
                    : root.calibrationShown ? calibrationContent.implicitHeight : 0
     ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
     ScrollBar.vertical.policy: propertiesContent.visible || root.calibrationShown ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff
@@ -164,7 +165,7 @@ QxPropertiesPanel {
             clip: true
           }
 
-          ValueText {
+          QxPropertiesPanel.ValueText {
             text: calibrationRow.modelData.value
           }
         }
@@ -175,140 +176,112 @@ QxPropertiesPanel {
       id: propertiesContent
       width: propertiesScroll.contentWidth
       visible: root.selectedObject !== null || root.edgeRows.length > 0
-      spacing: Metrics.sp8
+      spacing: root.workpiece ? Metrics.sp10 : Metrics.sp8
 
-      // General object properties.
-      QxHField {
+      ColumnLayout {
         Layout.fillWidth: true
-        labelWidth: root.labelColumnWidth
-        fixedLabelWidth: true
-        labelText: qsTr("Name")
+        Layout.leftMargin: root.workpiece ? Metrics.sp10 : Metrics.sp0
+        Layout.rightMargin: root.workpiece ? Metrics.sp12 : Metrics.sp0
+        spacing: propertiesContent.spacing
         visible: root.selectedObject !== null
 
-        QxTextInput {
-          id: nameInput
-          objectName: "objectNameEditor"
+        PropertyField {
+          labelText: qsTr("Name")
 
-          property Backend.SceneObject editObject: null
-          property string draftName: ""
-          property bool modified: false
+          QxTextInput {
+            id: nameInput
+            objectName: "objectNameEditor"
 
-          Layout.fillWidth: true
-          Layout.minimumWidth: 0
-          Accessible.name: qsTr("Object name")
+            property Backend.SceneObject editObject: null
+            property string draftName: ""
+            property bool modified: false
 
-          function commit() {
-            if (!nameInput.modified)
-              return
-            nameInput.modified = false
-            const name = nameInput.draftName.trim()
-            if (name.length > 0)
-              root.renameRequested(nameInput.editObject, name)
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            Accessible.name: qsTr("Object name")
+
+            function commit() {
+              if (!nameInput.modified)
+                return
+              nameInput.modified = false
+              const name = nameInput.draftName.trim()
+              if (name.length > 0)
+                root.renameRequested(nameInput.editObject, name)
+            }
+
+            Binding {
+              target: nameInput
+              property: "text"
+              value: root.selectedObject ? root.selectedObject.name : ""
+              when: !nameInput.activeFocus
+              restoreMode: Binding.RestoreNone
+            }
+
+            onTextEdited: {
+              nameInput.editObject = root.selectedObject
+              nameInput.draftName = nameInput.text
+              nameInput.modified = true
+            }
+            onAccepted: {
+              nameInput.commit()
+              nameInput.focus = false
+            }
+            onEditingFinished: nameInput.commit()
+            Keys.onEscapePressed: {
+              nameInput.modified = false
+              nameInput.focus = false
+            }
+          }
+        }
+
+        PropertyValue {
+          labelText: qsTr("Type")
+          visible: !root.fixture
+          valueText: root.selectedObject ? root.typeLabel(root.selectedObject.kind) : ""
+        }
+
+        PropertyValue {
+          labelText: qsTr("State")
+          valueColor: !root.workpiece ? Colors.foreground.high
+                      : root.selectedObject?.classification === Backend.SceneObject.Rough ? Colors.secondary.base : Colors.primary.base
+          valueText: !root.selectedObject ? ""
+                     : root.selectedObject.classification === Backend.SceneObject.Rough ? qsTr("Rough")
+                     : root.selectedObject.classification === Backend.SceneObject.Precise ? qsTr("Precise")
+                     : qsTr("Not applicable")
+        }
+
+        PropertyField {
+          visible: root.selectedObject !== null && !root.fixture && root.selectedObject.sourceUrl.toString().length > 0
+          labelText: qsTr("Source")
+
+          QxTextInput {
+            objectName: "objectSourceField"
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            readOnly: true
+            text: root.selectedObject ? root.selectedObject.sourceUrl.toString() : ""
+            Accessible.name: qsTr("Source JSON")
+          }
+        }
+
+        PropertyField {
+          labelText: qsTr("Visible")
+
+          QxCheckBox {
+            objectName: "objectVisibilityCheckBox"
+            checked: root.selectedObject ? root.selectedObject.visible : false
+            padding: Metrics.sp0
+            Accessible.name: qsTr("Object visible")
+
+            onClicked: root.visibilityRequested(root.selectedObject, checked)
           }
 
-          Binding {
-            target: nameInput
-            property: "text"
-            value: root.selectedObject ? root.selectedObject.name : ""
-            when: !nameInput.activeFocus
-            restoreMode: Binding.RestoreNone
-          }
-
-          onTextEdited: {
-            nameInput.editObject = root.selectedObject
-            nameInput.draftName = nameInput.text
-            nameInput.modified = true
-          }
-          onAccepted: {
-            nameInput.commit()
-            nameInput.focus = false
-          }
-          onEditingFinished: nameInput.commit()
-          Keys.onEscapePressed: {
-            nameInput.modified = false
-            nameInput.focus = false
-          }
+          Item { Layout.fillWidth: true }
         }
       }
 
-      QxHField {
-        Layout.fillWidth: true
-        labelWidth: root.labelColumnWidth
-        fixedLabelWidth: true
-        labelText: qsTr("Type")
-        visible: root.selectedObject !== null && !root.fixture
-
-        Label {
-          Layout.fillWidth: true
-          Layout.minimumWidth: 0
-          clip: true
-          text: root.selectedObject ? root.typeLabel(root.selectedObject.kind) : ""
-          color: Colors.foreground.high
-          font: Fonts.body
-        }
-      }
-
-      QxHField {
-        Layout.fillWidth: true
-        labelWidth: root.labelColumnWidth
-        fixedLabelWidth: true
-        labelText: qsTr("State")
-        visible: root.selectedObject !== null
-
-        Label {
-          Layout.fillWidth: true
-          Layout.minimumWidth: 0
-          clip: true
-          text: !root.selectedObject ? ""
-                : root.selectedObject.classification === Backend.SceneObject.Rough ? qsTr("Rough")
-                : root.selectedObject.classification === Backend.SceneObject.Precise ? qsTr("Precise")
-                : qsTr("Not applicable")
-          color: Colors.foreground.high
-          font: Fonts.body
-        }
-      }
-
-      QxHField {
-        Layout.fillWidth: true
-        visible: root.selectedObject !== null && !root.fixture && root.selectedObject.sourceUrl.toString().length > 0
-        labelWidth: root.labelColumnWidth
-        fixedLabelWidth: true
-        labelText: qsTr("Source")
-
-        QxTextInput {
-          objectName: "objectSourceField"
-          Layout.fillWidth: true
-          Layout.minimumWidth: 0
-          readOnly: true
-          text: root.selectedObject ? root.selectedObject.sourceUrl.toString() : ""
-          Accessible.name: qsTr("Source JSON")
-        }
-      }
-
-      QxHField {
-        Layout.fillWidth: true
-        labelWidth: root.labelColumnWidth
-        fixedLabelWidth: true
-        labelText: qsTr("Visible")
-        visible: root.selectedObject !== null
-
-        QxCheckBox {
-          objectName: "objectVisibilityCheckBox"
-          checked: root.selectedObject ? root.selectedObject.visible : false
-          padding: Metrics.sp0
-          Accessible.name: qsTr("Object visible")
-
-          onClicked: root.visibilityRequested(root.selectedObject, checked)
-        }
-
-        Item { Layout.fillWidth: true }
-      }
-
-      QxHField {
-        Layout.fillWidth: true
+      PropertyField {
         visible: root.diagnosticControlsVisible || root.fixture
-        labelWidth: root.labelColumnWidth
-        fixedLabelWidth: true
         labelText: qsTr("Show Points")
 
         QxCheckBox {
@@ -321,11 +294,8 @@ QxPropertiesPanel {
         Item { Layout.fillWidth: true }
       }
 
-      QxHField {
-        Layout.fillWidth: true
+      PropertyField {
         visible: root.diagnosticControlsVisible
-        labelWidth: root.labelColumnWidth
-        fixedLabelWidth: true
         labelText: qsTr("Show Normals")
 
         QxCheckBox {
@@ -338,17 +308,76 @@ QxPropertiesPanel {
         Item { Layout.fillWidth: true }
       }
 
+      QxCollapsibleSection {
+        Layout.fillWidth: true
+        Layout.topMargin: Metrics.sp6
+        visible: root.workpiece
+        title: qsTr("Geometry")
+
+        PropertyField {
+          labelText: qsTr("CAD")
+          RowLayout {
+            Layout.fillWidth: true
+            spacing: Metrics.sp6
+            QxTextInput {
+              Layout.fillWidth: true
+              Layout.minimumWidth: 0
+              readOnly: true
+              text: root.propertyRows[0]?.cadFile ?? ""
+              Accessible.name: qsTr("CAD file")
+            }
+            QxToolButton {
+              Layout.preferredWidth: Metrics.w24
+              Layout.preferredHeight: Metrics.h24
+              imageSource: Icons.folder
+              Accessible.name: qsTr("Browse for missing STEP file")
+              enabled: root.propertyRows[0]?.missing === true
+              onClicked: {
+                cadBrowse.targetId = root.selectedObject.objectId
+                cadBrowse.open()
+              }
+            }
+          }
+        }
+
+        Repeater {
+          model: root.workpiece ? root.propertyRows.slice(1) : []
+          delegate: PropertyValue {
+            id: workpieceRow
+            required property var modelData
+            labelText: workpieceRow.modelData.label ?? ""
+            valueText: workpieceRow.modelData.value ?? ""
+          }
+        }
+
+        // Wrap into the scroll extent, not the section's layout height.
+        Item {
+          Layout.fillWidth: true
+          implicitHeight: Metrics.sp6
+
+          QxPropertiesPanel.ValueText {
+            id: stepMessage
+            anchors.top: parent.bottom
+            width: parent.width
+            text: root.propertyRows[0]?.message ?? ""
+            visible: text.length > 0
+            color: Colors.maxColor
+            wrapMode: TextInput.Wrap
+          }
+        }
+      }
+
       Label {
         Layout.fillWidth: true
         Layout.topMargin: Metrics.sp8
-        visible: root.selectedObject !== null && root.propertyRows.length > 0
+        visible: !root.workpiece && root.selectedObject !== null && root.propertyRows.length > 0
         text: qsTr("Geometry")
         color: Colors.foreground.medium
         font: Fonts.subtitle
       }
 
       Repeater {
-        model: root.propertyRows
+        model: root.workpiece ? [] : root.propertyRows
         delegate: ColumnLayout {
           id: geometryRow
           required property var modelData
@@ -374,11 +403,8 @@ QxPropertiesPanel {
             font: Fonts.subtitle
           }
 
-          QxHField {
-            Layout.fillWidth: true
+          PropertyField {
             visible: geometryRow.toggle.length > 0
-            labelWidth: root.labelColumnWidth
-            fixedLabelWidth: true
             labelText: geometryRow.modelData.label ?? ""
 
             QxCheckBox {
@@ -393,13 +419,6 @@ QxPropertiesPanel {
             }
 
             Item { Layout.fillWidth: true }
-          }
-
-          ValueText {
-            visible: geometryRow.modelData.message !== undefined
-            text: geometryRow.modelData.message ?? ""
-            color: Colors.maxColor
-            wrapMode: TextEdit.Wrap
           }
 
           PropertyValue {

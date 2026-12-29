@@ -42,6 +42,8 @@ void SceneScan::placementChanged(quint32 target)
 {
   updateCadWatches();
   queuePlanar(target, Origin::Restore);
+  // A path-only repair preserves every CadMount field. Retire the old result, not its running future.
+  if (m_pending && m_pending->target == target) m_pending->target = 0;
   emit availabilityChanged();
 }
 
@@ -145,6 +147,7 @@ QString SceneScan::startPlanar(ScanPathSource source, Origin origin)
 void SceneScan::finishGeneration(ProbeTouchMotionResult result, bool current)
 {
   const auto source = *std::exchange(m_pending, std::nullopt);
+  if (!source.target) return;
   const auto origin = m_origin;
   if (origin != Origin::Editor && !m_measuring->playback().robotAvailable()) {
     queuePlanar(source.target, origin);

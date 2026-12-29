@@ -39,6 +39,7 @@ QxPropertiesPanel {
   }
   readonly property string message: root.status.text
   readonly property int pickColumn: Metrics.sp40 + Metrics.w1
+  readonly property int gridRightMargin: Math.min(root.pickColumn, Math.max(0, scroll.availableWidth - 230))
   signal pickRequested()
   signal generateRequested(var draft)
   signal cancelRequested()
@@ -423,7 +424,7 @@ QxPropertiesPanel {
     RowLayout {
       Layout.fillWidth: true
       Layout.leftMargin: Metrics.w2
-      Layout.rightMargin: root.pickColumn
+      Layout.rightMargin: root.gridRightMargin
       spacing: Metrics.sp8
       uniformCellSizes: true
       PlanarGridIconRow {
@@ -494,7 +495,7 @@ QxPropertiesPanel {
         enabled: root.gridEnabled
         RowLayout {
           Layout.fillWidth: true
-          Layout.rightMargin: root.pickColumn - Metrics.w2
+          Layout.rightMargin: Math.min(root.pickColumn - Metrics.w2, Math.max(0, parent.width - implicitWidth))
           spacing: Metrics.sp10
           Repeater {
             model: root.planeDrafts
@@ -543,7 +544,7 @@ QxPropertiesPanel {
           GridLayout {
             Layout.fillWidth: true
             Layout.leftMargin: Metrics.w2
-            Layout.rightMargin: root.pickColumn
+            Layout.rightMargin: root.gridRightMargin
             columns: 2
             uniformCellWidths: true
             columnSpacing: Metrics.sp8
@@ -575,7 +576,7 @@ QxPropertiesPanel {
         spacing: Metrics.sp12
         PlanarGridIconRow {
           Layout.leftMargin: Metrics.w2
-          Layout.rightMargin: root.pickColumn
+          Layout.rightMargin: root.gridRightMargin
           iconSource: Icons.skipInstance
           iconAlignment: Qt.AlignTop
           Rectangle {

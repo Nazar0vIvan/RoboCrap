@@ -8,7 +8,7 @@
 
 #include <algorithm>
 #include <cmath>
-
+#include <filesystem>
 #include <utility>
 
 namespace {
@@ -88,10 +88,20 @@ QString SceneCadOwner::endGaugeCadPath()
   return QDir(RoboCrap3D::ViewportAssets::applicationAssets().cadDirectory).filePath(QStringLiteral("EG22.brep"));
 }
 
-void SceneObject::setWorkpieceError(const QString& error)
+bool SceneCadOwner::stepMissing() const
+{
+  std::error_code error;
+  return std::filesystem::status(modelPath.toStdWString(), error).type() == std::filesystem::file_type::not_found;
+}
+
+void SceneObject::setWorkpieceError(const QString& error, const QString& stepFailure)
 {
   if (auto* mount = std::get_if<SceneCadOwner>(&m_shape)) {
     mount->data.emplace<RoboCrap3D::StepImport>().datums.error = error;
+    const auto& path = mount->modelPath;
+    mount->stepFailure = stepFailure;
+    mount->stepFailure.replace(": " + path, ".").replace(path, tr("STEP file"))
+        .replace(QDir::toNativeSeparators(path), tr("STEP file"));
     emit propertiesChanged();
   }
 }
@@ -178,15 +188,23 @@ QVariantList SceneObject::properties() const
   QVariantList rows;
   if (const auto* cadOwner = this->cadOwner()) {
     const bool external = cadOwner->isWorkpiece();
-    if (external && !cadOwner->step().source)
-      return {QVariantMap{{QStringLiteral("message"), cadOwner->step().datums.error}}};
+    if (external) {
+      const auto& path = cadOwner->modelPath;
+      const bool missing = cadOwner->stepMissing();
+      rows.append(QVariantMap{{"cadFile", QDir::toNativeSeparators(path)}, {"missing", missing},
+                              {"message", missing ? tr("STEP file not found.") : cadOwner->stepFailure}});
+      rows.append(propertyRow(tr("Frame"), tr("Base")));
+    } else {
+      rows.append(propertyRow(tr("Nominal length, mm"), formatReal(22.0)));
+    }
     const auto& frame = cadOwner->workpieceInBase;
-    rows = {propertyRow(tr("Origin in {B}, mm"), formatVector(toArray(frame.col(3).head<3>()))),
-            propertyRow(tr("X of {W} in {B}"), formatVector(toArray(frame.col(0).head<3>()), true)),
-            propertyRow(tr("Y of {W} in {B}"), formatVector(toArray(frame.col(1).head<3>()), true)),
-            propertyRow(tr("Z of {W} in {B}"), formatVector(toArray(frame.col(2).head<3>()), true))};
+    rows.append(propertyRow(external ? tr("Origin • mm") : tr("Origin in {B}, mm"),
+                            formatVector(toArray(frame.col(3).head<3>()))));
+    for (int axis = 0; axis < 3; ++axis) {
+      const auto label = (external ? tr("%1 Axis") : tr("%1 of {W} in {B}")).arg(QStringLiteral("XYZ").at(axis));
+      rows.append(propertyRow(label, formatVector(toArray(frame.col(axis).head<3>()), true)));
+    }
     if (external) return rows;
-    rows.prepend(propertyRow(tr("Nominal length, mm"), formatReal(22.0)));
   } else if (const auto* value = sphere()) {
     rows = {propertyRow(tr("Nominal radius, mm"), formatReal(value->radius)),
             propertyRow(tr("Nominal diameter, mm"), formatReal(2 * value->radius)),

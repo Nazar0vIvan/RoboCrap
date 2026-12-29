@@ -347,13 +347,16 @@ void OccController::setGridSelection(const QList<QPoint>& skipped, QPoint highli
   }
 }
 
-void OccController::removeObject(quint32 id)
+QString OccController::removeObject(quint32 id)
 {
   m_document.objects.remove(id);
   if (auto* drawing = viewport()) {
-    if (const auto removed = drawing->removeObject(id); !removed.error.isEmpty()) emit message(removed.error, true);
+    const auto removed = drawing->removeObject(id);
+    if (!removed.error.isEmpty()) emit message(removed.error, true);
     applySelection(*drawing);
+    return removed.error;
   }
+  return {};
 }
 
 void OccController::setObjectVisible(quint32 id, bool visible)

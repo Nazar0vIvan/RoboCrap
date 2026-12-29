@@ -116,14 +116,8 @@ QxPropertiesPanel {
       id: fieldsColumn
       width: scroll.availableWidth
       spacing: Metrics.sp8
-      Label {
-        Layout.fillWidth: true
+      QxPropertiesPanel.ValueText {
         text: root.hasCadEdge ? root.coordinator.cadEdgeLabel : root.inputName.length ? root.inputName : qsTr("Select an intersection edge or machining path.")
-        textFormat: Text.PlainText
-        maximumLineCount: 1
-        clip: true
-        color: Colors.foreground.high
-        font: Fonts.body
       }
       RowLayout {
         Layout.fillWidth: true
@@ -169,12 +163,9 @@ QxPropertiesPanel {
           function focusEditor() { editor.forceActiveFocus() }
           Layout.fillWidth: true
           spacing: Metrics.sp4
-          Label {
-            Layout.fillWidth: true
+          QxPropertiesPanel.ValueText {
             text: field.modelData.label
-            clip: true
             color: Colors.foreground.medium
-            font: Fonts.body
           }
           QxTextInput {
             id: editor

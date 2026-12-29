@@ -95,21 +95,14 @@ QxPropertiesPanel {
       Layout.preferredHeight: Metrics.sz16
       fillMode: Image.PreserveAspectFit
     }
-    Label {
-      Layout.fillWidth: true
+    QxPropertiesPanel.ValueText {
       Layout.preferredWidth: 1
       text: row.label
-      clip: true
-      font: Fonts.body
-      color: Colors.foreground.high
     }
-    Label {
-      Layout.fillWidth: true
+    QxPropertiesPanel.ValueText {
       Layout.preferredWidth: 1
       text: row.value
-      clip: true
-      horizontalAlignment: implicitWidth > width ? Text.AlignLeft : Text.AlignRight
-      font: Fonts.body
+      horizontalAlignment: implicitWidth > width ? TextInput.AlignLeft : TextInput.AlignRight
       color: Colors.foreground.medium
     }
   }
@@ -161,17 +154,12 @@ QxPropertiesPanel {
     label: qsTr("Datum correspondence")
     value: qsTr("Native XYZ")
   }
-  Label {
+  QxPropertiesPanel.ValueText {
     id: errorLabel
-    Layout.fillWidth: true
-    Layout.minimumWidth: 0
     Layout.preferredHeight: metrics.height
     FontMetrics { id: metrics; font: errorLabel.font }
     text: root.error
-    textFormat: Text.PlainText
     color: Colors.maxColor
-    font: Fonts.body
-    clip: true
   }
   QxButton.ActionRow {
     QxButton {

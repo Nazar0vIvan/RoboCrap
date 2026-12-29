@@ -44,6 +44,7 @@ public:
   Q_INVOKABLE void cancelSpherePlacement();
   Q_INVOKABLE QVariantMap openWorkpiece(quint32 target) { return geometryActive() ? m_placement.openWorkpiece(target) : QVariantMap{}; }
   Q_INVOKABLE QVariantMap selectWorkpieceCad(const QUrl& url) { return geometryActive() ? m_placement.selectWorkpieceCad(url) : QVariantMap{}; }
+  Q_INVOKABLE void recoverWorkpieceCad(quint32 target, const QUrl& url) { setError(m_placement.recoverWorkpieceCad(target, url)); }
   Q_INVOKABLE QVariantMap previewThreePlaneFile(const QUrl& url) { return placementEditing() ? m_placement.preview(url) : QVariantMap{}; }
   Q_INVOKABLE QString applyThreePlanePlacement() { return placementEditing() ? m_placement.apply() : tr("Open a placement editor."); }
   Q_INVOKABLE void cancelThreePlanePlacement() { m_placement.cancel(); }

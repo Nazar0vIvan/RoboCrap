@@ -19,6 +19,7 @@ public:
   void cancel();
   QVariantMap openWorkpiece(quint32 target);
   QVariantMap selectWorkpieceCad(const QUrl& url);
+  QString recoverWorkpieceCad(quint32 target, const QUrl& url);
   bool editingWorkpiece() const { return m_workpieceDraft.has_value(); }
   QString restoreOwners();
   ThreePlaneFit fitPlacement(const SceneCadOwner& target, const PlanarObservations& observations) const;
@@ -39,7 +40,7 @@ private:
     SceneCadOwner mount;
     quint32 target = 0;
     QJsonObject roughInput;
-    bool unchanged = false;
+    enum Action { Install, Unchanged, Recover } action = Install;
   };
   struct RoughDraft {
     SceneCadOwner source;
@@ -51,11 +52,17 @@ private:
   QString publish(Candidate candidate, const QString& folder = {});
   std::optional<SceneCadOwner> m_loadingGauge;
   QVariantMap stagePreview(const RoughDraft& draft);
-  void finishRestore(quint32 target, const RoboCrap3D::StepImport& imported);
+  struct StepRequest {
+    quint64 request = 0;
+    quint32 target = 0;
+    int revision = 0;
+    QString candidatePath;
+  };
+  void finishRestore(StepRequest pending, const RoboCrap3D::StepImport& imported);
   void onStepLoaded(quint64 request, const RoboCrap3D::StepImport& imported);
   std::optional<RoughDraft> m_workpieceDraft;
   QJsonObject m_waitingGaugeInput;
-  std::pair<quint64, quint32> m_restoring{}; // Request and original scene ID.
+  StepRequest m_restoring;
   QString changedCad(const QString& section);
   QString restore();
   NativeXyzDatums m_datums;

@@ -206,7 +206,7 @@ public:
   ViewportOperationResult insertObject(const DrawingObject& object);
   quint64 requestStep(const QString& path);
   NativeXyzDatums nativeXyzDatums(const QString& path);
-  void removeObject(quint32 id);
+  QString removeObject(quint32 id);
   void setObjectVisible(quint32 id, bool visible);
   void setObjectDiagnostics(quint32 id, const DrawingDiagnostics& diagnostics);
   void setDraftAxis(const std::optional<DrawingAxis>& axis);
