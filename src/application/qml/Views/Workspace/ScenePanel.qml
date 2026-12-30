@@ -124,7 +124,7 @@ QxPanel {
           readonly property color objectColor: group.kind === "rough" ? Colors.secondary.base
                                               : group.kind === "precise" ? Colors.primary.base
                                               : group.kind === "edges" ? "#00C5C5"
-                                              : Colors.minColor
+                                              : Colors.green
 
           width: scroll.availableWidth
           visible: root.objectsForGroup[group.kind] !== undefined

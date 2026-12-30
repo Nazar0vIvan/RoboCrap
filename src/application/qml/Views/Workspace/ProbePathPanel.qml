@@ -27,11 +27,7 @@ QxPropertiesPanel {
   }
 
   component PickButton: QxToolButton {
-    implicitWidth: imageSize
-    implicitHeight: imageSize
     imageSource: Icons.pick
-    imageSize: Metrics.sz24
-    padding: Metrics.sp0
   }
 
   component FieldLabel: Label {

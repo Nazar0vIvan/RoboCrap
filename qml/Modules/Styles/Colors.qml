@@ -25,22 +25,20 @@ QtObject {
   readonly property BackgroundPalette background: BackgroundPalette { }
   readonly property ForegroundPalette foreground: ForegroundPalette { }
 
-  readonly property color minColor: "#4ed964"
-  readonly property color midColor: "#ffff00"
-  readonly property color maxColor: "#ff3a31"
+  readonly property color green: "#4ed964"
+  readonly property color yellow: "#ffff00"
+  readonly property color red: "#ff3a31"
 
   component PrimaryPalette: QtObject {
     readonly property color base: "#509dfd"
     readonly property color light: "#b5d5fe"
-    readonly property color dark: "#0367e4"
-    readonly property color transparent: "#50509dfd"
     readonly property color highlight: "#80509dfd"
   }
 
   component SecondaryPalette: QtObject {
     readonly property color base: "#fdb050"
-    readonly property color light: "#ffc174"
     readonly property color dark: "#ff920b"
+    readonly property color transparent: "#8D6737"
   }
 
   component StateFactors: QtObject {

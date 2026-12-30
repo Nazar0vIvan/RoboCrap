@@ -184,7 +184,7 @@ Window {
           id: errorText
           width: Math.max(0, errorView.width - errorScroll.implicitWidth)
           text: root.error
-          color: Colors.maxColor
+          color: Colors.red
           wrapMode: Text.Wrap
           onTextChanged: errorView.contentY = 0
         }

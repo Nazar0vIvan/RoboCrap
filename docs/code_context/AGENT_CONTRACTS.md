@@ -665,8 +665,10 @@ registration, module names or resources.
   Reserve changing captions. Use QxButton.ActionRow for compact pairs with an 8 px gap. Align the
   first button with ordinary content above in every right panel, without corrective offsets.
   Preserve the separate Workflow ModeButton toggle, left icon and checked style.
-- Colors.states (StateFactors) supplies hovered (1.15 lightening), checked (0.32 QxToolButton
-  tint) and disabled (0.38 opacity, including QxToolButton and ModeToolBar dropdown arrows).
+- Colors.states (StateFactors) supplies hovered (1.15 lightening) and disabled (0.38 opacity,
+  including QxToolButton and ModeToolBar dropdown arrows). QxToolButton lightens only the
+  unchecked dp01 fill on enabled, unpressed hover. Checked uses Colors.secondary.transparent
+  without the dp16 border. Visual focus always shows the primary.light border.
   QxButton uses the same base when normal or pressed. Only enabled, unpressed hover applies
   Qt.lighter(baseColor, Colors.states.hovered). Disabled uses the base at reduced overall opacity.
   Keep focus, text, borders, neutral and externally checked bases without extra layers or state colors.
@@ -677,7 +679,7 @@ registration, module names or resources.
   Clip ordinary text on the right without ellipses, shrinking or wrapping. Preserve selection
   and copying. In Workpiece Properties keep the native path in CAD and the saved Base frame and
   axes visible even without a solid. Only the current STEP failure wraps below Z Axis inside
-  collapsible Geometry (full body width, plain text, Colors.maxColor, no path or loading message).
+  collapsible Geometry (full body width, plain text, Colors.red, no path or loading message).
   Check the resolved path on presentation and Browse. Enable the folder button only for a missing file,
   even with cached geometry. Keep the original target through the dialog. Browse failures use the Status Bar only.
   Allow wrapping inside fixed-height scrollable result errors. Keep the Calibration confirmation on fixed lines.
@@ -804,8 +806,8 @@ registration, module names or resources.
   The status bar keeps a fixed "AUT EXT" indicator after the mode label (green while the PLC is
   connected and X1.0 is on, gray otherwise) and shows the machining status or probe attempt progress
   first in its existing label in every mode. The condition that supplies the displayed text also determines its color.
-  Use `Colors.maxColor` for errors (including invalid input, incompatible paths and E-STOP),
-  `Colors.minColor` for operator guidance, and `Colors.foreground.medium` for normal information and progress.
+  Use `Colors.red` for errors (including invalid input, incompatible paths and E-STOP),
+  `Colors.green` for operator guidance, and `Colors.foreground.medium` for normal information and progress.
   An interruption or grid error displayed alongside progress or a picking prompt determines the line color.
   For Combined, calibrationOutcomeReady reports an attempt failure or opens MeasurementResultWindow after matching archive success and review preparation. Main restores pending reviews on component recreation; snapshot Scan values before opening. Share MeasurementResultWindow across Combined, Sphere and Planar reviews. Fix the application-modal client size by result kind, with 20 px margins. Keep the scrollable diagnostic on the left of the fixed footer, independent of message length, and Reassign / Cancel on the right. Keep the dark neutral Cancel style here, on Scan Path and in the Planar editor.
   Calibration review and Last calibration share nine rows: local Date from folder prefix, flange ball centre, calibration-time BASE sphere centre, G1 and G2 effective radii separately, EG22 reference, quantile χ<sub>95</sub>, repeatability s<sub>rep</sub> and sets outside bound out of total. Render trusted labels separately from plain values. lastCalibrationChanged refreshes accepted rows only.

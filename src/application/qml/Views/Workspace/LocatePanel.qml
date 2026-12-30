@@ -159,7 +159,7 @@ QxPropertiesPanel {
     Layout.preferredHeight: metrics.height
     FontMetrics { id: metrics; font: errorLabel.font }
     text: root.error
-    color: Colors.maxColor
+    color: Colors.red
   }
   QxButton.ActionRow {
     QxButton {

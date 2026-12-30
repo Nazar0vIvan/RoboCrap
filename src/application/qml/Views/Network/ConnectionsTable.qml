@@ -112,7 +112,7 @@ Item {
           width: Metrics.sz12
           height: width
           radius: width / 2
-          color: cell.connected ? Colors.minColor : Colors.maxColor
+          color: cell.connected ? Colors.green : Colors.red
         }
 
         TextInput {

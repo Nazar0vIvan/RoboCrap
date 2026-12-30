@@ -33,7 +33,7 @@ Item {
       Layout.alignment: Qt.AlignVCenter
       diameter: root.ledSize
       ledColor: !root.enabled ? Colors.foreground.disabled
-                : root.isOn ? Colors.minColor : Colors.maxColor
+                : root.isOn ? Colors.green : Colors.red
       isOn: root.enabled
     }
     Text {

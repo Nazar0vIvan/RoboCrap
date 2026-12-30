@@ -48,7 +48,7 @@ QxPanel {
       QxLed {
         Layout.alignment: Qt.AlignVCenter
         diameter: Metrics.sz12
-        ledColor: Colors.minColor
+        ledColor: Colors.green
         isOn: field.modelData.isOn
       }
     }

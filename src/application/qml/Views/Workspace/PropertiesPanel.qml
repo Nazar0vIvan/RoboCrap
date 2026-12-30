@@ -361,7 +361,7 @@ QxPropertiesPanel {
             width: parent.width
             text: root.propertyRows[0]?.message ?? ""
             visible: text.length > 0
-            color: Colors.maxColor
+            color: Colors.red
             wrapMode: TextInput.Wrap
           }
         }

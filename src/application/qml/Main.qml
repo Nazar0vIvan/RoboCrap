@@ -613,8 +613,8 @@ ApplicationWindow {
         id: statusMessage
         message: statusBar.message
         leftPadding: busyIndicator.width + Metrics.sp6
-        color: statusBar.status.kind === App.Status.Error ? Colors.maxColor
-               : statusBar.status.kind === App.Status.Guidance ? Colors.minColor : Colors.foreground.medium
+        color: statusBar.status.kind === App.Status.Error ? Colors.red
+               : statusBar.status.kind === App.Status.Guidance ? Colors.green : Colors.foreground.medium
 
         QxBusyIndicator {
           id: busyIndicator
@@ -630,7 +630,7 @@ ApplicationWindow {
         property App.statusMessage notice: App.JobController.machiningArchive
         readonly property var waiting: []
         message: notice.text
-        color: notice.kind === App.Status.Error ? Colors.maxColor : Colors.foreground.medium
+        color: notice.kind === App.Status.Error ? Colors.red : Colors.foreground.medium
 
         function enqueue(result) {
           waiting.push({text: result.text, kind: result.kind})

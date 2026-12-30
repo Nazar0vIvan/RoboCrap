@@ -12,8 +12,9 @@ ToolButton {
   property int imageSize: Metrics.sz16
   property int radius: Metrics.r4
 
+  hoverEnabled: true
   padding: Metrics.sp4
-  opacity: enabled ? (pressed ? 0.9 : hovered ? 1.0 : 0.9) : Colors.states.disabled
+  opacity: enabled ? 1 : Colors.states.disabled
 
   contentItem: Image {
     sourceSize.width: root.imageSize
@@ -24,12 +25,11 @@ ToolButton {
     smooth: true
   }
   background: Rectangle {
-    color: root.checked ? Qt.tint(Colors.background.dp01, Qt.alpha(Colors.secondary.base, Colors.states.checked))
-                        : Colors.background.dp04
+    color: root.checked ? Colors.secondary.transparent
+           : root.enabled && root.hovered && !root.pressed
+             ? Qt.lighter(Colors.background.dp01, Colors.states.hovered) : Colors.background.dp01
     radius: root.radius
-    border {
-      width: Metrics.w1
-      color: root.visualFocus ? Colors.primary.light : root.checked ? Colors.secondary.base : Colors.background.dp12
-    }
+    border.width: root.visualFocus || !root.checked ? Metrics.w1 : 0
+    border.color: root.visualFocus ? Colors.primary.light : Colors.background.dp16
   }
 }

@@ -34,7 +34,7 @@ Rectangle {
         Layout.preferredWidth: 500
         color: Styles.foreground.high
         selectByMouse: true
-        selectionColor: Styles.primary.transparent
+        selectionColor: "#50509dfd"
         placeholderTextColor: Styles.foreground.high
         textFormat: TextEdit.RichText
         background: Rectangle {

@@ -35,8 +35,8 @@ Button {
     radius: control.neutral ? Metrics.r4 : Metrics.r6
     color: control.enabled && control.hovered && !control.pressed
            ? Qt.lighter(baseColor, Colors.states.hovered) : baseColor
-    border.color: control.visualFocus ? Colors.primary.light
-                  : control.neutral || control.checked ? Colors.foreground.high : Colors.secondary.dark
+    border.width: control.neutral || control.visualFocus ? 1 : 0
+    border.color: control.neutral ? Colors.foreground.high : Colors.primary.light
   }
   contentItem: Text {
     text: control.text

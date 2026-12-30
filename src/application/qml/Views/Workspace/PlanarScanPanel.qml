@@ -359,9 +359,9 @@ QxPropertiesPanel {
   }
 
   component PlaneTool: QxToolButton {
-    padding: Metrics.sp0
+    imageSize: Metrics.sz22
+    padding: Metrics.sp6
     radius: 0
-    imageSize: Metrics.sz36 - 2 * Metrics.w1
     Accessible.name: text
   }
 

@@ -29,7 +29,7 @@ QxGroupBox {
       FontMetrics { id: messageMetrics; font: Fonts.body }
       opacity: recordingError || !root.connected ? 1 : 0
       text: recordingError || qsTr("Connect FTS in Settings.")
-      color: recordingError ? Colors.maxColor : Colors.foreground.medium
+      color: recordingError ? Colors.red : Colors.foreground.medium
       font: recordingError ? Fonts.body : Fonts.caption
       clip: true
       textFormat: Text.PlainText
