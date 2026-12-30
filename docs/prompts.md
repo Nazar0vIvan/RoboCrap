@@ -1,3 +1,69 @@
+# Ponytail
+
+Use the ponytail skill for this task. Follow its principles: make the smallest complete change, reuse existing code, avoid overengineering, and preserve correctness, safety
+
+---
+
+# OpenTab
+
+1) Установить:
+
+```
+py -m pip install opentab-ai
+```
+
+2) Открыть в браузере:
+
+```
+py -m opentab web
+```
+
+3) Открыть в PowerShell:
+
+```
+py -m opentab
+```
+
+4. Экспорт сессии OpenTab:
+
+```
+cd "$env:USERPROFILE\Downloads"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\Export-Codex-OpenTab-v2.8.ps1" -ProjectPath "E:\Qt\QtProjects\RoboCrap"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\Export-Codex-OpenTab-v2.8.ps1" -ProjectPath "D:\Qt\QtProjects\RoboCrap"
+```
+
+---
+
+# RoboCrap-snapshot
+
+Получить RoboCrap-snapshot - НАЧАЛО нового чата ChatGPT:
+
+```
+cd "$env:USERPROFILE\Downloads"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\Export-RoboCrapSnapshot.ps1" -ProjectRoot "E:\Qt\QtProjects\RoboCrap" -Initial
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\Export-RoboCrapSnapshot.ps1" -ProjectRoot "D:\Qt\QtProjects\RoboCrap" -Initial
+```
+
+Получить RoboCrap-snapshot - ПРОДОЛЖЕНИЕ чата ChatGPT:
+
+```
+cd "$env:USERPROFILE\Downloads"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\Export-RoboCrapSnapshot.ps1" -ProjectRoot "E:\Qt\QtProjects\RoboCrap"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\Export-RoboCrapSnapshot.ps1" -ProjectRoot "D:\Qt\QtProjects\RoboCrap"
+```
+
+Дерево проекта:
+
+```
+cd "$env:USERPROFILE\Downloads"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\Show-RoboCrapTree.ps1" -ProjectRoot "E:\Qt\QtProjects\RoboCrap"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\Show-RoboCrapTree.ps1" -ProjectRoot "D:\Qt\QtProjects\RoboCrap"
+```
+
+---
+
+# CODE OPTIMIZATION PROMPT
+
 Deeply inspect this entire C++17 / Qt 6.8.2 / QML codebase. The project also uses OCCT (OpenCascade Technology), Eigen, and Felgo. I attached my UI requirements UI_reqs_gpt.md for you to understand the application workflow and also attached a UI Figma draft to give you an idea of how the application may look; the Figma draft is only a design direction, not a strict specification.
 
 This is a review-only task. Do not modify, create, delete, rename, move, format, or refactor any files. Do not apply fixes or make code changes. Do not edit the repository in any way. Only inspect the codebase and produce a review with recommendations and proposed changes. Code snippets or pseudocode may be included only as examples of recommended changes, not applied to the project.

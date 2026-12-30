@@ -1,0 +1,50 @@
+<svg width="230" height="450" viewBox="0 0 230 450" fill="none" xmlns="http://www.w3.org/2000/svg">
+<rect x="0.5" y="0.5" width="229" height="449" fill="#1E1E1E"/>
+<rect x="0.5" y="0.5" width="229" height="449" stroke="#383838"/>
+<rect x="10.5" y="279.5" width="36" height="28" rx="3.5" fill="#FDB050"/>
+<rect x="10.5" y="279.5" width="36" height="28" rx="3.5" stroke="#FDB050"/>
+<text fill="#121212" style="white-space: pre" xml:space="preserve" font-family="Roboto" font-size="13" letter-spacing="0em"><tspan x="17" y="297.943">Edit</tspan></text>
+<rect x="55.5" y="279.5" width="53" height="28" rx="3.5" fill="#353535"/>
+<rect x="55.5" y="279.5" width="53" height="28" rx="3.5" stroke="#E0E0E0"/>
+<text fill="#E0E0E0" style="white-space: pre" xml:space="preserve" font-family="Roboto" font-size="13" letter-spacing="0em"><tspan x="62" y="297.943">Cancel</tspan></text>
+<line x1="10" y1="264.5" x2="218" y2="264.5" stroke="#383838"/>
+<rect width="230" height="26" transform="translate(0 150)" fill="#2F2F2F"/>
+<text fill="#A0A0A0" style="white-space: pre" xml:space="preserve" font-family="Roboto" font-size="13" letter-spacing="0em"><tspan x="10" y="167.943">Geometry</tspan></text>
+<g clip-path="url(#clip0_405_1099)">
+<path d="M214.1 161.769C214.088 161.758 214.074 161.749 214.059 161.743C214.043 161.737 214.026 161.734 214.01 161.734C213.993 161.734 213.976 161.737 213.961 161.743C213.945 161.749 213.931 161.758 213.919 161.769L210.664 164.883C210.629 164.919 210.587 164.948 210.54 164.968C210.493 164.988 210.442 164.999 210.39 165C210.339 165.001 210.288 164.992 210.24 164.973C210.192 164.955 210.149 164.927 210.112 164.893C210.076 164.858 210.047 164.816 210.028 164.77C210.009 164.725 209.999 164.676 210 164.627C210.001 164.577 210.012 164.529 210.033 164.484C210.054 164.439 210.084 164.398 210.122 164.365L213.376 161.251C213.46 161.171 213.558 161.108 213.667 161.065C213.775 161.022 213.892 161 214.009 161C214.127 161 214.243 161.022 214.352 161.065C214.46 161.108 214.559 161.171 214.642 161.251L217.897 164.365C217.965 164.434 218.002 164.526 218 164.621C217.998 164.716 217.958 164.807 217.888 164.874C217.817 164.941 217.723 164.98 217.623 164.982C217.524 164.983 217.428 164.948 217.355 164.883L214.1 161.769Z" fill-rule="evenodd" clip-rule="evenodd" fill="#E0E0E0"/>
+</g>
+<text fill="#E0E0E0" style="white-space: pre" xml:space="preserve" font-family="Roboto" font-size="13" letter-spacing="0em"><tspan x="10" y="197.943">Included contacts</tspan></text>
+<text fill="#E0E0E0" style="white-space: pre" xml:space="preserve" font-family="Roboto" font-size="13" letter-spacing="0em"><tspan x="134" y="197.943">18</tspan></text>
+<text fill="#E0E0E0" style="white-space: pre" xml:space="preserve" font-family="Roboto" font-size="13" letter-spacing="0em"><tspan x="10" y="222.943">Probe orientation</tspan></text>
+<text fill="#E0E0E0" style="white-space: pre" xml:space="preserve" font-family="Roboto" font-size="13" letter-spacing="0em"><tspan x="134" y="222.943">G2</tspan></text>
+<text fill="#E0E0E0" style="white-space: pre" xml:space="preserve" font-family="Roboto" font-size="13" letter-spacing="0em"><tspan x="10" y="247.943">Search feed</tspan></text>
+<text fill="#E0E0E0" style="white-space: pre" xml:space="preserve" font-family="Roboto" font-size="13" letter-spacing="0em"><tspan x="134" y="247.943">1.0000 mm/s</tspan></text>
+<text fill="#E0E0E0" style="white-space: pre" xml:space="preserve" font-family="Roboto" font-size="13" letter-spacing="0em"><tspan x="10" y="52.4434">Name</tspan></text>
+<g clip-path="url(#clip1_405_1099)">
+<rect x="134" y="36" width="84" height="24" rx="4" fill="#121212"/>
+<text fill="#E0E0E0" style="white-space: pre" xml:space="preserve" font-family="Roboto" font-size="13" letter-spacing="0em"><tspan x="140" y="52.9434">Scan Path &#x2022; BlankArc</tspan></text>
+</g>
+<rect x="134.5" y="36.5" width="83" height="23" rx="3.5" stroke="#333333"/>
+<text fill="#E0E0E0" style="white-space: pre" xml:space="preserve" font-family="Roboto" font-size="13" letter-spacing="0em"><tspan x="10" y="81.9434">Type</tspan></text>
+<text fill="#E0E0E0" style="white-space: pre" xml:space="preserve" font-family="Roboto" font-size="13" letter-spacing="0em"><tspan x="134" y="81.9434">Scan path</tspan></text>
+<text fill="#E0E0E0" style="white-space: pre" xml:space="preserve" font-family="Roboto" font-size="13" letter-spacing="0em"><tspan x="10" y="106.943">State</tspan></text>
+<text fill="#FDB050" style="white-space: pre" xml:space="preserve" font-family="Roboto" font-size="13" letter-spacing="0em"><tspan x="134" y="106.943">Generated</tspan></text>
+<text fill="#E0E0E0" style="white-space: pre" xml:space="preserve" font-family="Roboto" font-size="13" letter-spacing="0em"><tspan x="10" y="134.443">Visible</tspan></text>
+<rect x="134" y="120" width="20" height="20" rx="4" fill="#FDB050"/>
+<g clip-path="url(#clip2_405_1099)">
+<path d="M138.75 129.75L142.25 133.25L149.25 125.75" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke="#121212"/>
+</g>
+<rect width="230" height="26" fill="#2F2F2F"/>
+<text fill="#A0A0A0" style="white-space: pre" xml:space="preserve" font-family="Roboto" font-size="14" font-weight="500" letter-spacing="0em"><tspan x="10" y="17.7852">Scan Path</tspan></text>
+<defs>
+<clipPath id="clip0_405_1099">
+<rect width="8" height="4" fill="white" transform="translate(218 165) rotate(-180)"/>
+</clipPath>
+<clipPath id="clip1_405_1099">
+<rect x="134" y="36" width="84" height="24" rx="4" fill="white"/>
+</clipPath>
+<clipPath id="clip2_405_1099">
+<rect width="12" height="9" fill="white" transform="translate(138 125)"/>
+</clipPath>
+</defs>
+</svg>

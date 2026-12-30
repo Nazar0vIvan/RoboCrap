@@ -29,7 +29,7 @@ Sections 1–8 specify the target behavior. Section 9 identifies deferred decisi
   - Keep Cancel enabled. Cancel closes the panel without applying changes.
 - **2.4. Workpiece and CAD identity.** Assign a UUID to the workpiece when Apply in the Locate panel creates it. Keep the UUID until deletion.
   - At the saved path, compare the model SHA-256 with the stored value for EG22 or the workpiece. A missing file does not confirm a change. For a confirmed change, display an error in the Status Bar, remove the corresponding `endGauge.planar` or `workpiece.planar` from `application_state.json` and require a new Locate and Scan to restore Precise status.
-  - A Browse candidate (§2.9) is not the saved model. Report import or identity failures in the Status Bar only. Preserve the workpiece and every JSON value, including `workpiece.planar`. No new Locate or Scan is required for a rejected candidate.
+  - A Browse candidate (§2.8) is not the saved model. Report import or identity failures in the Status Bar only. Preserve the workpiece and every JSON value, including `workpiece.planar`. No new Locate or Scan is required for a rejected candidate.
 - **2.5. Placement qualification.** For SPH25, EG22 and the workpiece:
   - A successful Apply in the Locate panel establishes a Rough placement.
   - A successful Reassign in the Scan result window establishes a Precise placement.
@@ -44,10 +44,20 @@ Sections 1–8 specify the target behavior. Section 9 identifies deferred decisi
   - Remove its Scan Path and Machining Paths.
   - Invalidate RSI Sampling results for the removed paths.
   - Retain all records.
-- **2.8. Workpiece Properties.** For one selected workpiece show editable Name, Type (STEP workpiece), State (orange Rough or blue Precise) and Visible. Use the saved placement and Scan evidence even while STEP loads or if it fails. In initially expanded, collapsible Geometry show CAD (the full resolved, read-only native path), Frame (Base), Origin • mm and X Axis, Y Axis, Z Axis. Show the translation and rotation columns to four decimal places. Only a current STEP failure appears below Z Axis, in red plain text across the body without repeating the path. For a missing file show “STEP file not found.” Omit loading, success and unrelated errors.
-- **2.9. Missing STEP (Q36).** Keep the unavailable workpiece in its slot with its path, placement, qualification and inputs. Do not admit unavailable CAD for motion. In Workpiece Properties enable Browse only for a missing saved file, not a present but unreadable, invalid or changed file. Check presence when showing Properties and handling Browse.
-  - Cancel does nothing. Accept only a local STEP solid with valid native datums, the saved model SHA-256 and unchanged bytes since import. Report failures in the Status Bar and keep the previous state and drawing; report any drawing restoration failure separately.
-  - Restore the same object without restarting or repeating Locate or Scan. Save only the new `workpiece.cad.file`; preserve visibility, placement revision and measurements. Invalidate paths and jobs bound to the old file. Automatically recalculate a saved Planar definition once ready, without saving again, selecting the path, Sampling or Start. If calculation fails, report it separately and retain the repair and definition. Without a definition, create no path.
+- **2.8. Workpiece Properties.** Display the selected workpiece properties according to the mockups (paths relative to the repository root):
+  - `docs/ui_mockups/Properties Panel - Blank - 230.svg`
+  - `docs/ui_mockups/Properties Panel - Blank - 330.svg`
+
+  The mockup values are illustrative.
+  - Allow Name editing, Visible toggling and Geometry expansion and collapse.
+  - Display all fields regardless of STEP availability. Use the stored placement and qualification. Keep the full CAD path read-only.
+  - Report errors loading the saved STEP file in the Properties Panel.
+  - If the saved STEP file is missing, retain all workpiece data. Prevent generation and execution of paths requiring unavailable CAD geometry.
+  - Enable Browse only if the saved STEP file is missing. Browse opens the STEP file selection dialog. Cancel leaves the workpiece unchanged.
+  - Accept the selected STEP only if import succeeds, its CAD SHA-256 matches the stored value and the file has not changed since import. Handle import and identity failures according to §2.4.
+  - On successful recovery, update only `workpiece.cad.file` in `application_state.json` and restore the CAD model at its stored placement without restarting the application.
+  - Remove the workpiece's Scan Path and Machining Paths and invalidate their RSI Sampling results.
+  - Automatically calculate the Scan Path from `workpiece.planar` when its prerequisites are available. Report calculation failures without undoing the CAD path recovery.
 
 ## 3. Scan definition, editor and path lifecycle
 
@@ -65,6 +75,18 @@ Sections 1–8 specify the target behavior. Section 9 identifies deferred decisi
 - **3.12. Operator notification (Q12, Q31).** In the Reassign result window, tell the operator before confirmation that the Planar Scan Path will be recalculated for the updated placement. If accepted Combined Calibration changes the measuring TCP, report successful recalculation of the affected Scan Paths with the updated TCP in the Status Bar. Do not report a successful recalculation that did not occur.
 - **3.13. Deletion and calculation failure (Q11).** Explicitly deleting Scan Path removes its saved definition and calculated motion, not the object's placement or archives. It must not reappear after restart. Report Generate and recalculation errors, never expose invalid motion as usable and preserve any committed placement. Section 9 defers grid handling only when automatic Scan Path recalculation fails after a successful Scan Reassign. For all other invalidations or recalculation failures, retain applicable accepted inputs. If no path row remains in those cases, `Create Scan` can reopen those inputs for correction when the CAD is available. No placeholder trajectory, second saved definition or special recovery workflow is required. A failed placement commit is handled separately by Reassign in Section 7.
 - **3.14. Executable Planar Scan (D9C, revised Q29).** Support physical Planar Scan of EG22 and geometrically eligible external workpieces. Use one operator-selected group (G1 or G2) for all three passes at the selected valid Search Feed. For either owner require complete applied Combined calibration and use that group's EG22 effective radius for the measured fit. No sphere-derived fallback. Do not restrict admission to demonstration CAD hashes or exactly 1 mm/s. Retain applicable geometry, source, compensation, motion/profile, reachability, clearance and controller capacity checks, including attainment of the selected Search Feed at contact.
+
+- **3.15. Scan Path Properties.** Display the selected Planar or Sphere Scan Path properties according to the mockups (paths relative to the repository root):
+  - `docs/ui_mockups/PP - Scan Path - 230.svg`
+  - `docs/ui_mockups/PP - Scan Path - 330.svg`
+
+  The mockup values are illustrative.
+  - Allow Name editing, Visible toggling and Geometry expansion and collapse.
+  - Show State as Sampled (blue, `Colors.primary.base`) only if the path has the current valid prepared job, otherwise Generated (orange, `Colors.secondary.base`).
+  - Included contacts counts contacts across all passes.
+  - Show the path's probe group (G1 or G2) for Planar and G1 + G2 for Sphere.
+  - Edit in Properties follows §3.4.
+  - Cancel clears the selection and retains the path and accepted Name and Visible changes.
 
 ## 4. Calibration and fixture scans
 
